@@ -17,13 +17,13 @@ public sealed class MainWindowTests : IDisposable
     private static App CurrentApp => (App)Application.Current!;
 
     [AvaloniaFact]
-    public void Opens_with_the_suite_chrome_and_no_update_banner()
+    public void Opens_with_the_schematic_editor_and_no_update_banner()
     {
         using var app = AppMain.Start(Paths, new NoUpdateService());
         var window = new MainWindow(app, new MainViewModel(app, CurrentApp.Themes));
         window.Show();
 
-        Assert.Equal("Hello from CheeseBoard.", window.FindControl<TextBlock>("Placeholder")!.Text);
+        Assert.NotNull(window.FindControl<CheeseBoard.App.Schematic.SchematicCanvas>("Canvas"));
         Assert.False(window.GetVisualDescendants().OfType<UpdateBanner>().Single().IsVisible);
         Assert.False(window.FindControl<Border>("SettingsPanel")!.IsVisible);
         window.Close();

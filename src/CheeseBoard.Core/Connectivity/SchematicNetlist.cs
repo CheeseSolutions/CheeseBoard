@@ -118,7 +118,7 @@ public static class SchematicNetlist
     }
 
     /// <summary>True if <paramref name="p"/> lies on the segment from <paramref name="a"/> to <paramref name="b"/>.</summary>
-    internal static bool OnSegment(Point p, Point a, Point b)
+    public static bool OnSegment(Point p, Point a, Point b)
     {
         // Exact integer test: collinear (zero cross product) and inside the bounding box.
         var cross = (Int128)(b.X - a.X) * (p.Y - a.Y) - (Int128)(b.Y - a.Y) * (p.X - a.X);

@@ -55,6 +55,36 @@ public static class SchematicEdits
         };
     }, $"move:{selection.Key}");
 
+    /// <summary>
+    /// Like <see cref="Move"/>, but unselected wires stay attached: a wire end on a moved pin, label, port or wire end
+    /// moves with it (the wire stretches). Successive drags of the same selection merge into one undo step.
+    /// </summary>
+    public static Edit Drag(Selection selection, Point delta) => new($"Move {selection.Describe()}", p =>
+    {
+        if (delta == Point.Zero) return p;
+        var s = p.Schematic;
+        var moving = new HashSet<Point>();
+        foreach (var c in s.Components.Where(c => selection.Contains(c.Id)))
+        {
+            moving.UnionWith(SchematicGeometry.PinEnds(p, c).Select(e => e.At));
+        }
+        moving.UnionWith(s.Wires.Where(w => selection.Contains(w.Id)).SelectMany(w => (Point[])[w.A, w.B]));
+        moving.UnionWith(s.Labels.Where(l => selection.Contains(l.Id)).Select(l => l.Position));
+        moving.UnionWith(s.Ports.Where(o => selection.Contains(o.Id)).Select(o => o.Position));
+        var moved = Move(selection, delta).Apply(p);
+        return moved with
+        {
+            Schematic = moved.Schematic with
+            {
+                Wires = Map(moved.Schematic.Wires, w => !selection.Contains(w.Id) && (moving.Contains(w.A) || moving.Contains(w.B)), w => w with
+                {
+                    A = moving.Contains(w.A) ? w.A + delta : w.A,
+                    B = moving.Contains(w.B) ? w.B + delta : w.B,
+                }),
+            },
+        };
+    }, $"move:{selection.Key}");
+
     /// <summary>Rotates components a quarter turn clockwise in place.</summary>
     public static Edit Rotate(IReadOnlySet<ComponentId> ids) => new("Rotate", p => p with
     {
