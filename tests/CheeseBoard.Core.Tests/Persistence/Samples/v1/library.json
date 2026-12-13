@@ -1,0 +1,142 @@
+[
+  {
+    "id": "test:resistor",
+    "name": "Resistor",
+    "category": "Passives",
+    "referencePrefix": "R",
+    "symbol": {
+      "pins": [
+        {
+          "number": "1",
+          "name": "1",
+          "position": [-2540000, 0],
+          "inner": [-1270000, 0],
+          "type": "Passive"
+        },
+        {
+          "number": "2",
+          "name": "2",
+          "position": [2540000, 0],
+          "inner": [1270000, 0],
+          "type": "Passive"
+        }
+      ],
+      "body": [-1270000, -635000, 1270000, 635000],
+      "shapes": [
+        {
+          "kind": "rect",
+          "rect": [-1270000, -635000, 1270000, 635000],
+          "fill": "None"
+        }
+      ],
+      "showPinNumbers": false
+    },
+    "valueUnit": "Ohm",
+    "defaultValue": "10k",
+    "keywords": [],
+    "description": ""
+  },
+  {
+    "id": "test:npn",
+    "name": "NPN",
+    "category": "Transistors",
+    "referencePrefix": "Q",
+    "symbol": {
+      "pins": [
+        {
+          "number": "1",
+          "name": "C",
+          "position": [1270000, -2540000],
+          "inner": [1270000, -1270000],
+          "type": "Passive"
+        },
+        {
+          "number": "2",
+          "name": "B",
+          "position": [-2540000, 0],
+          "inner": [-1270000, 0],
+          "type": "Passive"
+        },
+        {
+          "number": "3",
+          "name": "E",
+          "position": [1270000, 2540000],
+          "inner": [1270000, 1270000],
+          "type": "Passive"
+        }
+      ],
+      "body": [-1270000, -1270000, 1270000, 1270000],
+      "shapes": [
+        {
+          "kind": "circle",
+          "center": [0, 0],
+          "radius": 1270000,
+          "fill": "None"
+        }
+      ],
+      "showPinNumbers": false
+    },
+    "valueUnit": "None",
+    "defaultValue": "2N3904",
+    "keywords": [],
+    "description": ""
+  },
+  {
+    "id": "test:shapes",
+    "name": "Shapes",
+    "category": "Test",
+    "referencePrefix": "X",
+    "symbol": {
+      "pins": [
+        {
+          "number": "1",
+          "name": "A",
+          "position": [-2540000, 0],
+          "inner": [-1270000, 0],
+          "type": "Input"
+        }
+      ],
+      "body": [-1270000, -1270000, 1270000, 1270000],
+      "shapes": [
+        {
+          "kind": "polyline",
+          "points": [[-1270000, -1270000],[1270000, 0],[-1270000, 1270000],[-1270000, -1270000]
+          ],
+          "fill": "Solid"
+        },
+        {
+          "kind": "rect",
+          "rect": [-1270000, -1270000, 1270000, 1270000],
+          "fill": "Background"
+        },
+        {
+          "kind": "circle",
+          "center": [0, 0],
+          "radius": 635000,
+          "fill": "None"
+        },
+        {
+          "kind": "arc",
+          "center": [0, 0],
+          "radius": 1270000,
+          "startDegrees": 0,
+          "sweepDegrees": 180
+        },
+        {
+          "kind": "text",
+          "position": [0, -1270000],
+          "text": "\u002B",
+          "size": 1270000
+        }
+      ],
+      "showPinNumbers": true
+    },
+    "valueUnit": "None",
+    "defaultValue": "",
+    "keywords": [
+      "test",
+      "shapes"
+    ],
+    "description": "Every shape"
+  }
+]

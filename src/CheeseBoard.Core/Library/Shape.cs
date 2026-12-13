@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using CheeseBoard.Core.Geometry;
 
 namespace CheeseBoard.Core.Library;
@@ -16,6 +17,12 @@ public enum Fill
 }
 
 /// <summary>A piece of symbol artwork, in symbol-local nanometres.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(PolylineShape), "polyline")]
+[JsonDerivedType(typeof(RectShape), "rect")]
+[JsonDerivedType(typeof(CircleShape), "circle")]
+[JsonDerivedType(typeof(ArcShape), "arc")]
+[JsonDerivedType(typeof(TextShape), "text")]
 public abstract record Shape;
 
 /// <summary>An open polyline (a closed one repeats its first point).</summary>

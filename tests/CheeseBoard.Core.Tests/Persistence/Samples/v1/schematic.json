@@ -1,0 +1,65 @@
+{
+  "components": [
+    {
+      "id": "01a270d6e76175829d40daab76bbfdca",
+      "partId": "test:resistor",
+      "designator": "R1",
+      "value": "10k",
+      "placement": {
+        "offset": [0, 0],
+        "rotation": "R90",
+        "mirrored": false
+      },
+      "properties": {
+        "Tolerance": "1%"
+      }
+    },
+    {
+      "id": "01a270d6e761720bbff9812bb6a583f5",
+      "partId": "test:npn",
+      "designator": "Q1",
+      "value": "2N3904",
+      "placement": {
+        "offset": [12700000, 0],
+        "rotation": "R0",
+        "mirrored": true
+      },
+      "properties": {}
+    },
+    {
+      "id": "01a270d6e7637479b8c09fbe478649b4",
+      "partId": "test:shapes",
+      "designator": "X1",
+      "value": "",
+      "placement": {
+        "offset": [25400000, 0],
+        "rotation": "R0",
+        "mirrored": false
+      },
+      "properties": {}
+    }
+  ],
+  "wires": [
+    {
+      "id": "01a270d6e765751a889abd97ebcec9ba",
+      "a": [0, 2540000],
+      "b": [15240000, 2540000]
+    }
+  ],
+  "labels": [
+    {
+      "id": "01a270d6e765743caf5dd5615ee03554",
+      "name": "OUT",
+      "position": [0, -2540000],
+      "rotation": "R180"
+    }
+  ],
+  "ports": [
+    {
+      "id": "01a270d6e765729a901e617ba48ff767",
+      "net": "GND",
+      "position": [13970000, 2540000],
+      "style": "Ground"
+    }
+  ]
+}
