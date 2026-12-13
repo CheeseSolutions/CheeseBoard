@@ -214,6 +214,32 @@ public sealed partial class SchematicEditor : ObservableObject
         Invalidate();
     }
 
+    /// <summary>The selection as clipboard text (<see cref="SchematicClipboard"/>), or null if nothing is selected.</summary>
+    public string? CopySelection() => SchematicClipboard.Copy(Project, Selection);
+
+    /// <summary>Copies the selection and deletes it.</summary>
+    public string? CutSelection()
+    {
+        var text = CopySelection();
+        if (text is not null) DeleteSelection();
+        return text;
+    }
+
+    /// <summary>
+    /// Pastes clipboard text centred on a point (the cursor, or the middle of the view) and selects what it added, so it
+    /// can be dragged into place. False if the text is not a CheeseBoard copy.
+    /// </summary>
+    public bool Paste(string? text, Point at)
+    {
+        var edit = SchematicClipboard.Paste(text, at, Grid, out var pasted);
+        if (edit is null) return false;
+        if (Tool != SchematicTool.Select) SelectTool(SchematicTool.Select);
+        if (!History.Do(edit)) return false;
+        Selection = pasted;
+        Invalidate();
+        return true;
+    }
+
     /// <summary>A key press; returns true if the editor used it.</summary>
     public bool KeyPressed(string key, EditorModifiers modifiers)
     {

@@ -26,6 +26,7 @@
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1" Margin="4,0">
               <Button Classes="quick" Command="{Binding Document.NewCommand}" ToolTip.Tip="New (Ctrl+N)"><ui:ToolIcon Glyph="new" Width="17" Height="17" /></Button>
               <Button Classes="quick" Command="{Binding Document.OpenCommand}" ToolTip.Tip="Open (Ctrl+O)"><ui:ToolIcon Glyph="open" Width="17" Height="17" /></Button>
+              <Button Name="RecentButton" Classes="quick" Width="14" Padding="0" ToolTip.Tip="Recent files"><TextBlock Text="▾" FontSize="10" HorizontalAlignment="Center" /></Button>
               <Button Classes="quick" Command="{Binding Document.SaveCommand}" ToolTip.Tip="Save (Ctrl+S; Save as: Ctrl+Shift+S)"><ui:ToolIcon Glyph="save" Width="17" Height="17" /></Button>
               <Border Width="1" Margin="5,9" Background="{DynamicResource Border}" />
               <Button Classes="quick" Command="{Binding Document.UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)"><ui:ToolIcon Glyph="undo" Width="17" Height="17" /></Button>

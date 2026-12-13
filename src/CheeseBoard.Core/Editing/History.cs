@@ -91,6 +91,9 @@ public sealed class History
         return true;
     }
 
+    /// <summary>Marks the document as not saved anywhere (a recovered autosave): <see cref="IsDirty"/> stays true until the next save.</summary>
+    public void MarkUnsaved() => _savedLost = true;
+
     /// <summary>Marks the current snapshot as saved (<see cref="IsDirty"/> becomes false).</summary>
     public void MarkSaved()
     {
