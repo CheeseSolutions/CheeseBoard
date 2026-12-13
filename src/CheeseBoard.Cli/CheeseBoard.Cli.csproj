@@ -3,7 +3,11 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>cheeseboard-cli</AssemblyName>
-    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <!-- Self-contained, no Native AOT: it runs the same scripts as the app (see CheeseBoard.App.csproj). -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />

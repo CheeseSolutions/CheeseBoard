@@ -3,5 +3,10 @@
     "project": "src/CheeseBoard.App",
     "id": "io.github.CheeseSolutions.CheeseBoard"
   },
-  "sizeBudgetMB": { "linux-x64": 52, "win-x64": 55, "osx-arm64": 53, "osx-x64": 54 }
+  "sizeBudgetMB": {
+    "linux-x64": 125,
+    "win-x64": 120,
+    "osx-arm64": 125,
+    "osx-x64": 125
+  }
 }
