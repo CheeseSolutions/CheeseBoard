@@ -33,8 +33,11 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 - [x] Scope: Probe tool (click nets on and off), a bottom panel with a lane per probe in the theme's series colours,
       timebase 1 ms to 2 s; the live loop samples the probed nets evenly (`ScopeBuffer`)
 - [ ] Current dots; signal generator settings beyond the value text
-- [ ] The vibrato example's LFO reaches the JFETs as only about 50 mV, distorted (seen on the scope): rework its depth
-      and the oscillator's level with the reference waveforms
+- [x] Vibrato example reworked: the sweep comes from the LFO's collector (about 7 V p-p), the JFETs' DC paths go across
+      them (source at the drain's voltage, gate from LFO just below), the oscillator has emitter degeneration (R21);
+      the output's delay now moves by about 240 µs at 440 Hz with the LFO (8 Hz)
+- [x] Reference waveforms for the three goal circuits (`tests/CheeseBoard.Simulation.Tests/References`), made by
+      SpiceSharp and checked by hand; **not yet cross-checked with ngspice** (not installed here)
 - [ ] Reference waveforms (ngspice) for the three goal circuits
 
 ## UI pass (after the first human test, 2026-12-13)

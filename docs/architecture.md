@@ -119,8 +119,9 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   scope panel draws a lane per probe, each scaled to its own range. The UI draws voltage colours on wires, animated current dots and live readouts,
   and **scopes** (ring buffers per probe) in a dockable panel.
 - Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes.
-- An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, ngspice output stored in test data
-  validates SpiceSharp.
+- An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, stored reference waveforms of the goal
+  circuits (`tests/CheeseBoard.Simulation.Tests/References`) guard the simulation; they come from SpiceSharp and
+  should be replaced by ngspice output when it is at hand.
 - **Risk:** SpiceSharp's transient analysis expects a fixed stop time, so an endless, interruptible, parameter-changing
   loop has to be proven first (spike in M0). The fallback is our own stepping loop over SpiceSharp's device
   behaviours.
