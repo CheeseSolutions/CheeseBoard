@@ -63,6 +63,19 @@ public sealed partial class MainWindow : Window
             });
             return file?.TryGetLocalPath();
         };
+        document.AskSaveChanges = name => SaveChangesDialog.AskAsync(this, name);
+        // Closing with unsaved changes asks first; the close is retried once the user decided.
+        var closeConfirmed = false;
+        Closing += async (_, e) =>
+        {
+            if (closeConfirmed || !document.Editor.History.IsDirty) return;
+            e.Cancel = true;
+            if (await document.ConfirmDiscardAsync())
+            {
+                closeConfirmed = true;
+                Close();
+            }
+        };
         document.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(document.Message)) viewModel.Notify(document.Message ?? "");

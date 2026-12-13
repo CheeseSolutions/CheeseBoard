@@ -45,6 +45,25 @@ public sealed partial class DocumentViewModel : ObservableObject
     /// <summary>Asks for a file to save to (with a suggested name); null if cancelled.</summary>
     public Func<string, Task<string?>>? PickSavePath { get; set; }
 
+    /// <summary>Asks what to do with unsaved changes (the document name is given); without it, changes are discarded.</summary>
+    public Func<string, Task<SaveChoice>>? AskSaveChanges { get; set; }
+
+    /// <summary>
+    /// Before the document goes away (New, Open, closing the window): if it has unsaved changes, asks to save them.
+    /// Returns false if the user cancelled or saving failed.
+    /// </summary>
+    public async Task<bool> ConfirmDiscardAsync()
+    {
+        if (!Editor.History.IsDirty || AskSaveChanges is null) return true;
+        var name = FilePath is null ? "Untitled" : Path.GetFileName(FilePath);
+        return await AskSaveChanges(name) switch
+        {
+            SaveChoice.Save => await SaveInteractiveAsync(),
+            SaveChoice.Discard => true,
+            _ => false,
+        };
+    }
+
     /// <summary>The file the document was last opened from or saved to, or null.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title))]
@@ -84,8 +103,9 @@ public sealed partial class DocumentViewModel : ObservableObject
     private void Delete() => Editor.DeleteSelection();
 
     [RelayCommand]
-    private void New()
+    private async Task NewAsync()
     {
+        if (!await ConfirmDiscardAsync()) return;
         Editor.Load(Project.Empty);
         FilePath = null;
         Message = null;
@@ -94,7 +114,7 @@ public sealed partial class DocumentViewModel : ObservableObject
     [RelayCommand]
     private async Task OpenAsync()
     {
-        if (PickOpenPath is null || await PickOpenPath() is not { } path) return;
+        if (PickOpenPath is null || !await ConfirmDiscardAsync() || await PickOpenPath() is not { } path) return;
         Open(path);
     }
 
@@ -116,17 +136,17 @@ public sealed partial class DocumentViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SaveAsync()
-    {
-        if (FilePath is { } path) Save(path);
-        else await SaveAsAsync();
-    }
+    private async Task SaveAsync() => await SaveInteractiveAsync();
 
     [RelayCommand]
-    private async Task SaveAsAsync()
+    private async Task SaveAsAsync() => await SaveAsInteractiveAsync();
+
+    private async Task<bool> SaveInteractiveAsync() => FilePath is { } path ? Save(path) : await SaveAsInteractiveAsync();
+
+    private async Task<bool> SaveAsInteractiveAsync()
     {
-        if (PickSavePath is null || await PickSavePath(FilePath is null ? "Untitled" : Path.GetFileNameWithoutExtension(FilePath)) is not { } path) return;
-        Save(path);
+        if (PickSavePath is null || await PickSavePath(FilePath is null ? "Untitled" : Path.GetFileNameWithoutExtension(FilePath)) is not { } path) return false;
+        return Save(path);
     }
 
     /// <summary>Saves to a path, reporting a failure in <see cref="Message"/>.</summary>

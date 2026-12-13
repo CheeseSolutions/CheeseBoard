@@ -64,4 +64,27 @@ public sealed class DocumentViewModelTests : IDisposable
         doc.Library.Search = "cap";
         Assert.Equal(2, doc.Library.Parts.Count);
     }
+
+    [Theory]
+    [InlineData(SaveChoice.Discard, true, true)]
+    [InlineData(SaveChoice.Cancel, false, true)]
+    [InlineData(SaveChoice.Save, true, false)]
+    public async Task Unsaved_changes_are_asked_about(SaveChoice choice, bool proceeds, bool stillDirty)
+    {
+        var doc = new DocumentViewModel("0.0.0-test") { AskSaveChanges = _ => Task.FromResult(choice) };
+        doc.PickSavePath = _ => Task.FromResult<string?>(Path.Combine(_dir, "saved.cheeseboard"));
+        doc.Editor.BeginPlace(BuiltInParts.Resistor());
+        doc.Editor.PointerPressed(Point.Zero, 1000, EditorModifiers.None);
+        Assert.Equal(proceeds, await doc.ConfirmDiscardAsync());
+        Assert.Equal(stillDirty, doc.Editor.History.IsDirty);
+    }
+
+    [Fact]
+    public async Task A_clean_document_is_never_asked_about()
+    {
+        var asked = false;
+        var doc = new DocumentViewModel("0.0.0-test") { AskSaveChanges = _ => { asked = true; return Task.FromResult(SaveChoice.Cancel); } };
+        Assert.True(await doc.ConfirmDiscardAsync());
+        Assert.False(asked);
+    }
 }
