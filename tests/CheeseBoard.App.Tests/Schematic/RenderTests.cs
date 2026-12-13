@@ -21,6 +21,11 @@ public sealed class RenderTests : IDisposable
     [InlineData("class-a", "Dark")]
     [InlineData("class-a", "Light")]
     [InlineData("gallery", "Dark")]
+    [InlineData("starter.cheeseboard", "Dark")]
+    [InlineData("class-a-transistor.cheeseboard", "Light")]
+    [InlineData("class-a-tube.cheeseboard", "Dark")]
+    [InlineData("vibrato.cheeseboard", "Dark")]
+    [InlineData("vibrato.cheeseboard", "Light")]
     public void Renders(string sample, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -28,7 +33,12 @@ public sealed class RenderTests : IDisposable
         var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
         var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
         window.Show();
-        viewModel.Document.Editor.Load(sample == "gallery" ? SampleCircuits.Gallery() : SampleCircuits.ClassAStage());
+        viewModel.Document.Editor.Load(sample switch
+        {
+            "gallery" => SampleCircuits.Gallery(),
+            "class-a" => SampleCircuits.ClassAStage(),
+            _ => Example.All.Single(e => e.File == sample).Load(),
+        });
         var canvas = window.FindControl<SchematicCanvas>("Canvas")!;
         canvas.ZoomToFit();
         var frame = window.CaptureRenderedFrame();
@@ -36,11 +46,15 @@ public sealed class RenderTests : IDisposable
         if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } dir)
         {
             Directory.CreateDirectory(dir);
-            using var png = File.Create(Path.Combine(dir, $"{sample}-{theme.ToLowerInvariant()}.png"));
+            using var png = File.Create(Path.Combine(dir, $"{Path.GetFileNameWithoutExtension(sample)}-{theme.ToLowerInvariant()}.png"));
             frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
         window.Close();
     }
+
+    [AvaloniaFact]
+    public void Every_example_is_in_the_app_and_wired() =>
+        Assert.All(Example.All, e => Assert.Empty(SchematicNetlist.Compute(e.Load()).Unconnected));
 
     [AvaloniaFact]
     public void The_sample_has_no_unconnected_pins() => Assert.Empty(SchematicNetlist.Compute(SampleCircuits.ClassAStage()).Unconnected);

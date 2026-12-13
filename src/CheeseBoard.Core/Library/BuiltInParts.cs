@@ -21,7 +21,7 @@ public static class BuiltInParts
         Diode(DiodeKind.Rectifier), Diode(DiodeKind.Zener), Diode(DiodeKind.Led),
         Bjt(pnp: false), Bjt(pnp: true), Jfet(pChannel: false), Jfet(pChannel: true), Mosfet(),
         OpAmp(), DualOpAmp(), Triode(), Pentode(),
-        Battery(), SignalSource(), Switch(), SwitchSpdt(), Jack(), Speaker(),
+        VoltageSource(), Battery(), SignalSource(), Switch(), SwitchSpdt(), Jack(), Speaker(),
     ];
 
     /// <summary>A built-in part by id, or null.</summary>
@@ -259,7 +259,7 @@ public static class BuiltInParts
 
     /// <summary>A DC voltage source or battery: 1 is +.</summary>
     public static Part Battery() => new(
-        Prefix + "battery", "DC source", "Sources", "BT",
+        Prefix + "battery", "Battery", "Sources", "BT",
         new SymbolBuilder()
             .Pin("1", "+", 0, -2, 0, 1, 1.8).Pin("2", "-", 0, 2, 0, -1, 1.8)
             .Line(-0.8, -0.2, 0.8, -0.2).Line(-0.4, 0.2, 0.4, 0.2, 0.22)
@@ -267,6 +267,18 @@ public static class BuiltInParts
             .Build(-0.8, -0.9, 0.8, 0.3),
         Unit.Volt, "9V")
     { Keywords = ["battery", "supply", "dc", "voltage source"] };
+
+    /// <summary>An ideal DC voltage source: 1 is +. For a supply that is everywhere, a supply port (+9V) is simpler.</summary>
+    public static Part VoltageSource() => new(
+        Prefix + "vsource", "Voltage source (DC)", "Sources", "V",
+        new SymbolBuilder()
+            .Pin("1", "+", 0, -2, 0, 1, 1).Pin("2", "-", 0, 2, 0, -1, 1)
+            .Circle(0, 0, 1)
+            .Line(-0.25, -0.45, 0.25, -0.45).Line(0, -0.7, 0, -0.2)
+            .Line(-0.25, 0.45, 0.25, 0.45)
+            .Build(-1, -1, 1, 1),
+        Unit.Volt, "9V")
+    { Keywords = ["voltage source", "dc", "supply", "power"] };
 
     /// <summary>A signal source for simulation (a sine by default): 1 is +.</summary>
     public static Part SignalSource()

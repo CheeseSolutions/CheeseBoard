@@ -1,6 +1,11 @@
+using System.Windows.Input;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using CheeseBoard.App.Schematic;
 using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Persistence;
 using CheeseSolutions.Avalonia;
@@ -80,6 +85,19 @@ public sealed partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(document.Message)) viewModel.Notify(document.Message ?? "");
         };
+        LabelMore.Flyout = NameFlyout("Label name", document.LabelPresets, document.NetLabelCommand, "Other name");
+        SupplyMore.Flyout = NameFlyout("Supply net (its voltage)", document.SupplyPresets, document.SupplyCommand, "Other, e.g. +15V");
+        var examples = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var example in document.Examples)
+        {
+            var item = new MenuItem { Header = example.Title, Command = document.OpenExampleCommand, CommandParameter = example };
+            ToolTip.SetTip(item, example.Description);
+            examples.Items.Add(item);
+        }
+        ExamplesButton.Flyout = examples;
+        FitButton.Click += (_, _) => Canvas.ZoomToFit();
+        ZoomInButton.Click += (_, _) => Canvas.ZoomBy(1.25);
+        ZoomOutButton.Click += (_, _) => Canvas.ZoomBy(1 / 1.25);
         // A click on a part puts it on the place tool; the list keeps no selection, so the same part can be clicked again.
         PartList.SelectionChanged += (_, _) =>
         {
@@ -110,5 +128,39 @@ public sealed partial class MainWindow : Window
             }
             e.Handled = true;
         };
+    }
+
+    /// <summary>The ▾ menu of a named tool: preset names, and a box for another one; picking one starts the tool.</summary>
+    private Flyout NameFlyout(string title, IReadOnlyList<string> presets, ICommand pick, string placeholder)
+    {
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        void Pick(string name)
+        {
+            pick.Execute(name);
+            flyout.Hide();
+            Canvas.Focus();
+        }
+        var buttons = new WrapPanel { Orientation = Orientation.Horizontal, MaxWidth = 200 };
+        foreach (var name in presets)
+        {
+            var button = new Button { Content = name, Margin = new Thickness(0, 0, 4, 4), MinWidth = 56, HorizontalContentAlignment = HorizontalAlignment.Center };
+            button.Click += (_, _) => Pick(name);
+            buttons.Children.Add(button);
+        }
+        var other = new TextBox { PlaceholderText = placeholder };
+        other.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Enter || other.Text is not { } text || text.Trim().Length == 0) return;
+            Pick(text);
+            other.Text = "";
+            e.Handled = true;
+        };
+        flyout.Content = new StackPanel
+        {
+            Spacing = 6,
+            Width = 200,
+            Children = { new TextBlock { Text = title, Classes = { "muted" } }, buttons, other },
+        };
+        return flyout;
     }
 }

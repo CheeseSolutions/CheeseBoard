@@ -7,7 +7,7 @@ using Transform = CheeseBoard.Core.Geometry.Transform;
 
 namespace CheeseBoard.App.Schematic;
 
-/// <summary>A part's symbol, scaled to fit the control (the parts list).</summary>
+/// <summary>A part's symbol, scaled to fit the control (the parts list, the ribbon), its lines at least 1.4 px.</summary>
 public sealed class SymbolPreview : Control
 {
     public static readonly StyledProperty<Part?> PartProperty = AvaloniaProperty.Register<SymbolPreview, Part?>(nameof(Part));
@@ -30,7 +30,8 @@ public sealed class SymbolPreview : Control
         var matrix = new Matrix(scale, 0, 0, scale, Bounds.Width / 2 - center.X * scale, Bounds.Height / 2 - center.Y * scale);
         using (context.PushTransform(matrix))
         {
-            SymbolPainter.DrawSymbol(context, part.Symbol, Transform.Identity, palette.Line, palette.Body, palette.Muted, showPinNumbers: false);
+            SymbolPainter.DrawSymbol(context, part.Symbol, Transform.Identity, palette.Line, palette.Body, palette.Muted, showPinNumbers: false,
+                lineWidth: Math.Max(SymbolPainter.LineWidth, 1.4 / scale));
         }
     }
 }

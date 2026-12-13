@@ -22,8 +22,12 @@ public sealed partial class DocumentViewModel : ObservableObject
         Library = new PartLibraryViewModel(BuiltInParts.All);
         Editor.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.SelectedComponent))
+            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.SelectedComponent) or nameof(SchematicEditor.SelectedNet))
             {
+                OnPropertyChanged(nameof(HasNetSelection));
+                OnPropertyChanged(nameof(HasNoSelection));
+                OnPropertyChanged(nameof(SelectedNetName));
+                OnPropertyChanged(nameof(SelectedNetKind));
                 OnPropertyChanged(nameof(Title));
                 OnPropertyChanged(nameof(HasSelection));
                 OnPropertyChanged(nameof(SelectedDesignator));
@@ -55,7 +59,7 @@ public sealed partial class DocumentViewModel : ObservableObject
     public async Task<bool> ConfirmDiscardAsync()
     {
         if (!Editor.History.IsDirty || AskSaveChanges is null) return true;
-        var name = FilePath is null ? "Untitled" : Path.GetFileName(FilePath);
+        var name = FilePath is null ? DisplayName(Editor.Project) : Path.GetFileName(FilePath);
         return await AskSaveChanges(name) switch
         {
             SaveChoice.Save => await SaveInteractiveAsync(),
@@ -74,7 +78,54 @@ public sealed partial class DocumentViewModel : ObservableObject
     public partial string? Message { get; private set; }
 
     /// <summary>The document name with a dirty mark.</summary>
-    public string Title => (FilePath is null ? "Untitled" : Path.GetFileNameWithoutExtension(FilePath)) + (Editor.History.IsDirty ? " •" : "");
+    public string Title => (FilePath is null ? DisplayName(Editor.Project) : Path.GetFileNameWithoutExtension(FilePath)) + (Editor.History.IsDirty ? " •" : "");
+
+    private static string DisplayName(Project project) => project.Name.Trim().Length > 0 ? project.Name : "Untitled";
+
+    /// <summary>The sample circuits for the Examples menu.</summary>
+    public IReadOnlyList<Example> Examples { get; } = Example.All;
+
+    /// <summary>Opens a sample circuit as a new, unsaved document (saving asks where).</summary>
+    [RelayCommand]
+    private async Task OpenExampleAsync(Example example)
+    {
+        if (!await ConfirmDiscardAsync()) return;
+        try
+        {
+            Editor.Load(example.Load() with { Name = example.Title });
+            FilePath = null;
+            Message = $"Opened the example {example.Title}: Save keeps a copy of your changes";
+            OnPropertyChanged(nameof(Title));
+        }
+        catch (Exception e) when (e is ProjectFileException or IOException)
+        {
+            Message = $"Could not open the example {example.Title}: {e.Message}";
+        }
+    }
+
+    /// <summary>Puts a supply port with this net name (+9V, +250V, ...) on the cursor.</summary>
+    [RelayCommand]
+    private void Supply(string name)
+    {
+        if (name.Trim().Length == 0) return;
+        Editor.PowerName = name.Trim();
+        Editor.SelectTool(SchematicTool.Power);
+    }
+
+    /// <summary>Puts a net label with this name on the cursor.</summary>
+    [RelayCommand]
+    private void NetLabel(string name)
+    {
+        if (name.Trim().Length == 0) return;
+        Editor.LabelName = name.Trim();
+        Editor.SelectTool(SchematicTool.Label);
+    }
+
+    /// <summary>The supply nets the Supply menu offers.</summary>
+    public IReadOnlyList<string> SupplyPresets { get; } = ["+9V", "+12V", "+18V", "+5V", "-9V", "+250V"];
+
+    /// <summary>The label names the Label menu offers.</summary>
+    public IReadOnlyList<string> LabelPresets { get; } = ["IN", "OUT", "LFO", "VREF"];
 
     /// <summary>Puts a part from the parts panel on the place tool.</summary>
     [RelayCommand]
@@ -109,6 +160,7 @@ public sealed partial class DocumentViewModel : ObservableObject
         Editor.Load(Project.Empty);
         FilePath = null;
         Message = null;
+        OnPropertyChanged(nameof(Title));
     }
 
     [RelayCommand]
@@ -124,6 +176,7 @@ public sealed partial class DocumentViewModel : ObservableObject
         try
         {
             Editor.Load(ProjectFile.Load(path));
+            OnPropertyChanged(nameof(Title));
             FilePath = path;
             Message = $"Opened {Path.GetFileName(path)}";
             return true;
@@ -145,7 +198,7 @@ public sealed partial class DocumentViewModel : ObservableObject
 
     private async Task<bool> SaveAsInteractiveAsync()
     {
-        if (PickSavePath is null || await PickSavePath(FilePath is null ? "Untitled" : Path.GetFileNameWithoutExtension(FilePath)) is not { } path) return false;
+        if (PickSavePath is null || await PickSavePath(FilePath is null ? DisplayName(Editor.Project) : Path.GetFileNameWithoutExtension(FilePath)) is not { } path) return false;
         return Save(path);
     }
 
@@ -170,6 +223,26 @@ public sealed partial class DocumentViewModel : ObservableObject
     }
 
     public bool HasSelection => Editor.SelectedComponent is not null;
+
+    public bool HasNetSelection => Editor.SelectedNet is not null;
+
+    public bool HasNoSelection => !HasSelection && !HasNetSelection;
+
+    /// <summary>What the selected net item is: Net label, Supply or Ground.</summary>
+    public string SelectedNetKind => Editor.SelectedNet?.Kind ?? "";
+
+    /// <summary>The selected label's or supply's net name; typing renames it (one undo step per field).</summary>
+    public string SelectedNetName
+    {
+        get => Editor.SelectedNet?.Name ?? "";
+        set
+        {
+            if (Editor.SelectedNet is { } net && value != net.Name && value.Trim().Length > 0)
+            {
+                Editor.Do(SchematicEdits.RenameNet(net.Id, value) with { MergeKey = $"net:{net.Id}" });
+            }
+        }
+    }
 
     public string SelectedPartName => Editor.SelectedComponent is { } c ? Editor.Project.FindPart(c.PartId)?.Name ?? "" : "";
 

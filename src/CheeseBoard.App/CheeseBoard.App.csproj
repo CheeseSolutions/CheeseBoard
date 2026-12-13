@@ -38,6 +38,11 @@
   <ItemGroup>
     <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
   </ItemGroup>
+  <!-- The sample circuits (repo samples/) open from the ribbon's Examples menu. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\samples\*.cheeseboard" LogicalName="Samples/%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <!-- CheeseSolutions.Sdk renders the master icon into obj/ (.ico for the exe and Setup.exe, .icns, .png); an Avalonia
        app also gets the .png as avares://CheeseBoard/Assets/icon.png (CheeseSolutions.Avalonia AppIcon). -->
   <PropertyGroup>

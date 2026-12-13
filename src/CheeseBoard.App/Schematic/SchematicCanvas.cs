@@ -89,13 +89,37 @@ public sealed class SchematicCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>Zooms by a factor around the middle of the view.</summary>
+    public void ZoomBy(double factor)
+    {
+        var at = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var zoom = Math.Clamp(Zoom * factor, MinZoom, MaxZoom);
+        _offset = at - (at - _offset) * (zoom / Zoom);
+        Zoom = zoom;
+        InvalidateVisual();
+    }
+
+    // A newly loaded document (New, Open, an example) is shown whole.
+    private void OnEditorPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SchematicEditor.History)) ZoomToFit();
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
         if (change.Property == EditorProperty)
         {
-            if (change.OldValue is SchematicEditor old) old.Invalidated -= OnEditorInvalidated;
-            if (change.NewValue is SchematicEditor editor) editor.Invalidated += OnEditorInvalidated;
+            if (change.OldValue is SchematicEditor old)
+            {
+                old.Invalidated -= OnEditorInvalidated;
+                old.PropertyChanged -= OnEditorPropertyChanged;
+            }
+            if (change.NewValue is SchematicEditor editor)
+            {
+                editor.Invalidated += OnEditorInvalidated;
+                editor.PropertyChanged += OnEditorPropertyChanged;
+            }
             _fitted = false;
         }
     }
@@ -257,7 +281,8 @@ public sealed class SchematicCanvas : Control
                 dc.DrawRectangle(palette.SelectionFill, null, new Rect(Mm(body.Min), Mm(body.Max)), 0.5, 0.5);
             }
             DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted);
-            DrawComponentTexts(dc, c, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c), palette);
+            DrawComponentTexts(dc, c, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c),
+                [.. SchematicGeometry.PinEnds(project, c).Select(e => e.At)], palette);
         }
 
         var unconnectedPen = new Pen(palette.Unconnected, 0.15);
@@ -281,12 +306,15 @@ public sealed class SchematicCanvas : Control
         }
     }
 
-    private static void DrawComponentTexts(DrawingContext dc, SchematicComponent c, CoreRect body, CoreRect bounds, Palette palette)
+    private static void DrawComponentTexts(DrawingContext dc, SchematicComponent c, CoreRect body, CoreRect bounds, IReadOnlyList<CorePoint> pins, Palette palette)
     {
         var size = TextSize;
-        if (body.Height >= body.Width)
+        // Pins leaving at the top or bottom (an upright part, a transistor) put the text at the side; pins only at the
+        // sides (a part lying down) put it above and below.
+        var upright = pins.Any(p => p.Y < body.Min.Y || p.Y > body.Max.Y) || (pins.Count == 0 && body.Height >= body.Width);
+        if (upright)
         {
-            // An upright body: designator and value to its right, clear of pins sticking out that side.
+            // Designator and value to the right of the body, clear of pins sticking out that side.
             var x = Mm(Math.Max(body.Max.X, Math.Min(bounds.Max.X, body.Max.X + Units.FromMm(1.3)))) + 0.6;
             var y = Mm(body.Center.Y);
             DrawText(dc, c.Designator, new Point(x, y - 0.1), size, palette.Text, TextAnchor.BottomLeft);

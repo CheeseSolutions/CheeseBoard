@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:cs="using:CheeseSolutions.Avalonia"
+             xmlns:ui="using:CheeseBoard.App.Ui"
              x:Class="CheeseBoard.App.App">
   <!-- The colours are CheeseSolutions.Avalonia's palette resources (CheeseTheme, App.axaml.cs): Background, Surface,
        Raised, Hover, Border, Text, TextMuted, Accent, AccentForeground, Danger, ... -->
@@ -64,6 +65,85 @@
     <Style Selector="ToggleButton.chrome:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.chrome:checked /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{DynamicResource Hover}" />
       <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+
+    <!-- Ribbon (as CheeseCAD's): tabs of captioned groups of flat icon-over-caption buttons; the accent marks the
+         active tool. -->
+    <Style Selector="TabControl.ribbon">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Background" Value="{DynamicResource Surface}" />
+    </Style>
+    <Style Selector="TabControl.ribbon TabItem">
+      <Setter Property="FontSize" Value="11.5" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="12,2" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+    </Style>
+    <Style Selector="TabControl.ribbon TabItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="ui|RibbonGroup">
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0" Padding="4,2,6,1">
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Bottom" Text="{TemplateBinding Header}" FontSize="10" Foreground="{DynamicResource TextMuted}"
+                         HorizontalAlignment="Center" Margin="0,1,0,0" />
+              <ContentPresenter Content="{TemplateBinding Content}" VerticalAlignment="Top" />
+            </DockPanel>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="Button.ribbon, ToggleButton.ribbon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="5,4,5,2" />
+      <Setter Property="MinWidth" Value="50" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="ToolTip.ShowDelay" Value="350" />
+    </Style>
+    <Style Selector="Button.ribbon:pointerover /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.ribbon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Hover}" />
+    </Style>
+    <Style Selector="ToggleButton.ribbon:checked /template/ ContentPresenter#PART_ContentPresenter, ToggleButton.ribbon:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource AccentSoft}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.ribbon:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- The ▾ strip under a split button: opens the variants. -->
+    <Style Selector="Button.more">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0,-2,0,0" />
+      <Setter Property="Height" Value="14" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="Button.more:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Hover}" />
+    </Style>
+    <!-- Quick-access buttons in the title bar. -->
+    <Style Selector="Button.quick">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="6" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="Button.quick:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Hover}" />
+    </Style>
+    <Style Selector="Button.quick:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
     </Style>
   </Application.Styles>
 </Application>

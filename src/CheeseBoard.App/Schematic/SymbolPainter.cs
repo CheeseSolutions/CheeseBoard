@@ -29,9 +29,9 @@ internal static class SymbolPainter
     public static double Mm(long nm) => Units.ToMm(nm);
 
     /// <summary>A symbol's artwork and pins, placed by <paramref name="placement"/>.</summary>
-    public static void DrawSymbol(DrawingContext dc, Symbol symbol, Transform placement, IBrush line, IBrush body, IBrush muted, bool showPinNumbers = true)
+    public static void DrawSymbol(DrawingContext dc, Symbol symbol, Transform placement, IBrush line, IBrush body, IBrush muted, bool showPinNumbers = true, double lineWidth = LineWidth)
     {
-        var pen = new Pen(line, LineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        var pen = new Pen(line, lineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         foreach (var shape in symbol.Shapes)
         {
             DrawShape(dc, shape, placement, pen, line, body);
