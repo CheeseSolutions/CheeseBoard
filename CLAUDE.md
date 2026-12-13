@@ -2,8 +2,18 @@
 
 @.claude/suite.md
 
-TODO: one paragraph on what CheeseBoard is. Stack: .NET 11, C#, Native AOT, Avalonia with CheeseSolutions.Avalonia
-(suite theme, icons, window chrome, update banner).
+CheeseBoard is a hobbyist electronics CAD: draw a schematic, lay it out on a perfboard, stripboard (veroboard),
+breadboard or PCB (several layouts per schematic), simulate it interactively, check it for basic errors, and view and
+export the finished board in 3D (e.g. for enclosure design in CheeseCAD). Stack: .NET 11, C#, Native AOT, Avalonia
+with CheeseSolutions.Avalonia (suite theme, icons, window chrome, update banner).
+
+## Status: planning
+The app is a freshly generated template; nothing domain-specific exists yet. **Start with `work/initial-brief.md`**:
+the user's brief and the initial task (research on reliability and extensibility, import/export formats,
+architecture, milestones, questions for the user). Write the results as `work/` plans first; ask the user about
+anything vague before deciding it; move agreed conclusions into `docs/` (`architecture.md`, and e.g. `formats.md`,
+`milestones.md`). Maturity goal: design a class-A amp or a vibrato pedal, simulate it, lay it out on a perfboard and
+export a 3D model and a standard netlist.
 
 The suite's rules for working here (git, checks, CI, releases) are in `.claude/suite.md`, imported above; the
 `cheesehub` Claude Code plugin (`.claude/settings.json`) brings the suite's skills.

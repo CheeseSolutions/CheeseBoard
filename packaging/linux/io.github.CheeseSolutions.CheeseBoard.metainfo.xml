@@ -5,7 +5,7 @@
 <component type="desktop-application">
   <id>io.github.CheeseSolutions.CheeseBoard</id>
   <name>CheeseBoard</name>
-  <summary>TODO: one line on what CheeseBoard does</summary>
+  <summary>Design, simulate and lay out hobby electronics</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.lpeter1997">
@@ -13,7 +13,8 @@
   </developer>
   <description>
     <p>
-      TODO: what CheeseBoard does and for whom.
+      CheeseBoard is an electronics design tool for hobbyists. Draw a schematic, simulate it interactively, lay it
+      out on a breadboard, perfboard, stripboard or PCB, and export a 3D model of the finished board.
     </p>
   </description>
   <launchable type="desktop-id">io.github.CheeseSolutions.CheeseBoard.desktop</launchable>
@@ -30,9 +31,16 @@
   </supports>
   <categories>
     <category>Development</category>
+    <category>Electronics</category>
   </categories>
   <keywords>
-    <keyword>TODO</keyword>
+    <keyword>electronics</keyword>
+    <keyword>schematic</keyword>
+    <keyword>circuit</keyword>
+    <keyword>simulation</keyword>
+    <keyword>PCB</keyword>
+    <keyword>perfboard</keyword>
+    <keyword>breadboard</keyword>
   </keywords>
   <releases>
     <!-- @RELEASES@ -->

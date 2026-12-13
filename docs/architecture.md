@@ -1,5 +1,8 @@
 # Architecture
 
+The generated template's shape. The domain architecture (schematic model, layouts, simulation, 3D, formats) is
+being planned from `work/initial-brief.md` and is written here once agreed.
+
 ```
 CheeseBoard.App ──► CheeseBoard.Core
 CheeseBoard.Cli ──► CheeseBoard.Core
