@@ -123,4 +123,27 @@ public sealed class SchematicEditorTests
         _editor.Undo();
         Assert.True(_editor.Selection.IsEmpty);
     }
+
+    [Fact]
+    public void Copy_and_paste_adds_a_renumbered_copy_at_the_point_and_selects_it()
+    {
+        var editor = new SchematicEditor(SampleCircuits.ClassAStage());
+        editor.KeyPressed("A", EditorModifiers.Control);
+        var count = editor.Project.Schematic.Components.Length;
+        var text = editor.CopySelection();
+        Assert.NotNull(text);
+        var far = new CheeseBoard.Core.Geometry.Point(CheeseBoard.Core.Geometry.Units.FromMm(500), 0);
+        Assert.True(editor.Paste(text, far));
+        Assert.Equal(count * 2, editor.Project.Schematic.Components.Length);
+        Assert.Equal(count, editor.Selection.Components.Count);
+        var designators = editor.Project.Schematic.Components.Select(c => c.Designator).ToList();
+        Assert.Equal(designators.Count, designators.Distinct().Count());
+        Assert.False(editor.Paste("just text", far));
+
+        editor.Undo();
+        Assert.Equal(count, editor.Project.Schematic.Components.Length);
+        editor.KeyPressed("A", EditorModifiers.Control);
+        Assert.NotNull(editor.CutSelection());
+        Assert.Empty(editor.Project.Schematic.Components);
+    }
 }

@@ -54,6 +54,90 @@ public sealed partial class DocumentViewModel : ObservableObject
 
     public PartLibraryViewModel Library { get; }
 
+    /// <summary>The recent files list (in the settings in the app).</summary>
+    public RecentFiles Recent { get; init; } = RecentFiles.InMemory();
+
+    /// <summary>Where unsaved changes are autosaved; null for none (tests).</summary>
+    public Autosave? Autosave { get; init; }
+
+    private Project? _autosaved;
+
+    /// <summary>
+    /// Called now and then: writes unsaved changes to the autosave if they changed since the last time, or removes the
+    /// autosave when there is nothing unsaved.
+    /// </summary>
+    public void AutosaveTick()
+    {
+        if (Autosave is null) return;
+        try
+        {
+            if (!Editor.History.IsDirty)
+            {
+                if (Autosave.HasCopy) Autosave.Clear();
+                _autosaved = null;
+            }
+            else if (!ReferenceEquals(_autosaved, Editor.Project))
+            {
+                Autosave.Write(Editor.Project with { Name = DisplayName(Editor.Project) }, FilePath, _appVersion);
+                _autosaved = Editor.Project;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Message = $"Could not autosave: {e.Message}";
+        }
+    }
+
+    // A new document replaced the old one: its autosave is no longer wanted.
+    private void Loaded()
+    {
+        _autosaved = null;
+        try
+        {
+            Autosave?.Clear();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // Left behind; the next start offers it, which is harmless.
+        }
+    }
+
+    /// <summary>Loads a crashed session's autosave as an unsaved document (saving goes back to its file, if it had one).</summary>
+    public bool Recover(Recovery recovery)
+    {
+        try
+        {
+            Editor.Load(recovery.Load());
+            Editor.History.MarkUnsaved();
+            FilePath = recovery.Info.OriginalPath;
+            recovery.Delete();
+            _autosaved = null;
+            AutosaveTick();
+            Message = $"Recovered {recovery.Info.Name}: save it to keep it";
+            OnPropertyChanged(nameof(Title));
+            return true;
+        }
+        catch (Exception e) when (e is ProjectFileException or IOException or UnauthorizedAccessException)
+        {
+            Message = $"Could not recover {recovery.Info.Name}: {e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>Opens a file from the recent list; one that is gone is dropped from it.</summary>
+    [RelayCommand]
+    private async Task OpenRecentAsync(string path)
+    {
+        if (!await ConfirmDiscardAsync()) return;
+        if (!File.Exists(path))
+        {
+            Recent.Remove(path);
+            Message = $"{Path.GetFileName(path)} is no longer there; removed it from the recent files";
+            return;
+        }
+        Open(path);
+    }
+
     /// <summary>Asks for a file to open; null if cancelled.</summary>
     public Func<Task<string?>>? PickOpenPath { get; set; }
 
@@ -153,6 +237,7 @@ public sealed partial class DocumentViewModel : ObservableObject
         try
         {
             Editor.Load(example.Load() with { Name = example.Title });
+            Loaded();
             FilePath = null;
             Message = $"Opened the example {example.Title}: Save keeps a copy of your changes";
             OnPropertyChanged(nameof(Title));
@@ -256,6 +341,7 @@ public sealed partial class DocumentViewModel : ObservableObject
     {
         if (!await ConfirmDiscardAsync()) return;
         Editor.Load(Project.Empty);
+        Loaded();
         FilePath = null;
         Message = null;
         OnPropertyChanged(nameof(Title));
@@ -274,8 +360,10 @@ public sealed partial class DocumentViewModel : ObservableObject
         try
         {
             Editor.Load(ProjectFile.Load(path));
+            Loaded();
             OnPropertyChanged(nameof(Title));
             FilePath = path;
+            Recent.Add(path);
             Message = $"Opened {Path.GetFileName(path)}";
             return true;
         }
@@ -309,6 +397,8 @@ public sealed partial class DocumentViewModel : ObservableObject
             ProjectFile.Save(project, path, _appVersion);
             Editor.History.MarkSaved();
             FilePath = path;
+            Recent.Add(path);
+            Loaded();
             Message = $"Saved {Path.GetFileName(path)}";
             OnPropertyChanged(nameof(Title));
             return true;

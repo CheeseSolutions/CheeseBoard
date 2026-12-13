@@ -20,7 +20,7 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
       SPICE netlists run in SpiceSharp at the expected bias points
 - [x] ERC (`Erc`, codes ERC001–ERC014): Problems panel, canvas markers, status-bar summary, `cheeseboard-cli check`;
       the samples pass
-- [ ] Autosave and recovery, recent files, copy and paste
+- [x] Autosave and recovery, recent files, copy and paste (Ctrl+C/X/V)
 - [ ] Check the samples' netlists in real ngspice (not installed here; SpiceSharp stands in for now)
 
 ## UI pass (after the first human test, 2026-12-13)

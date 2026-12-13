@@ -19,6 +19,11 @@ internal sealed class MainViewModel : INotifyPropertyChanged, IUpdateHost
     {
         _app = app;
         _theme = theme;
+        Document = new(CheeseApp.Version)
+        {
+            Recent = new(app.Settings.Settings.RecentFiles, () => app.Settings.Save()),
+            Autosave = new Autosave(AutosaveFolder(app.Paths)),
+        };
         Updates = new UpdateBannerViewModel(AppMain.UpdaterOptions, app.Updates, this);
         MenuEntry = new DesktopEntryViewModel(LauncherEntry, typeof(MainViewModel).Assembly, Notify);
     }
@@ -35,7 +40,10 @@ internal sealed class MainViewModel : INotifyPropertyChanged, IUpdateHost
     public string Title { get; } = CheeseApp.Name;
 
     /// <summary>The open document: the schematic editor, the parts panel, the file.</summary>
-    public DocumentViewModel Document { get; } = new(CheeseApp.Version);
+    public DocumentViewModel Document { get; }
+
+    /// <summary>Where autosaves go: the data folder (it moves with <c>CHEESEBOARD_HOME</c>).</summary>
+    public static string AutosaveFolder(AppPaths paths) => Path.Combine(paths.Data, "autosave");
 
     public string VersionText { get; } = $"{CheeseApp.Name} {CheeseApp.Version}";
 

@@ -18,6 +18,9 @@ public sealed class Settings
     /// <summary>An AppImage not in the applications menu said so once, on start.</summary>
     public bool DesktopEntryHinted { get; set; }
 
+    /// <summary>Recently opened or saved projects, newest first (<see cref="RecentFiles"/>).</summary>
+    public List<string> RecentFiles { get; set; } = [];
+
     /// <summary>The updater's state (CheeseSolutions.Updater): checks on/off, skipped version, What's new, nightlies.</summary>
     public UpdateSettings Updates { get; set; } = new();
 }

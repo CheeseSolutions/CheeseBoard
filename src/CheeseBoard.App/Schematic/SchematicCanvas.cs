@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Media;
 using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Connectivity;
@@ -215,7 +216,34 @@ public sealed class SchematicCanvas : Control
             e.Handled = true;
             return;
         }
-        if (Editor is { } editor && editor.KeyPressed(e.Key.ToString(), Modifiers(e.KeyModifiers))) e.Handled = true;
+        if (Editor is not { } editor) return;
+        if (e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && e.Key is Key.C or Key.X or Key.V)
+        {
+            e.Handled = true;
+            _ = ClipboardAsync(editor, e.Key);
+            return;
+        }
+        if (editor.KeyPressed(e.Key.ToString(), Modifiers(e.KeyModifiers))) e.Handled = true;
+    }
+
+    /// <summary>Copy, cut or paste through the system clipboard; a paste lands at the pointer, or mid-view.</summary>
+    public async Task ClipboardAsync(SchematicEditor editor, Key key)
+    {
+        if (TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard) return;
+        switch (key)
+        {
+            case Key.C when editor.CopySelection() is { } copied:
+                await clipboard.SetTextAsync(copied);
+                break;
+            case Key.X when editor.CutSelection() is { } cut:
+                await clipboard.SetTextAsync(cut);
+                break;
+            case Key.V:
+                var text = await clipboard.TryGetTextAsync();
+                var at = IsPointerOver ? editor.Cursor : ToWorld(new Point(Bounds.Width / 2, Bounds.Height / 2));
+                editor.Paste(text, at);
+                break;
+        }
     }
 
     private long Tolerance => Units.FromMm(HitPixels / Zoom);

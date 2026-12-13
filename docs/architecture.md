@@ -141,8 +141,12 @@ its renderer, and its 3D construction.
   used), `schematic.json`; later `layouts/<id>.json` (M3), `simulation.json` (M2) and `scripts/` (M5).
 - System.Text.Json with source generation (kept even without AOT: fast and explicit). Each schema version has a
   migration step, and stored sample files from every version are tested to open.
-- Atomic save, autosave to the cache folder every few minutes, and an offer to recover on the next start after a
-  crash.
+- Atomic save. Autosave every 30 seconds while there are unsaved changes, to `<data>/autosave/<session>` (the data
+  folder, not the cache: a cache may be cleared). Each session holds a lock file; autosaves whose lock nobody holds
+  were left by a crash and are offered on the next start, so a second running window's work is never offered.
+- Copy and paste: the selected items and the parts they use as JSON text (`cheeseboard-clipboard`, the file
+  format's schema) on the system clipboard, so it also works between windows. A paste gets new ids and renumbers
+  designators already in use.
 
 ## Scripting *(planned, M5)*
 - Roslyn C# scripts against a small, versioned public API (`CheeseBoard.Scripting.Api`). Uses:

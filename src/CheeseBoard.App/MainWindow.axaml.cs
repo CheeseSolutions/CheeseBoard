@@ -39,12 +39,64 @@ public sealed partial class MainWindow : Window
             app.Settings.Save();
         });
         WireDocument(viewModel);
+        // Unsaved changes go to the autosave every 30 seconds; a clean close removes it.
+        var autosave = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        autosave.Tick += (_, _) => viewModel.Document.AutosaveTick();
+        autosave.Start();
+        Closed += (_, _) =>
+        {
+            autosave.Stop();
+            viewModel.Document.Autosave?.Dispose();
+        };
         Opened += async (_, _) =>
         {
+            await OfferRecoveryAsync(viewModel.Document, MainViewModel.AutosaveFolder(app.Paths));
             viewModel.Updates.ShowWhatsNewIfUpdated();
             viewModel.CheckMenuEntry();
             await viewModel.Updates.CheckOnStartAsync();
         };
+    }
+
+    // After a crash: offers the newest autosave left behind; Discard deletes it and offers the next.
+    private async Task OfferRecoveryAsync(DocumentViewModel document, string folder)
+    {
+        foreach (var recovery in Autosave.FindOrphans(folder))
+        {
+            var answer = await RecoverDialog.AskAsync(this, recovery);
+            if (answer == true)
+            {
+                document.Recover(recovery);
+                return;
+            }
+            if (answer is null) return;
+            recovery.Delete();
+        }
+    }
+
+    // The recent files, rebuilt each time the menu opens.
+    private static MenuFlyout RecentMenu(DocumentViewModel document)
+    {
+        var menu = new MenuFlyout();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            foreach (var path in document.Recent.Paths)
+            {
+                var item = new MenuItem { Header = Path.GetFileNameWithoutExtension(path), Command = document.OpenRecentCommand, CommandParameter = path };
+                ToolTip.SetTip(item, path);
+                menu.Items.Add(item);
+            }
+            if (document.Recent.Paths.Count == 0)
+            {
+                menu.Items.Add(new MenuItem { Header = "No recent files", IsEnabled = false });
+                return;
+            }
+            menu.Items.Add(new Separator());
+            var clear = new MenuItem { Header = "Clear the list" };
+            clear.Click += (_, _) => document.Recent.Clear();
+            menu.Items.Add(clear);
+        };
+        return menu;
     }
 
     private static readonly FilePickerFileType ProjectFiles = new("CheeseBoard project") { Patterns = ["*" + ProjectFile.Extension] };
@@ -81,6 +133,7 @@ public sealed partial class MainWindow : Window
             return file?.TryGetLocalPath();
         };
         document.AskSaveChanges = name => SaveChangesDialog.AskAsync(this, name);
+        RecentButton.Flyout = RecentMenu(document);
         // Closing with unsaved changes asks first; the close is retried once the user decided.
         var closeConfirmed = false;
         Closing += async (_, e) =>
