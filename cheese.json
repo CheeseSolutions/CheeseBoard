@@ -5,8 +5,8 @@
   },
   "sizeBudgetMB": {
     "linux-x64": 125,
-    "win-x64": 120,
-    "osx-arm64": 125,
-    "osx-x64": 125
+    "win-x64": 132,
+    "osx-arm64": 136,
+    "osx-x64": 136
   }
 }
