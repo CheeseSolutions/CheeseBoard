@@ -17,6 +17,6 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
       undo/redo, properties, save/open, unsaved-changes prompt
 - [ ] ERC panel, netlist export (SPICE, KiCad), BOM, autosave and recovery, recent files
 
-## Open PRs (stacked: each is based on the one before)
-#3 docs → #4 no AOT (and CheeseHub #2) → #5 foundations → #6 document model → #7 file format → #8 built-in parts →
-#9 schematic editor.
+## Open PRs
+Independent: #3 docs, #4 no AOT (with CheeseHub #2). Stacked, each based on the one before: #5 foundations → #6
+document model → #7 file format → #8 built-in parts → #9 schematic editor.
