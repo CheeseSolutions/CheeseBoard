@@ -25,9 +25,18 @@ public sealed partial class DocumentViewModel : ObservableObject
         Editor = new SchematicEditor(Project.Empty);
         Library = new PartLibraryViewModel(BuiltInParts.All);
         Simulation = new SimulationViewModel(Editor);
+        Layouts = new CheeseBoard.App.Layouts.LayoutsViewModel(Editor);
+        Layouts.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(CheeseBoard.App.Layouts.LayoutsViewModel.Selected) or nameof(CheeseBoard.App.Layouts.LayoutsViewModel.EditorHint))
+            {
+                NotifyProblems();
+                OnPropertyChanged(nameof(Hint));
+            }
+        };
         Editor.PropertyChanged += (_, e) =>
         {
-            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.SelectedComponent) or nameof(SchematicEditor.SelectedNet))
+            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.SelectedComponent) or nameof(SchematicEditor.SelectedNet) or nameof(SchematicEditor.Hint))
             {
                 OnPropertyChanged(nameof(HasNetSelection));
                 OnPropertyChanged(nameof(HasNoSelection));
@@ -44,14 +53,8 @@ public sealed partial class DocumentViewModel : ObservableObject
                 OnPropertyChanged(nameof(SignalFrequency));
                 OnPropertyChanged(nameof(SignalOffset));
                 OnPropertyChanged(nameof(IsPeriodicSignal));
-                if (e.PropertyName == nameof(SchematicEditor.Project))
-                {
-                    OnPropertyChanged(nameof(Problems));
-                    OnPropertyChanged(nameof(ProblemSummary));
-                    OnPropertyChanged(nameof(WorstIsError));
-                    OnPropertyChanged(nameof(WorstIsWarning));
-                    OnPropertyChanged(nameof(NoProblems));
-                }
+                OnPropertyChanged(nameof(Hint));
+                if (e.PropertyName == nameof(SchematicEditor.Project)) NotifyProblems();
                 UndoCommand.NotifyCanExecuteChanged();
                 RedoCommand.NotifyCanExecuteChanged();
             }
@@ -59,6 +62,21 @@ public sealed partial class DocumentViewModel : ObservableObject
     }
 
     public SchematicEditor Editor { get; }
+
+    /// <summary>The document's tabs: the schematic and its board layouts.</summary>
+    public CheeseBoard.App.Layouts.LayoutsViewModel Layouts { get; }
+
+    /// <summary>The status bar's hint: the schematic editor's, or the open layout's.</summary>
+    public string Hint => Layouts.Editor?.Hint ?? Editor.Hint;
+
+    private void NotifyProblems()
+    {
+        OnPropertyChanged(nameof(Problems));
+        OnPropertyChanged(nameof(ProblemSummary));
+        OnPropertyChanged(nameof(WorstIsError));
+        OnPropertyChanged(nameof(WorstIsWarning));
+        OnPropertyChanged(nameof(NoProblems));
+    }
 
     public PartLibraryViewModel Library { get; }
 
@@ -189,14 +207,19 @@ public sealed partial class DocumentViewModel : ObservableObject
     partial void OnProblemsOpenChanged(bool value) => Editor.ShowDiagnostics = value;
 
     /// <summary>The electrical rules check, live: most severe first.</summary>
-    public ImmutableArray<ProblemItem> Problems => [.. Editor.Diagnostics.Select(d => new ProblemItem(d))];
+    public ImmutableArray<ProblemItem> Problems => [.. Diagnostics.Select(d => new ProblemItem(d))];
+
+    // The schematic's electrical rules check, or the open layout's design rules check.
+    private ImmutableArray<Diagnostic> Diagnostics => Layouts.Editor is { } layout
+        ? layout.Analysis?.Problems ?? []
+        : Editor.Diagnostics;
 
     /// <summary>"No problems", "1 error, 2 warnings", for the status bar and the panel's header.</summary>
     public string ProblemSummary
     {
         get
         {
-            var d = Editor.Diagnostics;
+            var d = Diagnostics;
             var errors = d.Count(x => x.Severity == Severity.Error);
             var warnings = d.Count(x => x.Severity == Severity.Warning);
             var notes = d.Length - errors - warnings;
@@ -210,11 +233,11 @@ public sealed partial class DocumentViewModel : ObservableObject
     }
 
     /// <summary>The worst problem's severity, for the status bar's dot.</summary>
-    public bool WorstIsError => Editor.Diagnostics is [{ Severity: Severity.Error }, ..];
+    public bool WorstIsError => Diagnostics is [{ Severity: Severity.Error }, ..];
 
-    public bool WorstIsWarning => Editor.Diagnostics is [{ Severity: Severity.Warning }, ..];
+    public bool WorstIsWarning => Diagnostics is [{ Severity: Severity.Warning }, ..];
 
-    public bool NoProblems => Editor.Diagnostics.IsEmpty;
+    public bool NoProblems => Diagnostics.IsEmpty;
 
     private static string Plural(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
 
@@ -222,7 +245,9 @@ public sealed partial class DocumentViewModel : ObservableObject
     [RelayCommand]
     private void ShowProblem(ProblemItem? item)
     {
-        if (item is not null) Editor.Reveal(item.Diagnostic);
+        if (item is null) return;
+        if (Layouts.Editor is { } layout) layout.Reveal(item.Diagnostic);
+        else Editor.Reveal(item.Diagnostic);
     }
 
     [RelayCommand]

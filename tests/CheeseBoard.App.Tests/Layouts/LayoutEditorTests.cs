@@ -1,0 +1,182 @@
+using CheeseBoard.App.Layouts;
+using CheeseBoard.App.Schematic;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Geometry;
+using CheeseBoard.Core.Layouts;
+
+namespace CheeseBoard.App.Tests.Layouts;
+
+/// <summary>The layout editor's tools driven like the canvas drives them, in board pitches.</summary>
+public sealed class LayoutEditorTests
+{
+    private readonly SchematicEditor _schematic = new(Example.All.Single(e => e.File == "starter.cheeseboard").Load());
+    private readonly LayoutsViewModel _layouts;
+
+    public LayoutEditorTests()
+    {
+        _layouts = new LayoutsViewModel(_schematic);
+        _layouts.AddLayout();
+    }
+
+    private LayoutEditor Editor => _layouts.Editor!;
+
+    private Layout Layout => Editor.Layout!;
+
+    private void Click(double x, double y, int clicks = 1)
+    {
+        Editor.PointerPressed(new Vec2(x, y), EditorModifiers.None, clicks);
+        Editor.PointerReleased(new Vec2(x, y));
+    }
+
+    private ComponentId PlaceFirst(int x, int y)
+    {
+        var item = _layouts.Tray[0];
+        _layouts.PlaceCommand.Execute(item);
+        Click(x, y);
+        return item.Component;
+    }
+
+    [Fact]
+    public void A_new_layout_opens_a_tab_with_every_part_in_the_tray()
+    {
+        Assert.Equal(["Schematic", "Perfboard 1"], _layouts.Views.Select(v => v.Name));
+        Assert.True(_layouts.IsLayout);
+        Assert.Equal(_schematic.Project.Schematic.Components.Length, _layouts.Tray.Count);
+    }
+
+    [Fact]
+    public void Placing_takes_the_part_from_the_tray_and_selects_it()
+    {
+        var count = _layouts.Tray.Count;
+        var id = PlaceFirst(5, 5);
+        Assert.Equal(count - 1, _layouts.Tray.Count);
+        Assert.Equal(new GridPoint(5, 5), Layout.Find(id)!.Placement!.Value.Position);
+        Assert.Equal(id, Editor.SelectedPart!.Component.Id);
+        Assert.Equal(LayoutTool.Select, Editor.Tool);
+    }
+
+    [Fact]
+    public void Dragging_moves_the_part_in_one_undo_step()
+    {
+        var id = PlaceFirst(5, 5);
+        Editor.PointerPressed(new Vec2(5, 5), EditorModifiers.None);
+        Editor.PointerMoved(new Vec2(6, 5));
+        Editor.PointerMoved(new Vec2(8, 7));
+        Editor.PointerReleased(new Vec2(8, 7));
+        Assert.Equal(new GridPoint(8, 7), Layout.Find(id)!.Placement!.Value.Position);
+        _schematic.Undo();
+        Assert.Equal(new GridPoint(5, 5), Layout.Find(id)!.Placement!.Value.Position);
+    }
+
+    [Fact]
+    public void Rotate_and_delete_send_it_back_to_the_tray()
+    {
+        var id = PlaceFirst(5, 5);
+        Editor.Rotate();
+        Assert.Equal(Rotation.R90, Layout.Find(id)!.Placement!.Value.Rotation);
+        Editor.DeleteSelection();
+        Assert.Null(Layout.Find(id)?.Placement);
+        Assert.Contains(_layouts.Tray, t => t.Component == id);
+    }
+
+    [Fact]
+    public void The_trace_tool_bends_at_45_degrees_and_ends_on_a_double_click()
+    {
+        _layouts.ToolCommand.Execute(LayoutTool.Trace);
+        Click(2, 2);
+        Click(6, 4, clicks: 2);
+        var trace = Assert.IsType<Trace>(Assert.Single(Layout.Wires));
+        Assert.Equal([new(2, 2), new(4, 4), new(6, 4)], trace.Path);
+        Assert.Empty(Editor.TracePath);
+    }
+
+    [Fact]
+    public void A_trace_ends_on_a_lead()
+    {
+        var id = PlaceFirst(5, 5);
+        var pad = Editor.Analysis!.Placed.Single(p => p.Component.Id == id).Pads.First().Hole;
+        _layouts.ToolCommand.Execute(LayoutTool.Trace);
+        Click(pad.X, pad.Y + 3);
+        Click(pad.X, pad.Y);
+        Assert.Single(Layout.Wires);
+        Assert.Empty(Editor.TracePath);
+    }
+
+    [Fact]
+    public void The_jumper_tool_takes_two_holes()
+    {
+        _layouts.ToolCommand.Execute(LayoutTool.Jumper);
+        Click(1, 1);
+        Click(1, 6);
+        var jumper = Assert.IsType<Jumper>(Assert.Single(Layout.Wires));
+        Assert.Equal((new GridPoint(1, 1), new GridPoint(1, 6)), (jumper.A, jumper.B));
+    }
+
+    [Fact]
+    public void Lock_toggles()
+    {
+        var id = PlaceFirst(5, 5);
+        Editor.ToggleLock();
+        Assert.True(Layout.Find(id)!.Locked);
+        Assert.True(_layouts.SelectedPartLocked);
+        Editor.ToggleLock();
+        Assert.False(Layout.Find(id)!.Locked);
+    }
+
+    [Fact]
+    public void The_footprint_choices_fit_the_part_and_a_choice_is_kept()
+    {
+        var resistor = _layouts.Tray.First(t => t.Designator.StartsWith('R'));
+        _layouts.PlaceCommand.Execute(resistor);
+        Click(5, 5);
+        var choices = _layouts.FootprintChoices;
+        Assert.Null(choices[0].Id);
+        var wide = choices.First(c => c.Id == "axial-r-6");
+        _layouts.SelectedFootprint = wide;
+        Assert.Equal("axial-r-6", Layout.Find(resistor.Component)!.Footprint);
+        Assert.Equal(wide, _layouts.SelectedFootprint);
+    }
+
+    [Fact]
+    public void Board_size_and_name_are_edits()
+    {
+        _layouts.BoardColumns = 40;
+        _layouts.LayoutName = "Main board";
+        Assert.Equal(40, Layout.Board.Columns);
+        Assert.Equal("Main board", _layouts.Selected.Name);
+        _schematic.Undo();
+        Assert.Equal("Perfboard 1", _layouts.Selected.Name);
+    }
+
+    [Fact]
+    public void Undoing_the_new_layout_closes_its_tab()
+    {
+        _schematic.Undo();
+        Assert.Equal(["Schematic"], _layouts.Views.Select(v => v.Name));
+        Assert.True(_layouts.IsSchematic);
+        _schematic.Redo();
+        Assert.Equal(2, _layouts.Views.Count);
+    }
+
+    [Fact]
+    public void Opening_another_document_resets_the_tabs()
+    {
+        _schematic.Load(Project.Empty);
+        Assert.Equal(["Schematic"], _layouts.Views.Select(v => v.Name));
+    }
+
+    [Fact]
+    public void Problems_follow_the_open_tab()
+    {
+        var document = new DocumentViewModel("test");
+        document.Editor.Load(Example.All.Single(e => e.File == "starter.cheeseboard").Load());
+        var schematicProblems = document.Problems;
+        document.Layouts.AddLayout();
+        Assert.Contains(document.Problems, p => p.Code == "DRC012");
+        Assert.DoesNotContain(schematicProblems, p => p.Code.StartsWith("DRC", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Route_goes_diagonal_first() =>
+        Assert.Equal([new(0, 0), new(3, 3), new(7, 3)], LayoutEditor.Route(new(0, 0), new(7, 3)));
+}

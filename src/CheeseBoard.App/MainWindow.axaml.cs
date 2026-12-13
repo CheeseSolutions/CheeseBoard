@@ -5,6 +5,7 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Platform.Storage;
+using CheeseBoard.App.Layouts;
 using CheeseBoard.App.Schematic;
 using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Persistence;
@@ -172,9 +173,32 @@ public sealed partial class MainWindow : Window
             examples.Items.Add(item);
         }
         ExamplesButton.Flyout = examples;
-        FitButton.Click += (_, _) => Canvas.ZoomToFit();
-        ZoomInButton.Click += (_, _) => Canvas.ZoomBy(1.25);
-        ZoomOutButton.Click += (_, _) => Canvas.ZoomBy(1 / 1.25);
+        FitButton.Click += (_, _) => { if (document.Layouts.IsLayout) Board.ZoomToFit(); else Canvas.ZoomToFit(); };
+        ZoomInButton.Click += (_, _) => { if (document.Layouts.IsLayout) Board.ZoomBy(1.25); else Canvas.ZoomBy(1.25); };
+        ZoomOutButton.Click += (_, _) => { if (document.Layouts.IsLayout) Board.ZoomBy(1 / 1.25); else Canvas.ZoomBy(1 / 1.25); };
+        // A layout tab opens the LAYOUT ribbon, the schematic tab the SCHEMATIC one (unless SIMULATE or VIEW is open).
+        document.Layouts.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(LayoutsViewModel.Selected)) return;
+            if (document.Layouts.IsLayout)
+            {
+                Ribbon.SelectedItem = LayoutTab;
+                Board.Focus();
+            }
+            else
+            {
+                if (Ribbon.SelectedItem == LayoutTab) Ribbon.SelectedIndex = 0;
+                Canvas.Focus();
+            }
+        };
+        // A click on a tray part puts it on the place tool.
+        TrayList.SelectionChanged += (_, _) =>
+        {
+            if (TrayList.SelectedItem is not TrayItem item) return;
+            document.Layouts.PlaceCommand.Execute(item);
+            TrayList.SelectedItem = null;
+            Board.Focus();
+        };
         // A click on a problem selects what it is about and pans to it.
         ProblemList.SelectionChanged += (_, _) =>
         {

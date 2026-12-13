@@ -48,9 +48,12 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 - [x] Model: layouts in the project (file format v2), footprints by id (PerfCad's generators + tube sockets,
       transformer, wire pads), default footprints for every built-in part, board analysis (connectivity, net status,
       ratsnest, DRC001–DRC013), layout edits
-- [ ] Layout editor: tabs, board canvas, tray, place/drag/rotate, traces and jumpers, ratsnest, nets and DRC panels
-- [ ] Autorouter (rip-up, keeps manual wires), quick place and auto layout (from PerfCad)
-- [ ] Artwork on the board (colour bands, polarity, pin 1), printable top and mirrored solder side (SVG/PDF 1:1)
+- [x] Layout editor: tabs, board canvas, tray, place/drag/rotate, traces and jumpers, ratsnest, DRC in Problems,
+      solder side, footprint choice, lock
+- [x] Autorouter (rip-up, keeps manual wires), quick place and auto layout (from PerfCad, #21): the four samples
+      route completely (the vibrato needs 48×32)
+- [x] Artwork on the board (colour bands, polarity, pin 1, LED colour)
+- [ ] Printable top and mirrored solder side (SVG/PDF 1:1)
 - [ ] The three goal circuits laid out and routed with zero DRC errors (in the samples)
 
 ## UI pass (after the first human test, 2026-12-13)

@@ -83,6 +83,22 @@
     <Style Selector="TabControl.ribbon TabItem:selected">
       <Setter Property="Foreground" Value="{DynamicResource Text}" />
     </Style>
+    <!-- Document tabs (Schematic, Perfboard 1, ...) over the canvas. -->
+    <Style Selector="ListBox.doctabs ListBoxItem">
+      <Setter Property="Padding" Value="14,5" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="5,5,0,0" />
+      <Setter Property="BorderThickness" Value="0,0,0,2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource TextMuted}" />
+    </Style>
+    <Style Selector="ListBox.doctabs ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox.doctabs ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Background}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="ListBox.doctabs ListBoxItem:selected">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
     <!-- One height for every group (a split button's ▾ strip makes some taller), so tabs do not change the ribbon's
          height. -->
     <Style Selector="ui|RibbonGroup">
