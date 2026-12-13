@@ -31,6 +31,7 @@
               <Border Width="1" Margin="5,9" Background="{DynamicResource Border}" />
               <Button Classes="quick" Command="{Binding Document.UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)"><ui:ToolIcon Glyph="undo" Width="17" Height="17" /></Button>
               <Button Classes="quick" Command="{Binding Document.RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)"><ui:ToolIcon Glyph="redo" Width="17" Height="17" /></Button>
+              <ToggleButton Name="QuickRun" Classes="quick" IsChecked="{Binding Document.Simulation.IsRunning}" ToolTip.Tip="Simulate: run the circuit live (F5)"><ui:ToolIcon Glyph="run" Width="17" Height="17" /></ToggleButton>
             </StackPanel>
             <TextBlock Grid.Column="2" Classes="muted" Text="{Binding Document.Title}" VerticalAlignment="Center" Margin="10,0" IsHitTestVisible="False" />
             <Border Grid.Column="3" Name="TitleBarDrag" Background="Transparent" />
@@ -121,6 +122,25 @@
                   </ui:RibbonGroup>
                 </StackPanel>
               </ScrollViewer>
+            </TabItem>
+            <TabItem Header="SIMULATE">
+              <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
+                <ui:RibbonGroup Header="RUN">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <ui:RibbonToggle Name="RunToggle" Glyph="run" Label="Run" IsChecked="{Binding Document.Simulation.IsRunning}"
+                                     ToolTip.Tip="Run the circuit live: wires show their voltage, hover for a reading, turn pots with the wheel or in Controls (F5)" />
+                    <ui:RibbonToggle Glyph="pause" Label="Pause" IsChecked="{Binding Document.Simulation.IsPaused}" ToolTip.Tip="Hold the simulated time" />
+                    <ui:RibbonButton Glyph="restart" Label="Restart" Command="{Binding Document.Simulation.RestartCommand}" ToolTip.Tip="Start again from power-on" />
+                  </StackPanel>
+                </ui:RibbonGroup>
+                <ui:RibbonGroup Header="SPEED">
+                  <StackPanel Spacing="4" VerticalAlignment="Center" Margin="4,0">
+                    <ComboBox Name="SpeedBox" Width="130" ItemsSource="{Binding Document.Simulation.Speeds}" SelectedItem="{Binding Document.Simulation.Speed}"
+                              ToolTip.Tip="Simulated time per real second: slow it down to watch a 1 kHz signal move" />
+                    <TextBlock Classes="muted" FontSize="11" Width="130" TextTrimming="CharacterEllipsis" Text="{Binding Document.Simulation.Status}" />
+                  </StackPanel>
+                </ui:RibbonGroup>
+              </StackPanel>
             </TabItem>
             <TabItem Header="VIEW">
               <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
@@ -234,6 +254,21 @@
         <!-- Properties of the selected component -->
         <Border DockPanel.Dock="Right" Width="220" IsVisible="{Binding PropertiesOpen}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
           <StackPanel Margin="12" Spacing="6">
+            <!-- The running simulation's pots and switches -->
+            <StackPanel Spacing="4" IsVisible="{Binding Document.Simulation.HasControls}" Margin="0,0,0,10">
+              <TextBlock Classes="heading" Text="Controls" />
+              <ItemsControl ItemsSource="{Binding Document.Simulation.Controls}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="sch:ControlItem">
+                    <StackPanel Spacing="0" Margin="0,2">
+                      <TextBlock FontSize="12" Text="{Binding Label}" />
+                      <Slider Minimum="0" Maximum="1" Value="{Binding Position}" IsVisible="{Binding IsPot}" />
+                      <ToggleSwitch IsChecked="{Binding IsOn}" IsVisible="{Binding IsSwitch}" OnContent="On" OffContent="Off" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
             <TextBlock Classes="heading" Text="Properties" />
             <StackPanel Spacing="6" IsVisible="{Binding Document.HasSelection}">
               <TextBlock Classes="muted" Text="{Binding Document.SelectedPartName}" />

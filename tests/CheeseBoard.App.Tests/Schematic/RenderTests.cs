@@ -28,6 +28,8 @@ public sealed class RenderTests : IDisposable
     [InlineData("vibrato.cheeseboard", "Light")]
     [InlineData("problems", "Dark")]
     [InlineData("problems", "Light")]
+    [InlineData("live", "Dark")]
+    [InlineData("live", "Light")]
     public void Renders(string sample, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -40,11 +42,13 @@ public sealed class RenderTests : IDisposable
             "gallery" => SampleCircuits.Gallery(),
             "class-a" => SampleCircuits.ClassAStage(),
             "problems" => Broken(Example.All[0].Load()),
+            "live" => Example.All.Single(e => e.File == "vibrato.cheeseboard").Load(),
             _ => Example.All.Single(e => e.File == sample).Load(),
         });
         viewModel.Document.ProblemsOpen = sample == "problems";
         var canvas = window.FindControl<SchematicCanvas>("Canvas")!;
         canvas.ZoomToFit();
+        if (sample == "live") RunLive(window, viewModel, canvas);
         var frame = window.CaptureRenderedFrame();
         Assert.NotNull(frame);
         if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } dir)
@@ -54,6 +58,24 @@ public sealed class RenderTests : IDisposable
             frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
         window.Close();
+    }
+
+    // Runs the vibrato until it is live, then hovers the LFO net's label for a readout.
+    private static void RunLive(Window window, MainViewModel viewModel, SchematicCanvas canvas)
+    {
+        var sim = viewModel.Document.Simulation;
+        sim.Speed = sim.Speeds[0];
+        sim.IsRunning = true;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (viewModel.Document.Editor.Frame is not { WarmingUp: false } || sim.Controls.Count == 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, sim.Status);
+            Thread.Sleep(20);
+            sim.Poll();
+        }
+        window.FindControl<TabControl>("Ribbon")!.SelectedIndex = 1;
+        var label = viewModel.Document.Editor.Project.Schematic.Labels.First(l => l.Name == "LFO");
+        window.MouseMove(canvas.TranslatePoint(canvas.ToScreen(label.Position), window)!.Value, Avalonia.Input.RawInputModifiers.None);
     }
 
     // The starter with two wires gone and a value mistyped: the Problems panel and the markers have something to show.

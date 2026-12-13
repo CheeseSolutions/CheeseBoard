@@ -26,8 +26,10 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 ## M2: live simulation
 - [x] Engine: `CircuitSimulation` (SPICE export into SpiceSharp, endless transient, pots and switches while running,
       operating-point or power-on start); `cheeseboard-cli simulate`; tests against hand calculations
-- [ ] Live loop thread and the canvas: run/pause/speed, voltage colours, hover readouts, draggable pots, clickable
-      switches
+- [x] Live loop (`LiveSimulation`: own thread, power-on warm-up, wall-clock pacing, queued pot/switch changes) and the
+      canvas: SIMULATE tab and title-bar Run (F5), pause, speed, voltage-coloured wires, hover readouts, Controls panel,
+      wheel over a pot; edits restart it keeping the knobs. Publish +11 MB (Roslyn via SpiceSharp-Parser): budgets +10
+- [ ] Click a switch on the canvas to flip it; drag on a pot's symbol
 - [ ] Scopes panel and probes; current dots; signal generator settings
 - [ ] Reference waveforms (ngspice) for the three goal circuits
 

@@ -4,6 +4,7 @@ using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Geometry;
 using CheeseBoard.Core.Library;
+using CheeseBoard.Simulation;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace CheeseBoard.App.Schematic;
@@ -72,6 +73,21 @@ public sealed partial class SchematicEditor : ObservableObject
             return _diagnostics;
         }
     }
+
+    /// <summary>The live simulation's newest frame while it runs (the canvas colours wires by it), or null.</summary>
+    public SimulationFrame? Frame
+    {
+        get => field;
+        set
+        {
+            if (ReferenceEquals(field, value)) return;
+            field = value;
+            Invalidate();
+        }
+    }
+
+    /// <summary>Turns a pot or flips a switch of the running simulation (the mouse wheel); false if it is not one.</summary>
+    public Func<ComponentId, double, bool>? Turn { get; set; }
 
     /// <summary>Whether the canvas marks the problems.</summary>
     [ObservableProperty]

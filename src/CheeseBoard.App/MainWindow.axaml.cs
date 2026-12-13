@@ -43,8 +43,20 @@ public sealed partial class MainWindow : Window
         var autosave = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         autosave.Tick += (_, _) => viewModel.Document.AutosaveTick();
         autosave.Start();
+        // The live simulation's frames reach the canvas through this poll (about 30 a second).
+        var simulation = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        simulation.Tick += (_, _) => viewModel.Document.Simulation.Poll();
+        simulation.Start();
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.F5) return;
+            viewModel.Document.Simulation.ToggleRunningCommand.Execute(null);
+            e.Handled = true;
+        };
         Closed += (_, _) =>
         {
+            simulation.Stop();
+            viewModel.Document.Simulation.Dispose();
             autosave.Stop();
             viewModel.Document.Autosave?.Dispose();
         };

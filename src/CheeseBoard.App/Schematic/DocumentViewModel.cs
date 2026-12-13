@@ -23,6 +23,7 @@ public sealed partial class DocumentViewModel : ObservableObject
         _appVersion = appVersion;
         Editor = new SchematicEditor(Project.Empty);
         Library = new PartLibraryViewModel(BuiltInParts.All);
+        Simulation = new SimulationViewModel(Editor);
         Editor.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.SelectedComponent) or nameof(SchematicEditor.SelectedNet))
@@ -53,6 +54,9 @@ public sealed partial class DocumentViewModel : ObservableObject
     public SchematicEditor Editor { get; }
 
     public PartLibraryViewModel Library { get; }
+
+    /// <summary>The live simulation: run, pause, speed, the controls.</summary>
+    public SimulationViewModel Simulation { get; }
 
     /// <summary>The recent files list (in the settings in the app).</summary>
     public RecentFiles Recent { get; init; } = RecentFiles.InMemory();

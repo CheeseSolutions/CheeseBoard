@@ -4,9 +4,9 @@
     "id": "io.github.CheeseSolutions.CheeseBoard"
   },
   "sizeBudgetMB": {
-    "linux-x64": 125,
-    "win-x64": 132,
-    "osx-arm64": 136,
-    "osx-x64": 136
+    "linux-x64": 135,
+    "win-x64": 142,
+    "osx-arm64": 146,
+    "osx-x64": 146
   }
 }

@@ -109,9 +109,11 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   from an exact operating point nothing disturbs them.
 - **SpiceSharp** is the first engine. Tubes use Koren triode/pentode equations as behavioural sources, and output
   transformers use coupled inductors.
-- **Live loop** on a background thread. It advances the transient in chunks paced to wall-clock time with a speed
-  factor (Falstad-style), publishes an immutable frame (voltages, currents, time) about 60 times a second, and takes
-  parameter changes between chunks. The UI draws voltage colours on wires, animated current dots and live readouts,
+- **Live loop** (`LiveSimulation`) on a background thread. It starts from power-on and runs a warm-up (0.3 s
+  simulated) as fast as it can, so oscillators start and coupling capacitors settle, then advances the transient
+  paced to wall-clock time with a speed factor (Falstad-style; real time to 1/1000, at most 40 ms of work per tick, so
+  a heavy circuit slows down instead of stalling the UI). It publishes an immutable frame (time, voltages by net) and
+  takes pot and switch changes between steps. The window polls the frame about 30 times a second. The UI draws voltage colours on wires, animated current dots and live readouts,
   and **scopes** (ring buffers per probe) in a dockable panel.
 - Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes.
 - An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, ngspice output stored in test data

@@ -20,6 +20,9 @@ public sealed record Netlist(ImmutableArray<Net> Nets, ImmutableArray<PinRef> Un
 {
     public static Netlist Empty { get; } = new([], []);
 
+    /// <summary>The net each wire, label and power port is on, by its id; items that reach no pin are left out.</summary>
+    public ImmutableDictionary<ElementId, string> ElementNets { get; init; } = ImmutableDictionary<ElementId, string>.Empty;
+
     /// <summary>The net of a pin, or null if the pin is unconnected.</summary>
     public Net? NetOf(PinRef pin)
     {
