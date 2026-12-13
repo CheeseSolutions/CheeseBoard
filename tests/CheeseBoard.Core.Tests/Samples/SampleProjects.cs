@@ -25,14 +25,14 @@ internal static class SampleProjects
             ["R1.1"], ["V1.-", "R2.2", "R3.2", "C2.-", "R4.2"]]);
         yield return ("vibrato.cheeseboard", Vibrato(), [
             // The LFO: a phase-shift oscillator.
-            ["Q1.B", "R1.2", "R2.1", "C3.2", "C7.+"], ["Q1.C", "R3.2", "C1.1"], ["Q1.E", "R4.1", "C2.+"], ["C1.2", "R5.1", "C4.1"],
+            ["Q1.B", "R1.2", "R2.1", "C3.2"], ["Q1.C", "R3.2", "C1.1", "C7.+"], ["Q1.E", "R4.1", "R21.1"], ["R21.2", "C2.+"], ["C1.2", "R5.1", "C4.1"],
             ["C4.2", "RV1.1", "C3.1"], ["C7.-", "RV2.1"], ["RV2.W", "R6.1"], ["RV3.W", "R7.1"], ["R6.2", "R7.2", "R12.2", "R13.2"],
             // The phase-shift stages.
-            ["V1.+", "C5.1"], ["C5.2", "R8.2", "R9.1", "Q2.B"], ["Q2.C", "R10.2", "J1.D"], ["Q2.E", "R11.1", "C6.1"], ["J1.G", "R12.1"],
-            ["J1.S", "C6.2", "C10.1", "R19.1"], ["C10.2", "R17.2", "R18.1", "Q3.B"], ["Q3.C", "R14.2", "J2.D"], ["Q3.E", "R15.1", "C8.1"], ["J2.G", "R13.1"],
+            ["V1.+", "C5.1"], ["C5.2", "R8.2", "R9.1", "Q2.B"], ["Q2.C", "R10.2", "J1.D", "R19.2"], ["Q2.E", "R11.1", "C6.1"], ["J1.G", "R12.1"],
+            ["J1.S", "C6.2", "C10.1", "R19.1"], ["C10.2", "R17.2", "R18.1", "Q3.B"], ["Q3.C", "R14.2", "J2.D", "R20.2"], ["Q3.E", "R15.1", "C8.1"], ["J2.G", "R13.1"],
             ["J2.S", "C8.2", "C9.1", "R20.1"], ["C9.2", "R16.1"],
             ["R1.1", "R3.1", "RV3.1", "R8.1", "R10.1", "R14.1", "R17.1"],
-            ["R2.2", "R4.2", "C2.-", "R5.2", "RV1.W", "RV1.3", "RV2.3", "RV3.3", "V1.-", "R9.2", "R11.2", "R15.2", "R18.2", "R19.2", "R20.2", "R16.2"]]);
+            ["R2.2", "R4.2", "C2.-", "R5.2", "RV1.W", "RV1.3", "RV2.3", "RV3.3", "V1.-", "R9.2", "R11.2", "R15.2", "R18.2", "R16.2"]]);
     }
 
     /// <summary>A 9 V source, a divider and an LED with its resistor: the smallest thing to look at.</summary>
@@ -130,8 +130,11 @@ internal static class SampleProjects
         s.Wire(s.Pin(q2, "C"), At(26, -4), At(26, -6), s.Pin(j1, "D"));
         s.Wire(s.Pin(q2, "E"), At(26, 4), s.Pin(c6, "1"));
         s.Wire(s.Pin(j1, "S"), At(34, 4), s.Pin(c6, "2"));
-        // A DC path for the stage's output, which otherwise reaches the rest only through the JFET and capacitors.
+        // A DC path for the stage's output across the JFET: the source rests at the drain's voltage, so the gate (from
+        // LFO, just below it) holds the JFET near pinch-off, where the LFO sweeps its resistance.
         var r19 = s.Vertical(BuiltInParts.Resistor(), "R19", 34, 16, "1M", "1");
+        s.Label("DRAIN1", s.Pin(r19, "2"));
+        s.Label("DRAIN1", s.Pin(j1, "D"));
         s.Label("LFO", s.Pin(r12, "2"));
 
         // The second phase splitter (AC coupled, biased like the first, so both JFETs sit at the same DC) and the output.
@@ -151,6 +154,8 @@ internal static class SampleProjects
         s.Wire(s.Pin(q3, "E"), At(52, 8), s.Pin(c8, "1"));
         s.Wire(s.Pin(j2, "S"), At(60, 8), s.Pin(c8, "2"));
         var r20 = s.Vertical(BuiltInParts.Resistor(), "R20", 60, 20, "1M", "1");
+        s.Label("DRAIN2", s.Pin(r20, "2"));
+        s.Label("DRAIN2", s.Pin(j2, "D"));
         s.Label("LFO", s.Pin(r13, "2"));
         s.Label("OUT", s.Pin(r16, "1"));
 
@@ -158,7 +163,9 @@ internal static class SampleProjects
         var q1 = s.Place(BuiltInParts.Bjt(pnp: false), "Q1", 8, 44, "2N3904");
         var r3 = s.Vertical(BuiltInParts.Resistor(), "R3", 10, 36, "4k7", "1");
         var r4 = s.Vertical(BuiltInParts.Resistor(), "R4", 10, 52, "1k", "1");
-        var c2 = s.Vertical(BuiltInParts.ElectrolyticCapacitor(), "C2", 16, 52, "100u", "+");
+        // R21 limits the stage's gain to a little over what the oscillator needs: a cleaner sine than full bypass.
+        var r21 = s.Vertical(BuiltInParts.Resistor(), "R21", 16, 52, "100", "1");
+        var c2 = s.Vertical(BuiltInParts.ElectrolyticCapacitor(), "C2", 16, 60, "100u", "+");
         var r1 = s.Vertical(BuiltInParts.Resistor(), "R1", 4, 40, "100k", "1");
         var r2 = s.Vertical(BuiltInParts.Resistor(), "R2", 4, 48, "22k", "1");
         var c1 = s.Horizontal(BuiltInParts.Capacitor(), "C1", 22, 40, "1u", "1");
@@ -166,7 +173,7 @@ internal static class SampleProjects
         var c4 = s.Horizontal(BuiltInParts.Capacitor(), "C4", 30, 40, "1u", "1");
         var rate = s.Place(BuiltInParts.Potentiometer(), "RV1", 34, 44, "25k");
         var c3 = s.Horizontal(BuiltInParts.Capacitor(), "C3", 42, 40, "1u", "1");
-        s.Wire(s.Pin(q1, "E"), s.Pin(c2, "+"));
+        s.Wire(s.Pin(q1, "E"), s.Pin(r21, "1"));
         s.Wire(s.Pin(q1, "C"), s.Pin(c1, "1"));
         s.Wire(s.Pin(rate, "W"), At(38, 48), s.Pin(rate, "3"));
         s.Wire(s.Pin(rate, "1"), s.Pin(c3, "1"));
@@ -175,12 +182,14 @@ internal static class SampleProjects
         // DEPTH scales the LFO, BIAS sets the JFETs' resting point; both meet on the LFO net.
         var c7 = s.Horizontal(BuiltInParts.ElectrolyticCapacitor(), "C7", 56, 40, "10u", "+");
         var depth = s.Place(BuiltInParts.Potentiometer(), "RV2", 60, 44, "25k");
-        var r6 = s.Horizontal(BuiltInParts.Resistor(), "R6", 68, 44, "470k", "1");
+        var r6 = s.Horizontal(BuiltInParts.Resistor(), "R6", 68, 44, "220k", "1");
         var bias = s.Place(BuiltInParts.Potentiometer(), "RV3", 84, 44, "25k");
         var r7 = s.Horizontal(BuiltInParts.Resistor(), "R7", 92, 44, "47k", "1");
         // BIAS sets the JFETs' gates just below their sources (about 5.6 V): a little past pinch-off.
-        s.Property(bias, "position", "0.4");
-        s.Wire(s.Pin(c3, "2"), s.Pin(c7, "+"));
+        s.Property(bias, "position", "0.35");
+        // The sweep comes from the oscillator's collector, where its swing is largest.
+        s.Label("SWEEP", s.Pin(c1, "1"));
+        s.Label("SWEEP", s.Pin(c7, "+"));
         s.Wire(s.Pin(c7, "-"), s.Pin(depth, "1"));
         s.Wire(s.Pin(depth, "W"), s.Pin(r6, "1"));
         s.Wire(s.Pin(r6, "2"), At(76, 44));
@@ -189,7 +198,7 @@ internal static class SampleProjects
         s.Label("LFO", s.Pin(r7, "2"));
 
         foreach (var (id, pin) in new[] { (r8, "1"), (r10, "1"), (r14, "1"), (r17, "1"), (r3, "1"), (r1, "1"), (bias, "1") }) s.Rail("+9V", s.Pin(id, pin));
-        foreach (var (id, pin) in new[] { (v1, "-"), (r9, "2"), (r11, "2"), (r15, "2"), (r18, "2"), (r19, "2"), (r20, "2"), (r16, "2"), (r4, "2"), (c2, "-"), (r2, "2"), (r5, "2"), (rate, "3"), (depth, "3"), (bias, "3") })
+        foreach (var (id, pin) in new[] { (v1, "-"), (r9, "2"), (r11, "2"), (r15, "2"), (r18, "2"), (r16, "2"), (r4, "2"), (c2, "-"), (r2, "2"), (r5, "2"), (rate, "3"), (depth, "3"), (bias, "3") })
         {
             s.Ground(s.Pin(id, pin));
         }
