@@ -16,6 +16,10 @@ public readonly record struct GridPoint(int X, int Y)
 
     public static GridPoint operator *(GridPoint a, int k) => new(a.X * k, a.Y * k);
 
+    public static int DistanceSquared(GridPoint a, GridPoint b) => (a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y);
+
+    public static double Distance(GridPoint a, GridPoint b) => Math.Sqrt(DistanceSquared(a, b));
+
     /// <summary>The Manhattan (taxicab) distance in holes.</summary>
     public static int Manhattan(GridPoint a, GridPoint b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
 

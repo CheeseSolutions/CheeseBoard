@@ -135,6 +135,13 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
 ## Layout kinds
 `ILayoutKind` defines a board's spec (grid or free), connection types, rules (DRC), the placer and router it offers,
 its renderer, and its 3D construction.
+- **Model (`Core/Layouts`):** `Project.Layouts` holds any number of `Layout`s (id, name, kind, `BoardSpec`), each with
+  `LayoutPart`s (component id, footprint id or null for the default, placement or null for the tray, locked) and
+  `BoardWire`s (`Trace`: bare wire along straight/45° segments, soldered at every hole; `Jumper`: insulated, connects
+  only its ends). Footprints are generated from their id (`Footprints.Find("axial-r-4")`, PerfCad's generators plus
+  tube sockets, a transformer and wire pads for off-board parts), so files store only ids; `Footprints.DefaultFor`
+  picks one per built-in part. `BoardAnalysis` derives the holes' connectivity (leads, wires, touching diagonals),
+  each net's status, the ratsnest and DRC001–DRC013 as `Diagnostic`s with holes; `LayoutEdits` are the edits.
 - **Perfboard (M3):** PerfCad's model. Bottom bare-wire traces and solder bridges, top jumpers, the grid A*
   autorouter with rip-up, auto layout search, and a mirrored solder-side view with hole labels.
 - **Stripboard (M8)**, **Breadboard (M9)**, **PCB (M11):** each brings its own connection model and router.
@@ -154,7 +161,8 @@ its renderer, and its 3D construction.
 
 ## Native file format (`.cheeseboard`)
 - A zip containing `manifest.json` (format, schema version, app version, project name), `library.json` (every part
-  used), `schematic.json`; later `layouts/<id>.json` (M3), `simulation.json` (M2) and `scripts/` (M5).
+  used), `schematic.json`, `layouts/<id>.json` per layout (version 2; the manifest lists their order); later
+  `simulation.json` and `scripts/` (M5).
 - System.Text.Json with source generation (kept even without AOT: fast and explicit). Each schema version has a
   migration step, and stored sample files from every version are tested to open.
 - Atomic save. Autosave every 30 seconds while there are unsaved changes, to `<data>/autosave/<session>` (the data
