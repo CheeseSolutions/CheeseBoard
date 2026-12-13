@@ -35,6 +35,35 @@ public sealed class CircuitSimulationTests
         Assert.Equal(4.5, sim.Voltage("MID"), 3);
     }
 
+    [Theory]
+    [InlineData("starter.cheeseboard")]
+    [InlineData("class-a-transistor.cheeseboard")]
+    [InlineData("class-a-tube.cheeseboard")]
+    [InlineData("vibrato.cheeseboard")]
+    public void Pin_currents_add_up_to_nothing_on_every_net_without_a_supply(string file)
+    {
+        var project = Samples.Load(file);
+        using var sim = CircuitSimulation.Start(project, new SimulationSettings(10e-6, PowerOn: file == "vibrato.cheeseboard"));
+        // The vibrato's oscillator moves fast right after power-on; give it time to settle into its swing.
+        sim.AdvanceTo(file == "vibrato.cheeseboard" ? 0.3 : 2e-3);
+        var currents = sim.PinCurrents();
+        Assert.NotEmpty(currents);
+        var netlist = CheeseBoard.Core.Connectivity.SchematicNetlist.Compute(project);
+        var supplies = project.Schematic.Ports.Select(p => p.Net).ToHashSet();
+        var checkedNets = 0;
+        foreach (var net in netlist.Nets.Where(n => !supplies.Contains(n.Name) && !n.Pins.Any(sim.OpaquePins.Contains)))
+        {
+            var largest = net.Pins.Max(p => Math.Abs(currents.GetValueOrDefault(p)));
+            var sum = net.Pins.Sum(p => currents.GetValueOrDefault(p));
+            // Capacitor currents come from the integration and match the rest to a fraction of a percent: plenty for dots.
+            Assert.True(Math.Abs(sum) <= 1e-9 + largest * 1e-2, $"{file} {net.Name}: the pins' currents add up to {sum:G3} A (largest {largest:G3} A)");
+            ++checkedNets;
+        }
+        Assert.True(checkedNets > 0);
+        // The tube's pins are the ones the simulator cannot tell.
+        Assert.Equal(file == "class-a-tube.cheeseboard", !sim.OpaquePins.IsEmpty);
+    }
+
     [Fact]
     public void The_transistor_stage_amplifies_its_1kHz_signal()
     {

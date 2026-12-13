@@ -40,12 +40,17 @@ public sealed class CircuitSimulation : IDisposable
     private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
     private readonly Dictionary<ComponentId, Control> _controls;
     private readonly SpiceSharp.Circuit _circuit;
+    private readonly ImmutableDictionary<string, ElementPins> _elements;
+    private List<(ImmutableArray<PinRef> Pins, Func<double>[] Read, CurrentKind Kind)>? _currents;
     private IBiasingSimulationState? _state;
     private bool _ended;
 
     private CircuitSimulation(Transient transient, SpiceSharp.Circuit circuit, ImmutableDictionary<string, string> nodes,
-        Dictionary<ComponentId, Control> controls, ImmutableArray<string> warnings)
+        Dictionary<ComponentId, Control> controls, SpiceNetlist netlist)
     {
+        _elements = netlist.Elements;
+        OpaquePins = netlist.OpaquePins;
+        var warnings = netlist.Warnings;
         _transient = transient;
         _circuit = circuit;
         _nodes = nodes;
@@ -70,7 +75,7 @@ public sealed class CircuitSimulation : IDisposable
         var model = new SpiceSharpReader().Read(parsed.FinalModel);
         if (model.ValidationResult.HasError) throw new SimulationException(Problems(model.ValidationResult));
         var transient = model.Simulations.OfType<Transient>().Single();
-        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), netlist.Warnings);
+        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), netlist);
         simulation.Pull();
         return simulation;
     }
@@ -142,6 +147,72 @@ public sealed class CircuitSimulation : IDisposable
 
     /// <summary>Every net's voltage now, by net name.</summary>
     public ImmutableDictionary<string, double> Voltages() => _nodes.Keys.ToImmutableDictionary(n => n, Voltage);
+
+    /// <summary>Pins whose current the simulator cannot tell (a tube's): the rest of their net's current goes there.</summary>
+    public ImmutableHashSet<PinRef> OpaquePins { get; }
+
+    /// <summary>
+    /// The current into each component at each pin, in amperes (positive into the part), for every simulated part but
+    /// subcircuits (<see cref="OpaquePins"/>). Pins of parts the simulator leaves out carry nothing and are not listed.
+    /// </summary>
+    public Dictionary<PinRef, double> PinCurrents()
+    {
+        var result = new Dictionary<PinRef, double>();
+        if (_state is null) return result;
+        _currents ??= CurrentReaders();
+        foreach (var (pins, read, kind) in _currents)
+        {
+            var a = read[0]();
+            switch (kind)
+            {
+                case CurrentKind.TwoTerminal:
+                    Add(pins[0], a);
+                    Add(pins[1], -a);
+                    break;
+                case CurrentKind.Mosfet:
+                    Add(pins[0], a);
+                    Add(pins[2], -a);
+                    break;
+                default:
+                    var b = read[1]();
+                    Add(pins[0], a);
+                    Add(pins[1], b);
+                    Add(pins[2], -a - b);
+                    break;
+            }
+        }
+        return result;
+
+        void Add(PinRef pin, double amps)
+        {
+            if (double.IsFinite(amps)) result[pin] = result.GetValueOrDefault(pin) + amps;
+        }
+    }
+
+    private List<(ImmutableArray<PinRef>, Func<double>[], CurrentKind)> CurrentReaders()
+    {
+        var readers = new List<(ImmutableArray<PinRef>, Func<double>[], CurrentKind)>();
+        foreach (var (name, element) in _elements)
+        {
+            if (!_transient.EntityBehaviors.TryGetBehaviors(name, out var behaviors)) continue;
+            string[] properties = element.Kind switch
+            {
+                CurrentKind.Bjt => ["ic", "ib"],
+                CurrentKind.Jfet => ["id", "ig"],
+                CurrentKind.Mosfet => ["id"],
+                _ => ["i"],
+            };
+            try
+            {
+                readers.Add((element.Pins, [.. properties.Select(behaviors.CreatePropertyGetter<double>)], element.Kind));
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)
+            {
+                // A device without that property: its pins read as opaque would be wrong, as zero is; leave it out.
+            }
+        }
+        return readers;
+    }
 
     /// <summary>The components <see cref="SetPosition"/> can change: pots (0 to 1) and switches (0 off or to 1, 1 on or to 3).</summary>
     public IReadOnlyCollection<ComponentId> Controllable => _controls.Keys;

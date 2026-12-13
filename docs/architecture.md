@@ -114,6 +114,12 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   paced to wall-clock time with a speed factor (Falstad-style; real time to 1/1000, at most 40 ms of work per tick, so
   a heavy circuit slows down instead of stalling the UI). It publishes an immutable frame (time, voltages by net) and
   takes pot and switch changes between steps. The window polls the frame about 30 times a second.
+- **Current dots:** the SPICE export records which schematic pins each element connects (`SpiceNetlist.Elements`);
+  the simulation reads the elements' currents (`i`, `ic`/`ib`, `id`/`ig`) into a current per pin. A schematic does not
+  say which way a net's wires carry its current, so `WireCurrentModel` solves each net as a resistor network over its
+  wire pieces (by length, factored once per run): loops share the current, stubs carry none, and what the pins leave
+  over (supplies, ground symbols, a tube's pins, which the simulator cannot tell) enters at ports, labels and those
+  pins. Dots move on a log scale of the current, so microamps and amps both read.
 - **Scope:** the live loop stops at fixed simulated-time intervals to sample the probed nets into a ring buffer
   (`ScopeBuffer`, 4096 samples spread over twice the timebase), so traces are evenly spaced whatever the pace. The
   scope panel draws a lane per probe, each scaled to its own range. The UI draws voltage colours on wires, animated current dots and live readouts,

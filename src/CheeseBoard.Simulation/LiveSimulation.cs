@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
 
 namespace CheeseBoard.Simulation;
@@ -13,6 +14,12 @@ namespace CheeseBoard.Simulation;
 public sealed record SimulationFrame(double Time, ImmutableDictionary<string, double> Voltages, double Rate, bool WarmingUp)
 {
     public double Voltage(string net) => Voltages.TryGetValue(net, out var v) ? v : double.NaN;
+
+    /// <summary>The wire pieces, for current dots: the same array for every frame of a run.</summary>
+    public ImmutableArray<WireSegment> Segments { get; init; } = [];
+
+    /// <summary>The current along each of <see cref="Segments"/>, in amperes, positive from A to B.</summary>
+    public ImmutableArray<double> Currents { get; init; } = [];
 }
 
 /// <summary>
@@ -97,6 +104,7 @@ public sealed class LiveSimulation : IDisposable
             using var sim = CircuitSimulation.Start(project, settings);
             Warnings = sim.Warnings;
             Controllable = [.. sim.Controllable];
+            _wires = new WireCurrentModel(project, sim.OpaquePins);
             ApplyChanges(sim);
             // Warm-up: as fast as possible, publishing now and then so the UI shows progress.
             var clock = Stopwatch.StartNew();
@@ -162,8 +170,14 @@ public sealed class LiveSimulation : IDisposable
         while (_changes.TryDequeue(out var change)) sim.SetPosition(change.Component, change.Position);
     }
 
+    private WireCurrentModel? _wires;
+
     private void Publish(CircuitSimulation sim, double rate, bool warmingUp) =>
-        _latest = new SimulationFrame(sim.Time, sim.Voltages(), rate, warmingUp);
+        _latest = new SimulationFrame(sim.Time, sim.Voltages(), rate, warmingUp)
+        {
+            Segments = _wires?.Segments ?? [],
+            Currents = _wires is null ? [] : [.. _wires.Solve(sim.PinCurrents())],
+        };
 
     /// <summary>Stops the thread and waits for it.</summary>
     public void Dispose()

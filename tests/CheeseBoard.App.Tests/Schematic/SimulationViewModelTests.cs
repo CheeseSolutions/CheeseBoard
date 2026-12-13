@@ -31,7 +31,7 @@ public sealed class SimulationViewModelTests
         // The wheel over a pot turns it.
         var bias = sim.Controls.Single(c => c.Label.StartsWith("RV3", StringComparison.Ordinal));
         var start = bias.Position;
-        Assert.True(editor.Turn!(bias.Component, -0.1));
+        Assert.True(editor.Turn(bias.Component, -0.1));
         Assert.Equal(start - 0.1, bias.Position, 6);
         var lfo = editor.Frame!.Voltage("LFO");
         bias.Position = 0.05;
@@ -87,5 +87,63 @@ public sealed class SimulationViewModelTests
         PollUntil(sim, () => !sim.IsRunning);
         Assert.Contains("ground", sim.Error, StringComparison.Ordinal);
         Assert.StartsWith("Stopped: ", sim.Status, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void On_the_drawing_a_drag_turns_a_pot_and_a_ctrl_click_still_selects_it()
+    {
+        var editor = new SchematicEditor(Example.All.Single(e => e.File == "vibrato.cheeseboard").Load());
+        using var sim = new SimulationViewModel(editor);
+        sim.IsRunning = true;
+        PollUntil(sim, () => sim.Controls.Count > 0);
+        var rv1 = editor.Project.Schematic.Components.Single(c => c.Designator == "RV1");
+        var control = sim.Controls.Single(c => c.Component == rv1.Id);
+        var start = control.Position;
+        var at = rv1.Placement.Offset;
+        var tolerance = CheeseBoard.Core.Geometry.Units.FromMm(0.5);
+        Assert.True(editor.IsControlAt(at, tolerance));
+
+        editor.PointerPressed(at, tolerance, EditorModifiers.None);
+        editor.PointerMoved(at - new CheeseBoard.Core.Geometry.Point(0, 4 * CheeseBoard.Core.Geometry.Units.SchematicGrid));
+        editor.PointerReleased(at);
+        Assert.Equal(Math.Min(start + 0.25, 1), control.Position, 3);
+        Assert.Same(rv1, editor.Project.Schematic.Components.Single(c => c.Designator == "RV1"));
+        Assert.True(editor.Selection.IsEmpty);
+
+        editor.PointerPressed(at, tolerance, EditorModifiers.Control);
+        editor.PointerReleased(at);
+        Assert.Contains(rv1.Id, editor.Selection.Components);
+    }
+
+    [Fact]
+    public void Save_positions_writes_them_into_the_file_as_one_edit_without_a_restart()
+    {
+        var editor = new SchematicEditor(Example.All.Single(e => e.File == "vibrato.cheeseboard").Load());
+        using var sim = new SimulationViewModel(editor);
+        sim.IsRunning = true;
+        PollUntil(sim, () => sim.Controls.Count > 0 && editor.Frame is { WarmingUp: false });
+        var rv3 = editor.Project.Schematic.Components.Single(c => c.Designator == "RV3").Id;
+        sim.Controls.Single(c => c.Component == rv3).Position = 0.25;
+        sim.SavePositions();
+        Assert.Equal("0.25", editor.Project.Schematic.Find(rv3)!.Properties["position"]);
+        Thread.Sleep(400);
+        sim.Poll();
+        Assert.StartsWith("t = ", sim.Status, StringComparison.Ordinal);
+        Assert.True(editor.History.CanUndo);
+        editor.History.Undo();
+        Assert.Equal("0.35", editor.Project.Schematic.Find(rv3)!.Properties["position"]);
+    }
+
+    [Fact]
+    public void Frames_carry_the_wire_currents()
+    {
+        var editor = new SchematicEditor(Example.All.Single(e => e.File == "class-a-transistor.cheeseboard").Load());
+        using var sim = new SimulationViewModel(editor);
+        sim.IsRunning = true;
+        PollUntil(sim, () => editor.Frame is { WarmingUp: false });
+        var frame = editor.Frame!;
+        Assert.Equal(frame.Segments.Length, frame.Currents.Length);
+        // The collector's pins touch R1's and C3's directly; the wires carry the bias divider's ~0.15 mA and the signal.
+        Assert.InRange(frame.Currents.Max(Math.Abs), 5e-5, 1e-2);
     }
 }

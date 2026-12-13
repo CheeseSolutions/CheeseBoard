@@ -20,4 +20,15 @@ public sealed class SignalSpecTests
     [InlineData("sine loud")]
     [InlineData("sine 1kOhm")]
     public void Rejects_words_it_does_not_know(string text) => Assert.False(SignalSpec.TryParse(text, out _));
+
+    [Theory]
+    [InlineData("sine 100mV 1kHz")]
+    [InlineData("square 1V 50Hz offset 4.5V")]
+    [InlineData("triangle 2.5V 440Hz")]
+    [InlineData("dc 1.5V")]
+    public void Writes_text_it_reads_back(string text)
+    {
+        Assert.True(SignalSpec.TryParse(text, out var spec));
+        Assert.Equal(text, spec.ToText());
+    }
 }
