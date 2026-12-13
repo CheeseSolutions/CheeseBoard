@@ -83,7 +83,10 @@
     <Style Selector="TabControl.ribbon TabItem:selected">
       <Setter Property="Foreground" Value="{DynamicResource Text}" />
     </Style>
+    <!-- One height for every group (a split button's ▾ strip makes some taller), so tabs do not change the ribbon's
+         height. -->
     <Style Selector="ui|RibbonGroup">
+      <Setter Property="MinHeight" Value="83" />
       <Setter Property="Template">
         <ControlTemplate>
           <Border BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0" Padding="4,2,6,1">
