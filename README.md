@@ -3,7 +3,7 @@
 
   # CheeseBoard
 
-  **TODO: one line on what CheeseBoard is and for whom.**
+  **Electronics CAD for hobbyists: schematic, perfboard to PCB layout, simulation and 3D.**
 
   <!-- cheese:badges -->
   [![CI](https://img.shields.io/github/actions/workflow/status/CheeseSolutions/CheeseBoard/ci.yml?branch=main&label=CI)](https://github.com/CheeseSolutions/CheeseBoard/actions/workflows/ci.yml)
@@ -13,10 +13,20 @@
   <!-- /cheese:badges -->
 </div>
 
-TODO: two or three sentences on the problem CheeseBoard solves and why it is nice.
+CheeseBoard takes a home electronics project from idea to finished board: draw the schematic, try it in an
+interactive simulation, then lay it out on a breadboard, perfboard, stripboard or PCB, and export a 3D model for the
+enclosure. It aims to be visual and approachable, and to use standard open formats.
+
+Early development: the features below are the plan, not yet built.
 
 ## Features
-- TODO
+- Schematic editor with labels, auto-layout and an extensible component library (ideal and real-world parts)
+- Several physical layouts per schematic: breadboard, perfboard, stripboard and PCB, with auto-placement and autorouting
+- Realistic footprints, such as upright resistors and colour bands
+- Interactive circuit simulation
+- Reusable snippets for common circuit patterns
+- Basic checks, such as floating pins
+- 3D view and 3D model export; standard netlist export
 
 ## Screenshots
 Not yet.

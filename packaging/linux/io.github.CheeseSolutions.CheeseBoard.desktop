@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-GenericName=TODO: what kind of app (Git client, Music player)
+GenericName=Electronics designer
 Exec=cheeseboard %F
 Icon=io.github.CheeseSolutions.CheeseBoard
 Terminal=false
