@@ -52,6 +52,9 @@ public sealed class LiveSimulation : IDisposable
         _thread.Start();
     }
 
+    /// <summary>The probed nets' samples, for the scopes (<see cref="ScopeBuffer.Configure"/> picks the nets).</summary>
+    public ScopeBuffer Scope { get; } = new();
+
     /// <summary>The newest frame, or null before the first.</summary>
     public SimulationFrame? Latest => _latest;
 
@@ -103,6 +106,7 @@ public sealed class LiveSimulation : IDisposable
                 ApplyChanges(sim);
                 Publish(sim, sim.Time / Math.Max(clock.Elapsed.TotalSeconds, 1e-9), warmingUp: true);
             }
+            var nextSample = sim.Time;
             var wall = Stopwatch.StartNew();
             var (lastWall, lastTime, rate) = (0.0, sim.Time, Speed);
             var target = sim.Time;
@@ -123,7 +127,15 @@ public sealed class LiveSimulation : IDisposable
                 while (sim.Time < target && Stopwatch.GetElapsedTime(tickStart) < Budget)
                 {
                     ApplyChanges(sim);
-                    sim.AdvanceTo(Math.Min(target, sim.Time + Math.Max(settings.MaxStep, (target - sim.Time) / 8)));
+                    // Stop at each scope sample time: the scopes get evenly spaced samples whatever the pace.
+                    var interval = Scope.Interval;
+                    if (nextSample < sim.Time - interval) nextSample = sim.Time;
+                    sim.AdvanceTo(Math.Min(Math.Min(target, nextSample), sim.Time + Math.Max(settings.MaxStep, (target - sim.Time) / 8)));
+                    if (sim.Time >= nextSample)
+                    {
+                        Scope.Add(sim.Time, sim.Voltage);
+                        nextSample += interval;
+                    }
                 }
                 ApplyChanges(sim);
                 if (sim.Time < target) target = sim.Time;

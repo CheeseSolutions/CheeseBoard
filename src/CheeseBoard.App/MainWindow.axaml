@@ -133,6 +133,19 @@
                     <ui:RibbonButton Glyph="restart" Label="Restart" Command="{Binding Document.Simulation.RestartCommand}" ToolTip.Tip="Start again from power-on" />
                   </StackPanel>
                 </ui:RibbonGroup>
+                <ui:RibbonGroup Header="SCOPE">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <ui:RibbonToggle Name="ProbeTool" Glyph="probe" Label="Probe" IsChecked="{Binding Document.Editor.IsProbeTool, Mode=OneWay}"
+                                     Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Probe}"
+                                     ToolTip.Tip="Click wires, pins or labels to put their nets on the scope (click again to take one off)" />
+                    <ui:RibbonToggle Glyph="scope" Label="Scope" IsChecked="{Binding Document.Simulation.ScopeOpen}" ToolTip.Tip="Show or hide the scope (bottom)" />
+                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="6,0,4,0">
+                      <TextBlock Classes="muted" FontSize="11" Text="Time across" />
+                      <ComboBox Name="TimebaseBox" Width="90" ItemsSource="{Binding Document.Simulation.Timebases}" SelectedItem="{Binding Document.Simulation.Timebase}"
+                                ToolTip.Tip="The simulated time across the scope" />
+                    </StackPanel>
+                  </StackPanel>
+                </ui:RibbonGroup>
                 <ui:RibbonGroup Header="SPEED">
                   <StackPanel Spacing="4" VerticalAlignment="Center" Margin="4,0">
                     <ComboBox Name="SpeedBox" Width="130" ItemsSource="{Binding Document.Simulation.Speeds}" SelectedItem="{Binding Document.Simulation.Speed}"
@@ -178,6 +191,35 @@
               </StackPanel>
             </Button>
           </Grid>
+        </Border>
+
+        <!-- Scope: the probed nets over time -->
+        <Border DockPanel.Dock="Bottom" Height="190" IsVisible="{Binding Document.Simulation.ScopeOpen}" Background="{DynamicResource Surface}"
+                BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
+          <DockPanel Margin="10,6,10,4">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="2,0,0,4">
+              <TextBlock Classes="heading" FontSize="13" Text="Scope" VerticalAlignment="Center" />
+              <ItemsControl ItemsSource="{Binding Document.Simulation.Probes}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="6" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="sch:ProbeItem">
+                    <Button Classes="status" Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.Simulation.RemoveProbeCommand}" CommandParameter="{Binding}"
+                            ToolTip.Tip="Take it off the scope">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <sch:ProbeSwatch Index="{Binding Index}" Width="9" Height="9" />
+                        <TextBlock FontSize="12" Text="{Binding Net}" />
+                        <TextBlock Classes="muted" FontSize="11" Text="×" />
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </StackPanel>
+            <sch:ScopeView Name="Scope" Trace="{Binding Document.Simulation.Trace}" Window="{Binding Document.Simulation.Timebase.Window}"
+                           Probes="{Binding Document.Simulation.Probes}" />
+          </DockPanel>
         </Border>
 
         <!-- Problems: the electrical rules check -->

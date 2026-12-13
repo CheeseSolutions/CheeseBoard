@@ -18,6 +18,9 @@ public enum SchematicTool
     Label,
     Ground,
     Power,
+
+    /// <summary>Click a net to put it on the scope (or take it off), while simulating.</summary>
+    Probe,
 }
 
 /// <summary>Modifier keys the editor cares about.</summary>
@@ -84,6 +87,32 @@ public sealed partial class SchematicEditor : ObservableObject
             field = value;
             Invalidate();
         }
+    }
+
+    /// <summary>The probe tool clicked a net (by name).</summary>
+    public event EventHandler<string>? NetProbed;
+
+    /// <summary>The nets on the scope with their trace colour index: the canvas marks them in those colours.</summary>
+    public IReadOnlyList<(string Net, int Colour)> ProbedNets
+    {
+        get => field;
+        set
+        {
+            field = value;
+            Invalidate();
+        }
+    } = [];
+
+    /// <summary>The net of the pin, wire, label or port at a point, or null.</summary>
+    public string? NetAt(Point world, long tolerance)
+    {
+        var netlist = Core.Connectivity.SchematicNetlist.Compute(Project);
+        return SchematicGeometry.HitTest(Project, world, tolerance) switch
+        {
+            PinHit pin => netlist.NetOf(pin.Pin)?.Name,
+            ElementHit element => netlist.ElementNets.GetValueOrDefault(element.Id),
+            _ => null,
+        };
     }
 
     /// <summary>Turns a pot or flips a switch of the running simulation (the mouse wheel); false if it is not one.</summary>
@@ -197,6 +226,9 @@ public sealed partial class SchematicEditor : ObservableObject
                 break;
             case SchematicTool.Power:
                 if (PowerName.Trim().Length > 0) Do(SchematicEdits.AddPort(PowerName.Trim(), Cursor, PowerStyle.Rail, ElementId.New()));
+                break;
+            case SchematicTool.Probe when NetAt(world, tolerance * 2) is { } net:
+                NetProbed?.Invoke(this, net);
                 break;
         }
         Invalidate();
@@ -398,6 +430,7 @@ public sealed partial class SchematicEditor : ObservableObject
         OnPropertyChanged(nameof(IsLabelTool));
         OnPropertyChanged(nameof(IsGroundTool));
         OnPropertyChanged(nameof(IsPowerTool));
+        OnPropertyChanged(nameof(IsProbeTool));
     }
 
     public bool IsSelectTool => Tool == SchematicTool.Select;
@@ -409,6 +442,8 @@ public sealed partial class SchematicEditor : ObservableObject
     public bool IsGroundTool => Tool == SchematicTool.Ground;
 
     public bool IsPowerTool => Tool == SchematicTool.Power;
+
+    public bool IsProbeTool => Tool == SchematicTool.Probe;
 
     private void PressSelect(Point world, long tolerance, EditorModifiers modifiers)
     {
@@ -522,6 +557,7 @@ public sealed partial class SchematicEditor : ObservableObject
         SchematicTool.Label => "Click to place the label",
         SchematicTool.Ground => "Click to place ground",
         SchematicTool.Power => "Click to place the supply",
+        SchematicTool.Probe => "Click a wire, pin or label to put its net on the scope; click it again to take it off · Esc done",
         _ => "Drag to move · drag empty space to select · press a pin to start a wire · W wire · L label · G ground · P power",
     };
 

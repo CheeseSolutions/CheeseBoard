@@ -16,6 +16,15 @@ public sealed record SpeedChoice(string Label, double Speed)
     public override string ToString() => Label;
 }
 
+/// <summary>A scope timebase: the simulated time across the scope.</summary>
+public sealed record TimebaseChoice(string Label, double Window)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>A net on the scope; <see cref="Index"/> picks its trace colour (the theme's series).</summary>
+public sealed record ProbeItem(string Net, int Index);
+
 /// <summary>A pot or switch the user can operate while the simulation runs (the Controls panel, the mouse wheel).</summary>
 public sealed partial class ControlItem(ComponentId component, string label, bool isSwitch, double position, Action<ControlItem> changed) : ObservableObject
 {
@@ -70,11 +79,16 @@ public sealed partial class SimulationViewModel : ObservableObject, IDisposable
     {
         _editor = editor;
         _editor.Turn = Turn;
+        _editor.NetProbed += (_, net) => ToggleProbe(net);
+        Speed = Speeds[2];
+        Timebase = Timebases[1];
         _editor.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(SchematicEditor.History)) return;
             // A new document: forget the old one's knobs and stop.
             _positions.Clear();
+            Probes.Clear();
+            ProbesChanged();
             IsRunning = false;
         };
     }
@@ -86,6 +100,72 @@ public sealed partial class SimulationViewModel : ObservableObject, IDisposable
         new("1/100 speed", 0.01),
         new("1/1000 speed", 0.001),
     ];
+
+    public IReadOnlyList<TimebaseChoice> Timebases { get; } =
+    [
+        new("1 ms", 1e-3),
+        new("5 ms", 5e-3),
+        new("20 ms", 20e-3),
+        new("100 ms", 0.1),
+        new("500 ms", 0.5),
+        new("2 s", 2),
+    ];
+
+    /// <summary>The nets on the scope, in trace order.</summary>
+    public ObservableCollection<ProbeItem> Probes { get; } = [];
+
+    /// <summary>Whether the scope panel is shown (it opens with the first probe).</summary>
+    [ObservableProperty]
+    public partial bool ScopeOpen { get; set; }
+
+    [ObservableProperty]
+    public partial TimebaseChoice Timebase { get; set; } = null!;
+
+    /// <summary>The newest scope samples, for the scope view.</summary>
+    [ObservableProperty]
+    public partial ScopeTrace Trace { get; private set; } = ScopeTrace.Empty;
+
+    partial void OnTimebaseChanged(TimebaseChoice value) => ConfigureScope();
+
+    /// <summary>Puts a net on the scope, or takes it off if it is there.</summary>
+    [RelayCommand]
+    public void ToggleProbe(string net)
+    {
+        if (Probes.FirstOrDefault(p => p.Net == net) is { } existing)
+        {
+            Probes.Remove(existing);
+        }
+        else
+        {
+            // The lowest colour no other probe uses.
+            var index = Enumerable.Range(0, 8).FirstOrDefault(i => Probes.All(p => p.Index != i));
+            Probes.Add(new ProbeItem(net, index));
+            ScopeOpen = true;
+        }
+        ProbesChanged();
+    }
+
+    [RelayCommand]
+    private void RemoveProbe(ProbeItem probe)
+    {
+        Probes.Remove(probe);
+        ProbesChanged();
+    }
+
+    private void ProbesChanged()
+    {
+        _editor.ProbedNets = [.. Probes.Select(p => (p.Net, p.Index))];
+        ConfigureScope();
+    }
+
+    // The buffer holds 4096 samples: spread them over twice the window, so the scope is full right after a change.
+    private void ConfigureScope()
+    {
+        Timebase ??= Timebases[1];
+        if (_live is null) return;
+        _live.Scope.Configure(Probes.Select(p => p.Net), Math.Max(Timebase.Window * 2 / _live.Scope.Capacity, 5e-6));
+        Trace = ScopeTrace.Empty;
+    }
 
     /// <summary>The pots and switches of the running circuit.</summary>
     public ObservableCollection<ControlItem> Controls { get; } = [];
@@ -144,6 +224,7 @@ public sealed partial class SimulationViewModel : ObservableObject, IDisposable
         _running = _editor.Project;
         foreach (var c in _running.Schematic.Components) _positions.TryAdd(c.Id, StartPosition(_running, c));
         _live = new LiveSimulation(_running, Speed.Speed, positions: _positions) { IsPaused = IsPaused };
+        ConfigureScope();
         Controls.Clear();
         Status = "Starting";
     }
@@ -184,6 +265,7 @@ public sealed partial class SimulationViewModel : ObservableObject, IDisposable
         if (_live.Latest is not { } frame) return;
         if (Controls.Count == 0 && !_live.Controllable.IsEmpty) FillControls();
         _editor.Frame = frame;
+        if (Probes.Count > 0 && !IsPaused) Trace = _live.Scope.Snapshot(Timebase.Window);
         Status = frame.WarmingUp
             ? "Warming up"
             : $"t = {ValueText.Format(frame.Time, Unit.Second)}" + (IsPaused ? " · paused" : frame.Rate < Speed.Speed * 0.7 ? $" · slower than {Speed.Label}: the circuit is heavy" : "");

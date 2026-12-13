@@ -113,7 +113,10 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   simulated) as fast as it can, so oscillators start and coupling capacitors settle, then advances the transient
   paced to wall-clock time with a speed factor (Falstad-style; real time to 1/1000, at most 40 ms of work per tick, so
   a heavy circuit slows down instead of stalling the UI). It publishes an immutable frame (time, voltages by net) and
-  takes pot and switch changes between steps. The window polls the frame about 30 times a second. The UI draws voltage colours on wires, animated current dots and live readouts,
+  takes pot and switch changes between steps. The window polls the frame about 30 times a second.
+- **Scope:** the live loop stops at fixed simulated-time intervals to sample the probed nets into a ring buffer
+  (`ScopeBuffer`, 4096 samples spread over twice the timebase), so traces are evenly spaced whatever the pace. The
+  scope panel draws a lane per probe, each scaled to its own range. The UI draws voltage colours on wires, animated current dots and live readouts,
   and **scopes** (ring buffers per probe) in a dockable panel.
 - Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes.
 - An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, ngspice output stored in test data
