@@ -3,10 +3,13 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Geometry;
+using CheeseBoard.Core.Values;
+using CheeseBoard.Simulation;
 using static CheeseBoard.App.Schematic.SymbolPainter;
 using CorePoint = CheeseBoard.Core.Geometry.Point;
 using CoreRect = CheeseBoard.Core.Geometry.Rect;
@@ -35,6 +38,7 @@ public sealed class SchematicCanvas : Control
     private Project? _netlistFor;
     private Netlist _netlist = Netlist.Empty;
     private Palette? _palette;
+    private CorePoint? _hover;
 
     static SchematicCanvas()
     {
@@ -179,7 +183,16 @@ public sealed class SchematicCanvas : Control
             InvalidateVisual();
             return;
         }
+        _hover = ToWorld(position);
         Editor?.PointerMoved(ToWorld(position));
+        if (Editor?.Frame is not null) InvalidateVisual();
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _hover = null;
+        if (Editor?.Frame is not null) InvalidateVisual();
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -198,6 +211,13 @@ public sealed class SchematicCanvas : Control
     {
         base.OnPointerWheelChanged(e);
         var at = e.GetPosition(this);
+        // While simulating, the wheel over a pot turns it (and over a switch flips it).
+        if (Editor is { Frame: not null, Turn: { } turn } editor
+            && SchematicGeometry.HitTest(editor.Project, ToWorld(at), Tolerance) is ComponentHit hit && turn(hit.Id, e.Delta.Y * 0.05))
+        {
+            e.Handled = true;
+            return;
+        }
         var factor = Math.Pow(1.2, e.Delta.Y);
         var zoom = Math.Clamp(Zoom * factor, MinZoom, MaxZoom);
         // Keep the point under the pointer where it is.
@@ -270,6 +290,7 @@ public sealed class SchematicCanvas : Control
             DrawToolOverlay(context, editor, palette);
             if (editor.ShowDiagnostics) DrawDiagnostics(context, editor, palette);
         }
+        if (editor.Frame is { } frame && _hover is { } hover) DrawReadout(context, project, frame, hover, palette);
         if (editor.RubberBand is { } band)
         {
             var r = new Rect(ToScreen(band.Min), ToScreen(band.Max));
@@ -303,9 +324,12 @@ public sealed class SchematicCanvas : Control
         var selection = editor.Selection;
         var wirePen = new Pen(palette.Wire, 0.25, lineCap: PenLineCap.Round);
         var selectedWirePen = new Pen(palette.Selection, 0.45, lineCap: PenLineCap.Round);
+        var voltagePens = editor.Frame is { } frame ? VoltagePens(frame, palette) : null;
         foreach (var w in s.Wires)
         {
-            dc.DrawLine(selection.Contains(w.Id) ? selectedWirePen : wirePen, Mm(w.A), Mm(w.B));
+            var pen = selection.Contains(w.Id) ? selectedWirePen
+                : voltagePens is not null && _netlist.ElementNets.TryGetValue(w.Id, out var net) ? voltagePens(net) : wirePen;
+            dc.DrawLine(pen, Mm(w.A), Mm(w.B));
         }
         foreach (var j in SchematicGeometry.Junctions(project))
         {
@@ -409,6 +433,48 @@ public sealed class SchematicCanvas : Control
             dc.DrawLine(pen, p + new Point(-1.3, -1.27), p + new Point(1.3, -1.27));
             DrawText(dc, net, p + new Point(0, -1.6), TextSize, brush, TextAnchor.Bottom);
         }
+    }
+
+    // Falstad's colouring: a net's colour runs from neutral at 0 V to the success colour at the most positive voltage
+    // of the circuit and the danger colour at the most negative.
+    private static Func<string, IPen> VoltagePens(SimulationFrame frame, Palette palette)
+    {
+        var scale = Math.Max(1, frame.Voltages.Values.Where(double.IsFinite).Select(Math.Abs).DefaultIfEmpty(0).Max());
+        var neutral = Colour(palette.Muted);
+        var (positive, negative) = (Colour(palette.Positive), Colour(palette.Unconnected));
+        var pens = new Dictionary<string, IPen>();
+        return net =>
+        {
+            if (pens.TryGetValue(net, out var pen)) return pen;
+            var v = frame.Voltage(net);
+            var colour = double.IsFinite(v) ? Lerp(neutral, v >= 0 ? positive : negative, Math.Min(1, Math.Abs(v) / scale)) : neutral;
+            pen = new ImmutablePen(new ImmutableSolidColorBrush(colour), 0.3, lineCap: PenLineCap.Round);
+            pens[net] = pen;
+            return pen;
+        };
+    }
+
+    private static Color Colour(IBrush brush) => brush is ISolidColorBrush solid ? solid.Color : Colors.Gray;
+
+    private static Color Lerp(Color a, Color b, double t) => Color.FromArgb(
+        (byte)(a.A + (b.A - a.A) * t), (byte)(a.R + (b.R - a.R) * t), (byte)(a.G + (b.G - a.G) * t), (byte)(a.B + (b.B - a.B) * t));
+
+    // The voltage of the net under the pointer, in a small box beside it.
+    private void DrawReadout(DrawingContext dc, Project project, SimulationFrame frame, CorePoint hover, Palette palette)
+    {
+        var net = SchematicGeometry.HitTest(project, hover, Tolerance * 2) switch
+        {
+            PinHit pin => _netlist.NetOf(pin.Pin)?.Name,
+            ElementHit element => _netlist.ElementNets.GetValueOrDefault(element.Id),
+            _ => null,
+        };
+        if (net is null || !double.IsFinite(frame.Voltage(net))) return;
+        var text = $"{net}  {ValueText.Format(frame.Voltage(net), Unit.Volt)}";
+        var at = ToScreen(hover) + new Point(14, -10);
+        var formatted = new FormattedText(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, palette.Text);
+        var box = new Rect(at.X - 6, at.Y - formatted.Height - 3, formatted.Width + 12, formatted.Height + 6);
+        dc.DrawRectangle(palette.Body, new Pen(palette.Grid, 1), box, 4, 4);
+        dc.DrawText(formatted, new Point(at.X, at.Y - formatted.Height));
     }
 
     // A ring at each problem, coloured by severity, with the worst on top.

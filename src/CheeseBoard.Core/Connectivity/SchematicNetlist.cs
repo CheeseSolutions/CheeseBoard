@@ -90,6 +90,7 @@ public static class SchematicNetlist
 
         var unconnected = ImmutableArray.CreateBuilder<PinRef>();
         var nets = new List<Net>();
+        var netByRoot = new Dictionary<Node, string>();
         foreach (var (root, members) in pinsByRoot)
         {
             var named = namesByRoot.TryGetValue(root, out var names);
@@ -104,8 +105,17 @@ public static class SchematicNetlist
                 : [];
             var name = named ? sortedNames[0] : $"Net-({ordered[0].Designator}-{ordered[0].Pin.Pin})";
             nets.Add(new(name, [.. ordered.Select(m => m.Pin)], named) { Names = sortedNames });
+            netByRoot[root] = name;
         }
-        return new([.. nets.OrderBy(n => n.Name, DesignatorComparer.Instance)], unconnected.ToImmutable());
+        var elementNets = ImmutableDictionary.CreateBuilder<ElementId, string>();
+        void Element(ElementId id, Point at)
+        {
+            if (netByRoot.TryGetValue(uf.Find(new(at, null)), out var name)) elementNets[id] = name;
+        }
+        foreach (var wire in schematic.Wires) Element(wire.Id, wire.A);
+        foreach (var label in schematic.Labels) Element(label.Id, label.Position);
+        foreach (var port in schematic.Ports) Element(port.Id, port.Position);
+        return new([.. nets.OrderBy(n => n.Name, DesignatorComparer.Instance)], unconnected.ToImmutable()) { ElementNets = elementNets.ToImmutable() };
     }
 
     private static void AddName(Dictionary<Node, List<(string, bool)>> names, Node root, string name, bool isPort)

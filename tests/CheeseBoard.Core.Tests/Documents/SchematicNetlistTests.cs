@@ -40,6 +40,22 @@ public sealed class SchematicNetlistTests
     }
 
     [Fact]
+    public void Wires_and_labels_know_their_net_and_a_dangling_wire_has_none()
+    {
+        Add(Resistor, At(0, 0));
+        Add(Resistor, At(10, 0));
+        Wire(At(2, 0), At(5, 0));
+        Wire(At(5, 0), At(8, 0));
+        Wire(At(30, 30), At(40, 30));
+        _history.Do(SchematicEdits.AddLabel("MID", At(5, 0), Rotation.R0, ElementId.New()));
+        var nets = Nets();
+        var s = _history.Current.Schematic;
+        Assert.Equal(["MID", "MID"], s.Wires.Take(2).Select(w => nets.ElementNets[w.Id]));
+        Assert.False(nets.ElementNets.ContainsKey(s.Wires[2].Id));
+        Assert.Equal("MID", nets.ElementNets[s.Labels[0].Id]);
+    }
+
+    [Fact]
     public void Pins_that_touch_connect_without_a_wire()
     {
         Add(Resistor, At(0, 0));

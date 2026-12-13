@@ -1,0 +1,234 @@
+using System.Collections.ObjectModel;
+using System.Diagnostics;
+using System.Globalization;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Library;
+using CheeseBoard.Core.Values;
+using CheeseBoard.Simulation;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace CheeseBoard.App.Schematic;
+
+/// <summary>A simulation speed choice: simulated seconds per wall second.</summary>
+public sealed record SpeedChoice(string Label, double Speed)
+{
+    public override string ToString() => Label;
+}
+
+/// <summary>A pot or switch the user can operate while the simulation runs (the Controls panel, the mouse wheel).</summary>
+public sealed partial class ControlItem(ComponentId component, string label, bool isSwitch, double position, Action<ControlItem> changed) : ObservableObject
+{
+    public ComponentId Component { get; } = component;
+
+    /// <summary>"RV1 (25k)", "S1".</summary>
+    public string Label { get; } = label;
+
+    public bool IsSwitch { get; } = isSwitch;
+
+    public bool IsPot => !IsSwitch;
+
+    /// <summary>0 to 1: a pot from pin 1 to pin 3; a switch off (or to pin 1) at 0 and on (or to pin 3) at 1.</summary>
+    public double Position
+    {
+        get => field;
+        set
+        {
+            value = Math.Clamp(IsSwitch ? Math.Round(value) : value, 0, 1);
+            if (SetProperty(ref field, value))
+            {
+                OnPropertyChanged(nameof(IsOn));
+                changed(this);
+            }
+        }
+    } = position;
+
+    /// <summary>A switch as a toggle.</summary>
+    public bool IsOn
+    {
+        get => Position >= 0.5;
+        set => Position = value ? 1 : 0;
+    }
+}
+
+/// <summary>
+/// The live simulation of the open document: Run and pause, speed, the readout, the Controls panel. The window polls it
+/// (<see cref="Poll"/>) about 30 times a second: the newest frame goes to the editor for the canvas, and an edit to the
+/// circuit restarts the simulation shortly after (keeping the controls' positions).
+/// </summary>
+public sealed partial class SimulationViewModel : ObservableObject, IDisposable
+{
+    private static readonly TimeSpan RestartDelay = TimeSpan.FromMilliseconds(300);
+
+    private readonly SchematicEditor _editor;
+    private readonly Dictionary<ComponentId, double> _positions = [];
+    private LiveSimulation? _live;
+    private Project? _running;
+    private long _changedAt;
+
+    public SimulationViewModel(SchematicEditor editor)
+    {
+        _editor = editor;
+        _editor.Turn = Turn;
+        _editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName != nameof(SchematicEditor.History)) return;
+            // A new document: forget the old one's knobs and stop.
+            _positions.Clear();
+            IsRunning = false;
+        };
+    }
+
+    public IReadOnlyList<SpeedChoice> Speeds { get; } =
+    [
+        new("Real time", 1),
+        new("1/10 speed", 0.1),
+        new("1/100 speed", 0.01),
+        new("1/1000 speed", 0.001),
+    ];
+
+    /// <summary>The pots and switches of the running circuit.</summary>
+    public ObservableCollection<ControlItem> Controls { get; } = [];
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasControls))]
+    public partial bool IsRunning { get; set; }
+
+    public bool HasControls => IsRunning && Controls.Count > 0;
+
+    [ObservableProperty]
+    public partial bool IsPaused { get; set; }
+
+    [ObservableProperty]
+    public partial SpeedChoice Speed { get; set; } = null!;
+
+    /// <summary>"t = 1.25 s", "Warming up", or why it stopped.</summary>
+    [ObservableProperty]
+    public partial string Status { get; private set; } = "";
+
+    /// <summary>Why the last run stopped, or null.</summary>
+    [ObservableProperty]
+    public partial string? Error { get; private set; }
+
+    partial void OnSpeedChanged(SpeedChoice value)
+    {
+        if (_live is not null) _live.Speed = value.Speed;
+    }
+
+    partial void OnIsPausedChanged(bool value)
+    {
+        if (_live is not null) _live.IsPaused = value;
+    }
+
+    partial void OnIsRunningChanged(bool value)
+    {
+        if (value) Start();
+        else Stop();
+    }
+
+    [RelayCommand]
+    private void Restart()
+    {
+        if (!IsRunning) IsRunning = true;
+        else Start();
+    }
+
+    [RelayCommand]
+    private void ToggleRunning() => IsRunning = !IsRunning;
+
+    private void Start()
+    {
+        Stop();
+        Error = null;
+        Speed ??= Speeds[2];
+        _running = _editor.Project;
+        foreach (var c in _running.Schematic.Components) _positions.TryAdd(c.Id, StartPosition(_running, c));
+        _live = new LiveSimulation(_running, Speed.Speed, positions: _positions) { IsPaused = IsPaused };
+        Controls.Clear();
+        Status = "Starting";
+    }
+
+    private void Stop()
+    {
+        _live?.Dispose();
+        _live = null;
+        _running = null;
+        Controls.Clear();
+        OnPropertyChanged(nameof(HasControls));
+        _editor.Frame = null;
+        if (Error is null) Status = "";
+    }
+
+    /// <summary>Called by the window's timer: shows the newest frame, restarts after edits, reports a failure.</summary>
+    public void Poll()
+    {
+        if (_live is null) return;
+        if (!ReferenceEquals(_running, _editor.Project))
+        {
+            // Wait until the edits pause (a drag makes many), then restart from the new circuit.
+            if (_changedAt == 0) _changedAt = Stopwatch.GetTimestamp();
+            if (Stopwatch.GetElapsedTime(_changedAt) >= RestartDelay)
+            {
+                _changedAt = 0;
+                Start();
+            }
+            return;
+        }
+        if (_live.Error is { } error)
+        {
+            Error = error;
+            Status = "Stopped: " + error;
+            IsRunning = false;
+            return;
+        }
+        if (_live.Latest is not { } frame) return;
+        if (Controls.Count == 0 && !_live.Controllable.IsEmpty) FillControls();
+        _editor.Frame = frame;
+        Status = frame.WarmingUp
+            ? "Warming up"
+            : $"t = {ValueText.Format(frame.Time, Unit.Second)}" + (IsPaused ? " · paused" : frame.Rate < Speed.Speed * 0.7 ? $" · slower than {Speed.Label}: the circuit is heavy" : "");
+    }
+
+    private void FillControls()
+    {
+        foreach (var id in _live!.Controllable)
+        {
+            if (_running!.Schematic.Find(id) is not { } c) continue;
+            var isSwitch = (_running.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)?.Kind == SpiceKind.Switch;
+            var label = c.Value.Length > 0 && !isSwitch ? $"{c.Designator} ({c.Value})" : c.Designator;
+            Controls.Add(new ControlItem(id, label, isSwitch, _positions.GetValueOrDefault(id, 0.5), item =>
+            {
+                _positions[item.Component] = item.Position;
+                _live?.SetPosition(item.Component, item.Position);
+            }));
+        }
+        var ordered = Controls.OrderBy(x => x.Label, DesignatorComparer.Instance).ToList();
+        Controls.Clear();
+        foreach (var item in ordered) Controls.Add(item);
+        OnPropertyChanged(nameof(HasControls));
+    }
+
+    // The mouse wheel over a pot or switch while running.
+    private bool Turn(ComponentId component, double delta)
+    {
+        if (Controls.FirstOrDefault(c => c.Component == component) is not { } item) return false;
+        item.Position = item.IsSwitch ? (delta > 0 ? 1 : 0) : item.Position + delta;
+        return true;
+    }
+
+    /// <summary>Where a pot or switch starts: its <c>position</c> property, as the SPICE export reads it.</summary>
+    private static double StartPosition(Project project, SchematicComponent c)
+    {
+        var kind = (project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)?.Kind;
+        c.Properties.TryGetValue("position", out var text);
+        text = text?.Trim() ?? "";
+        if (kind == SpiceKind.Switch)
+        {
+            var pins = (project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)!.Pins.Length;
+            return pins == 2 ? (text is "off" or "open" or "0" ? 0 : 1) : (text == "3" ? 1 : 0);
+        }
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && p is >= 0 and <= 1 ? p : 0.5;
+    }
+
+    public void Dispose() => Stop();
+}
