@@ -87,4 +87,32 @@ public sealed class DocumentViewModelTests : IDisposable
         Assert.True(await doc.ConfirmDiscardAsync());
         Assert.False(asked);
     }
+
+    [Fact]
+    public void A_supply_is_renamed_in_properties()
+    {
+        var doc = new DocumentViewModel("0.0.0-test");
+        doc.SupplyCommand.Execute("+9V");
+        doc.Editor.PointerPressed(Point.Zero, 1000, EditorModifiers.None);
+        doc.Editor.SelectTool(SchematicTool.Select);
+        doc.Editor.PointerPressed(Point.Zero, 1000, EditorModifiers.None);
+        doc.Editor.PointerReleased(Point.Zero);
+        Assert.True(doc.HasNetSelection);
+        Assert.Equal("Supply", doc.SelectedNetKind);
+        doc.SelectedNetName = "+1";
+        doc.SelectedNetName = "+15V";
+        Assert.Equal("+15V", doc.Editor.Project.Schematic.Ports.Single().Net);
+        doc.Editor.Undo();
+        Assert.Equal("+9V", doc.Editor.Project.Schematic.Ports.Single().Net);
+    }
+
+    [Fact]
+    public async Task An_example_opens_as_an_unsaved_copy()
+    {
+        var doc = new DocumentViewModel("0.0.0-test");
+        await doc.OpenExampleCommand.ExecuteAsync(doc.Examples[1]);
+        Assert.Null(doc.FilePath);
+        Assert.Equal("Class-A transistor stage", doc.Title);
+        Assert.NotEmpty(doc.Editor.Project.Schematic.Components);
+    }
 }

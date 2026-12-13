@@ -293,7 +293,25 @@ public sealed partial class SchematicEditor : ObservableObject
     /// <summary>Applies an edit to the document.</summary>
     public bool Do(Edit edit) => History.Do(edit);
 
-    partial void OnSelectionChanged(Selection value) => OnPropertyChanged(nameof(SelectedComponent));
+    /// <summary>The single selected net label or supply port (its id, name and kind), or null.</summary>
+    public (ElementId Id, string Name, string Kind)? SelectedNet
+    {
+        get
+        {
+            if (Selection.Elements.Count != 1 || !Selection.Components.IsEmpty) return null;
+            var id = Selection.Elements.First();
+            var s = Project.Schematic;
+            if (s.Labels.FirstOrDefault(l => l.Id == id) is { } label) return (id, label.Name, "Net label");
+            if (s.Ports.FirstOrDefault(o => o.Id == id) is { } port) return (id, port.Net, port.Style == PowerStyle.Ground ? "Ground" : "Supply");
+            return null;
+        }
+    }
+
+    partial void OnSelectionChanged(Selection value)
+    {
+        OnPropertyChanged(nameof(SelectedComponent));
+        OnPropertyChanged(nameof(SelectedNet));
+    }
 
     partial void OnToolChanged(SchematicTool value)
     {

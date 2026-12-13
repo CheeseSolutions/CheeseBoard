@@ -30,6 +30,32 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void The_ribbon_places_parts_supplies_and_ground()
+    {
+        using var app = AppMain.Start(Paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, CurrentApp.Themes);
+        var window = new MainWindow(app, viewModel);
+        window.Show();
+        var editor = viewModel.Document.Editor;
+
+        var parts = window.GetVisualDescendants().OfType<CheeseBoard.App.Ui.RibbonPartButton>().ToList();
+        Assert.Contains(parts, b => b.Part?.Id == CheeseBoard.Core.Library.BuiltInParts.VoltageSource().Id);
+        var resistor = parts.First(b => b.Part?.Name == "Resistor");
+        Assert.True(resistor.IsEffectivelyEnabled);
+        resistor.Command!.Execute(resistor.CommandParameter);
+        Assert.Equal("Resistor", editor.PlacingPart?.Name);
+
+        window.FindControl<CheeseBoard.App.Ui.RibbonToggle>("GroundTool")!.Command!.Execute(CheeseBoard.App.Schematic.SchematicTool.Ground);
+        Assert.True(editor.IsGroundTool);
+        viewModel.Document.SupplyCommand.Execute("+250V");
+        Assert.True(editor.IsPowerTool);
+        Assert.Equal("+250V", editor.PowerName);
+        Assert.All((string[])["SelectTool", "WireTool", "LabelTool", "SupplyTool"], name => Assert.NotNull(window.FindControl<CheeseBoard.App.Ui.RibbonToggle>(name)));
+        Assert.All(CheeseBoard.App.Ui.ToolIcon.Names, name => Assert.True(CheeseBoard.App.Ui.ToolIcon.Has(name)));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Keeps_the_theme_and_the_window_placement()
     {
         using (var app = AppMain.Start(Paths, new NoUpdateService()))

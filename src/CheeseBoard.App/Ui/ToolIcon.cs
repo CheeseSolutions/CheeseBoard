@@ -1,0 +1,110 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using CheeseSolutions.Avalonia;
+using Suite = CheeseSolutions.Avalonia.Icons;
+
+namespace CheeseBoard.App.Ui;
+
+/// <summary>
+/// CheeseBoard's icons, drawn in the theme's colours at any size. The schematic tools are CheeseBoard's own: vector
+/// paths on a 24×24 grid in a few roles (outline, accent for what the tool makes, body fill, ...), as in CheeseCAD.
+/// Generic glyphs (file, undo, delete, ...) come from the suite's set (CheeseSolutions.Avalonia <c>Icons</c>, Lucide).
+/// </summary>
+public sealed class ToolIcon : Control
+{
+    public static readonly StyledProperty<string?> GlyphProperty = AvaloniaProperty.Register<ToolIcon, string?>(nameof(Glyph));
+
+    static ToolIcon() => AffectsRender<ToolIcon>(GlyphProperty, IsEffectivelyEnabledProperty);
+
+    public ToolIcon() => ActualThemeVariantChanged += (_, _) => InvalidateVisual();
+
+    /// <summary>The icon's name (<see cref="Has"/>).</summary>
+    public string? Glyph
+    {
+        get => GetValue(GlyphProperty);
+        set => SetValue(GlyphProperty, value);
+    }
+
+    /// <summary>The suite glyphs under CheeseBoard's names.</summary>
+    private static readonly Dictionary<string, Func<Geometry>> Generic = new(StringComparer.Ordinal)
+    {
+        ["new"] = () => Suite.FilePlus,
+        ["open"] = () => Suite.FolderOpen,
+        ["save"] = () => Suite.Save,
+        ["undo"] = () => Suite.Undo2,
+        ["redo"] = () => Suite.Redo2,
+        ["delete"] = () => Suite.Trash2,
+        ["rotate"] = () => Suite.RotateCcw,
+        ["fit"] = () => Suite.Maximize2,
+        ["properties"] = () => Suite.SlidersVertical,
+    };
+
+    // Roles: s = outline, a = accent stroke (what the tool makes), d = dashed outline, f = body fill with outline,
+    // F = accent fill with accent outline, p = accent dot (filled, no outline).
+    private static readonly Dictionary<string, (char Role, string Path)[]> Definitions = new(StringComparer.Ordinal)
+    {
+        ["select"] = [('s', "M6,3 V19 L10,15 L13,21 L15.5,20 L12.5,14 H18 Z")],
+        ["wire"] = [('a', "M4,18 H12 V6 H20"), ('p', "M2,18 A2,2 0 1,0 6,18 A2,2 0 1,0 2,18 Z M18,6 A2,2 0 1,0 22,6 A2,2 0 1,0 18,6 Z")],
+        ["label"] = [('f', "M2,7 H15 L21,12 L15,17 H2 Z"), ('a', "M5.5,12 H12")],
+        ["ground"] = [('a', "M12,2 V11"), ('s', "M4,11 H20 M7.5,15.5 H16.5 M10.5,20 H13.5")],
+        ["supply"] = [('a', "M12,22 V10"), ('s', "M5,10 H19"), ('s', "M12,2 V7 M9.5,4.5 H14.5")],
+        ["mirror"] = [('d', "M12,2 V22"), ('f', "M3,7 L9,12 L3,17 Z"), ('F', "M21,7 L15,12 L21,17 Z")],
+        ["zoom-in"] = [('s', "M10.5,3 A7.5,7.5 0 1,0 10.5,18 A7.5,7.5 0 1,0 10.5,3 Z M16,16 L21,21"), ('a', "M7,10.5 H14 M10.5,7 V14")],
+        ["zoom-out"] = [('s', "M10.5,3 A7.5,7.5 0 1,0 10.5,18 A7.5,7.5 0 1,0 10.5,3 Z M16,16 L21,21"), ('a', "M7,10.5 H14")],
+        ["library"] = [('f', "M7,4 H17 V20 H7 Z"), ('s', "M3,8 H7 M3,12 H7 M3,16 H7 M17,8 H21 M17,12 H21 M17,16 H21"), ('p', "M9,6 A1,1 0 1,0 11,6 A1,1 0 1,0 9,6 Z")],
+        ["examples"] = [('f', "M2,4 H22 V20 H2 Z"), ('a', "M5,13 H8 L10,8 L13,17 L15,11 L16.5,13 H19")],
+    };
+
+    /// <summary>Whether <paramref name="name"/> is an icon.</summary>
+    public static bool Has(string name) => Generic.ContainsKey(name) || Definitions.ContainsKey(name);
+
+    /// <summary>Every icon name (for tests).</summary>
+    public static IEnumerable<string> Names => Generic.Keys.Concat(Definitions.Keys);
+
+    private static readonly Dictionary<string, (char Role, Geometry Geometry)[]> Parsed = [];
+
+    private static (char Role, Geometry Geometry)[] Layers(string name)
+    {
+        if (!Parsed.TryGetValue(name, out var layers))
+        {
+            layers = Definitions.TryGetValue(name, out var definition)
+                ? [.. definition.Select(d => (d.Role, (Geometry)StreamGeometry.Parse(d.Path)))]
+                : Generic.TryGetValue(name, out var generic) ? [('g', generic())] : [];
+            Parsed[name] = layers;
+        }
+        return layers;
+    }
+
+    private IBrush Brush(string key) =>
+        this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush brush ? brush : Brushes.Gray;
+
+    public override void Render(DrawingContext context)
+    {
+        if (Glyph is not { } name || Bounds.Width <= 0) return;
+        var scale = Math.Min(Bounds.Width, Bounds.Height) / 24;
+        var outline = Brush(ThemeKeys.Text);
+        var accent = Brush(ThemeKeys.Accent);
+        var body = Brush(ThemeKeys.Raised);
+        var accentFill = Brush(ThemeKeys.AccentSoft);
+        const double stroke = 1.6;
+        using var opacity = context.PushOpacity(IsEffectivelyEnabled ? 1 : 0.35);
+        using var transform = context.PushTransform(Matrix.CreateScale(scale, scale) *
+            Matrix.CreateTranslation((Bounds.Width - 24 * scale) / 2, (Bounds.Height - 24 * scale) / 2));
+        foreach (var (role, geometry) in Layers(name))
+        {
+            var (fill, pen) = role switch
+            {
+                'a' => ((IBrush?)null, new Pen(accent, stroke + 0.4, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)),
+                'd' => (null, new Pen(outline, stroke * 0.8, new DashStyle([2, 2], 0))),
+                'f' => (body, new Pen(outline, stroke * 0.9, lineJoin: PenLineJoin.Round)),
+                'F' => (accentFill, new Pen(accent, stroke * 0.9, lineJoin: PenLineJoin.Round)),
+                'p' => (accent, (Pen?)null),
+                // The suite's Lucide glyphs: stroke 2 on the same 24 grid.
+                'g' => (null, new Pen(outline, 1.9, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)),
+                _ => (null, new Pen(outline, stroke, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round)),
+            };
+            context.DrawGeometry(fill, pen, geometry);
+        }
+    }
+}

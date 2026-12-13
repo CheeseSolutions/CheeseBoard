@@ -67,4 +67,19 @@ public sealed class SchematicEditsTests
         h.Do(SchematicEdits.SetProperty(id, "Tolerance", ""));
         Assert.Empty(h.Current.Schematic.Find(id)!.Properties);
     }
+
+    [Fact]
+    public void Labels_and_ports_are_renamed()
+    {
+        var h = new History(Project.Empty);
+        var label = ElementId.New();
+        var port = ElementId.New();
+        h.Do(SchematicEdits.AddLabel("X", At(0, 0), Rotation.R0, label));
+        h.Do(SchematicEdits.AddPort("+9V", At(4, 0), PowerStyle.Rail, port));
+        h.Do(SchematicEdits.RenameNet(label, " OUT "));
+        h.Do(SchematicEdits.RenameNet(port, "+12V"));
+        Assert.Equal("OUT", h.Current.Schematic.Labels[0].Name);
+        Assert.Equal("+12V", h.Current.Schematic.Ports[0].Net);
+        Assert.False(h.Do(SchematicEdits.RenameNet(port, "  ")));
+    }
 }

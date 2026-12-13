@@ -3,7 +3,7 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Now: M0, foundations
-- [x] Native AOT exception (CheeseBoard #4, CheeseHub #2; waiting for merge)
+- [x] Native AOT exception (CheeseBoard #4, CheeseHub #2)
 - [ ] Projects: Formats, Simulation, and their tests
 - [x] Port from PerfCad: geometry, union-find, value parsing (#5); symbol generators (#8)
 - [ ] Port from PerfCad: s-expressions, KiCad netlist I/O (with Formats); footprint generators (M3)
@@ -17,6 +17,6 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
       undo/redo, properties, save/open, unsaved-changes prompt
 - [ ] ERC panel, netlist export (SPICE, KiCad), BOM, autosave and recovery, recent files
 
-## Open PRs
-Independent: #3 docs, #4 no AOT (with CheeseHub #2). Stacked, each based on the one before: #5 foundations → #6
-document model → #7 file format → #8 built-in parts → #9 schematic editor.
+## UI pass (after the first human test, 2026-12-13)
+- [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,
+      net renaming in properties, DC voltage source part, sample circuits in `samples/` and the Examples menu

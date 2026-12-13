@@ -5,6 +5,7 @@
         xmlns:local="using:CheeseBoard.App"
         xmlns:sch="using:CheeseBoard.App.Schematic"
         xmlns:lib="using:CheeseBoard.Core.Library"
+        xmlns:ui="using:CheeseBoard.App.Ui"
         x:Class="CheeseBoard.App.MainWindow"
         x:DataType="local:MainViewModel"
         Title="CheeseBoard" Width="1280" Height="800" MinWidth="720" MinHeight="480"
@@ -16,51 +17,114 @@
         <!-- Title bar: brand mark and name, a drag area, settings, the caption buttons. -->
         <Border DockPanel.Dock="Top" Name="TitleRow" Height="36" Background="{DynamicResource Surface}"
                 BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+          <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto">
             <StackPanel Orientation="Horizontal" Spacing="8" Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False">
               <Image Source="avares://CheeseBoard/Assets/icon.png" Width="20" Height="20" RenderOptions.BitmapInterpolationMode="HighQuality" />
               <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
-              <TextBlock Classes="muted" Text="{Binding Document.Title}" VerticalAlignment="Center" />
             </StackPanel>
-            <Border Grid.Column="1" Name="TitleBarDrag" Background="Transparent" />
-            <ToggleButton Grid.Column="2" Name="SettingsButton" Classes="chrome" IsChecked="{Binding SettingsOpen}" ToolTip.Tip="Settings">
+            <!-- Quick access: file and undo, whichever ribbon tab is open. -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1" Margin="4,0">
+              <Button Classes="quick" Command="{Binding Document.NewCommand}" ToolTip.Tip="New (Ctrl+N)"><ui:ToolIcon Glyph="new" Width="17" Height="17" /></Button>
+              <Button Classes="quick" Command="{Binding Document.OpenCommand}" ToolTip.Tip="Open (Ctrl+O)"><ui:ToolIcon Glyph="open" Width="17" Height="17" /></Button>
+              <Button Classes="quick" Command="{Binding Document.SaveCommand}" ToolTip.Tip="Save (Ctrl+S; Save as: Ctrl+Shift+S)"><ui:ToolIcon Glyph="save" Width="17" Height="17" /></Button>
+              <Border Width="1" Margin="5,9" Background="{DynamicResource Border}" />
+              <Button Classes="quick" Command="{Binding Document.UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)"><ui:ToolIcon Glyph="undo" Width="17" Height="17" /></Button>
+              <Button Classes="quick" Command="{Binding Document.RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)"><ui:ToolIcon Glyph="redo" Width="17" Height="17" /></Button>
+            </StackPanel>
+            <TextBlock Grid.Column="2" Classes="muted" Text="{Binding Document.Title}" VerticalAlignment="Center" Margin="10,0" IsHitTestVisible="False" />
+            <Border Grid.Column="3" Name="TitleBarDrag" Background="Transparent" />
+            <ToggleButton Grid.Column="4" Name="SettingsButton" Classes="chrome" IsChecked="{Binding SettingsOpen}" ToolTip.Tip="Settings">
               <cs:Icon Data="{x:Static cs:Icons.Settings}" Width="14" Height="14" />
             </ToggleButton>
-            <cs:CaptionButtons Grid.Column="3" />
+            <cs:CaptionButtons Grid.Column="5" />
           </Grid>
         </Border>
 
         <!-- The suite's update banner: it shows itself while an update is offered. -->
         <u:UpdateBanner DockPanel.Dock="Top" DataContext="{Binding Updates}" BorderThickness="0,0,0,1" Padding="12,5" />
 
-        <!-- Toolbar -->
-        <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}"
-                BorderThickness="0,0,0,1" Padding="8,4">
-          <StackPanel Orientation="Horizontal" Spacing="4">
-            <Button Command="{Binding Document.NewCommand}" ToolTip.Tip="New (Ctrl+N)"><cs:Icon Data="{x:Static cs:Icons.FilePlus}" Width="16" Height="16" /></Button>
-            <Button Command="{Binding Document.OpenCommand}" ToolTip.Tip="Open (Ctrl+O)"><cs:Icon Data="{x:Static cs:Icons.FolderOpen}" Width="16" Height="16" /></Button>
-            <Button Command="{Binding Document.SaveCommand}" ToolTip.Tip="Save (Ctrl+S)"><cs:Icon Data="{x:Static cs:Icons.Save}" Width="16" Height="16" /></Button>
-            <Separator Width="1" Margin="4,2" Background="{DynamicResource Border}" />
-            <Button Content="Undo" Command="{Binding Document.UndoCommand}" ToolTip.Tip="Undo (Ctrl+Z)" />
-            <Button Content="Redo" Command="{Binding Document.RedoCommand}" ToolTip.Tip="Redo (Ctrl+Y)" />
-            <Separator Width="1" Margin="4,2" Background="{DynamicResource Border}" />
-            <ToggleButton Name="SelectTool" Content="Select" IsChecked="{Binding Document.Editor.IsSelectTool, Mode=OneWay}"
-                          Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Select}" ToolTip.Tip="Select and move (Esc)" />
-            <ToggleButton Content="Wire" IsChecked="{Binding Document.Editor.IsWireTool, Mode=OneWay}"
-                          Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Wire}" ToolTip.Tip="Draw wires (W)" />
-            <ToggleButton Content="Label" IsChecked="{Binding Document.Editor.IsLabelTool, Mode=OneWay}"
-                          Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Label}" ToolTip.Tip="Net label (L)" />
-            <TextBox Text="{Binding Document.Editor.LabelName}" Width="80" ToolTip.Tip="The name the label tool puts down" />
-            <ToggleButton Content="Ground" IsChecked="{Binding Document.Editor.IsGroundTool, Mode=OneWay}"
-                          Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Ground}" ToolTip.Tip="Ground (G)" />
-            <ToggleButton Content="Power" IsChecked="{Binding Document.Editor.IsPowerTool, Mode=OneWay}"
-                          Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Power}" ToolTip.Tip="Supply rail (P)" />
-            <TextBox Text="{Binding Document.Editor.PowerName}" Width="70" ToolTip.Tip="The supply the power tool puts down" />
-            <Separator Width="1" Margin="4,2" Background="{DynamicResource Border}" />
-            <Button Command="{Binding Document.RotateCommand}" ToolTip.Tip="Rotate (R)"><cs:Icon Data="{x:Static cs:Icons.RotateCcw}" Width="16" Height="16" /></Button>
-            <Button Content="Mirror" Command="{Binding Document.MirrorCommand}" ToolTip.Tip="Mirror (X)" />
-            <Button Content="Delete" Command="{Binding Document.DeleteCommand}" ToolTip.Tip="Delete (Del)" />
-          </StackPanel>
+        <!-- Ribbon -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+          <TabControl Classes="ribbon" Name="Ribbon">
+            <TabItem Header="SCHEMATIC">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
+                  <ui:RibbonGroup Header="TOOLS">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonToggle Name="SelectTool" Glyph="select" Label="Select" IsChecked="{Binding Document.Editor.IsSelectTool, Mode=OneWay}"
+                                       Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Select}"
+                                       ToolTip.Tip="Select and move (Esc). Drag on empty space to select an area." />
+                      <ui:RibbonToggle Name="WireTool" Glyph="wire" Label="Wire" IsChecked="{Binding Document.Editor.IsWireTool, Mode=OneWay}"
+                                       Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Wire}"
+                                       ToolTip.Tip="Draw wires (W). Click to add corners, Space flips the corner, it ends on a pin or wire." />
+                      <StackPanel VerticalAlignment="Top">
+                        <ui:RibbonToggle Name="LabelTool" Glyph="label" Label="{Binding Document.Editor.LabelName}" IsChecked="{Binding Document.Editor.IsLabelTool, Mode=OneWay}"
+                                         Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Label}"
+                                         ToolTip.Tip="Net label (L): every label with the same name is one net. ▾ for another name." />
+                        <Button Classes="more" Name="LabelMore" Content="▾" ToolTip.Tip="Label name" />
+                      </StackPanel>
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="POWER">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonToggle Name="GroundTool" Glyph="ground" Label="Ground" IsChecked="{Binding Document.Editor.IsGroundTool, Mode=OneWay}"
+                                       Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Ground}"
+                                       ToolTip.Tip="Ground (G): every ground symbol is the GND net." />
+                      <StackPanel VerticalAlignment="Top">
+                        <ui:RibbonToggle Name="SupplyTool" Glyph="supply" Label="{Binding Document.Editor.PowerName}" IsChecked="{Binding Document.Editor.IsPowerTool, Mode=OneWay}"
+                                         Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Power}"
+                                         ToolTip.Tip="Supply rail (P): every symbol with the same name is one net at that voltage. ▾ for another voltage." />
+                        <Button Classes="more" Name="SupplyMore" Content="▾" ToolTip.Tip="Supply voltage" />
+                      </StackPanel>
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="PARTS">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ItemsControl ItemsSource="{Binding Document.Library.Quick}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="1" /></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="sch:QuickPart">
+                            <ui:RibbonPartButton Part="{Binding Part}" Label="{Binding Label}" MinWidth="44"
+                                                 Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.PlaceCommand}" CommandParameter="{Binding Part}" />
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                      <ui:RibbonToggle Glyph="library" Label="All parts" IsChecked="{Binding LibraryOpen}" ToolTip.Tip="Show or hide the parts library (all parts, with search)" />
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="MODIFY">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonButton Glyph="rotate" Label="Rotate" Command="{Binding Document.RotateCommand}" ToolTip.Tip="Rotate the selection or the part being placed (R)" />
+                      <ui:RibbonButton Glyph="mirror" Label="Mirror" Command="{Binding Document.MirrorCommand}" ToolTip.Tip="Mirror the selection or the part being placed (X)" />
+                      <ui:RibbonButton Glyph="delete" Label="Delete" Command="{Binding Document.DeleteCommand}" ToolTip.Tip="Delete the selection (Del)" />
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="LEARN">
+                    <ui:RibbonButton Name="ExamplesButton" Glyph="examples" Label="Examples ▾" ToolTip.Tip="Open a sample circuit to look at and play with" />
+                  </ui:RibbonGroup>
+                </StackPanel>
+              </ScrollViewer>
+            </TabItem>
+            <TabItem Header="VIEW">
+              <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
+                <ui:RibbonGroup Header="ZOOM">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <ui:RibbonButton Name="FitButton" Glyph="fit" Label="Fit" ToolTip.Tip="Show the whole drawing (Home or F)" />
+                    <ui:RibbonButton Name="ZoomInButton" Glyph="zoom-in" Label="Zoom in" ToolTip.Tip="Zoom in (mouse wheel)" />
+                    <ui:RibbonButton Name="ZoomOutButton" Glyph="zoom-out" Label="Zoom out" ToolTip.Tip="Zoom out (mouse wheel)" />
+                  </StackPanel>
+                </ui:RibbonGroup>
+                <ui:RibbonGroup Header="PANELS">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <ui:RibbonToggle Glyph="library" Label="Parts" IsChecked="{Binding LibraryOpen}" ToolTip.Tip="The parts library (left)" />
+                    <ui:RibbonToggle Glyph="properties" Label="Properties" IsChecked="{Binding PropertiesOpen}" ToolTip.Tip="The properties of the selection (right)" />
+                  </StackPanel>
+                </ui:RibbonGroup>
+              </StackPanel>
+            </TabItem>
+          </TabControl>
         </Border>
 
         <!-- Status bar -->
@@ -101,7 +165,7 @@
         </Border>
 
         <!-- Parts -->
-        <Border DockPanel.Dock="Left" Width="230" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
+        <Border DockPanel.Dock="Left" Width="230" IsVisible="{Binding LibraryOpen}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
           <DockPanel Margin="8">
             <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Parts" Margin="2,0,0,6" />
             <TextBox DockPanel.Dock="Top" Name="PartSearch" Text="{Binding Document.Library.Search}" PlaceholderText="Search parts" Margin="0,0,0,6" />
@@ -122,7 +186,7 @@
         </Border>
 
         <!-- Properties of the selected component -->
-        <Border DockPanel.Dock="Right" Width="220" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
+        <Border DockPanel.Dock="Right" Width="220" IsVisible="{Binding PropertiesOpen}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
           <StackPanel Margin="12" Spacing="6">
             <TextBlock Classes="heading" Text="Properties" />
             <StackPanel Spacing="6" IsVisible="{Binding Document.HasSelection}">
@@ -132,8 +196,14 @@
               <TextBlock Classes="muted" FontSize="12" Text="Value" />
               <TextBox Name="ValueBox" Text="{Binding Document.SelectedValue}" />
             </StackPanel>
-            <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="Select one component to edit its designator and value."
-                       IsVisible="{Binding !Document.HasSelection}" />
+            <StackPanel Spacing="6" IsVisible="{Binding Document.HasNetSelection}">
+              <TextBlock Classes="muted" Text="{Binding Document.SelectedNetKind}" />
+              <TextBlock Classes="muted" FontSize="12" Text="Net name" Margin="0,4,0,0" />
+              <TextBox Name="NetNameBox" Text="{Binding Document.SelectedNetName}" />
+              <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="11" Text="Items with the same name are connected. A supply's name is its voltage: +9V, -15V, +250V." />
+            </StackPanel>
+            <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="Select a component to edit its designator and value, or a label or supply to rename it."
+                       IsVisible="{Binding Document.HasNoSelection}" />
           </StackPanel>
         </Border>
 

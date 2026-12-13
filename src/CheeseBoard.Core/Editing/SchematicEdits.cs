@@ -122,6 +122,23 @@ public static class SchematicEdits
         };
     });
 
+    /// <summary>Renames a net label or a supply port (its net); an empty name changes nothing.</summary>
+    public static Edit RenameNet(ElementId id, string name) => new($"Rename to {name.Trim()}", p =>
+    {
+        var s = p.Schematic;
+        name = name.Trim();
+        if (name.Length == 0) return p;
+        if (s.Labels.FirstOrDefault(l => l.Id == id) is { } label)
+        {
+            return p with { Schematic = s with { Labels = s.Labels.Replace(label, label with { Name = name }) } };
+        }
+        if (s.Ports.FirstOrDefault(o => o.Id == id) is { } port)
+        {
+            return p with { Schematic = s with { Ports = s.Ports.Replace(port, port with { Net = name }) } };
+        }
+        return p;
+    });
+
     /// <summary>Sets a component's value.</summary>
     public static Edit SetValue(ComponentId id, string value) => UpdateComponent(id, "Set value", c => c with { Value = value.Trim() });
 

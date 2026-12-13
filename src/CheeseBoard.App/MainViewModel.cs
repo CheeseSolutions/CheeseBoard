@@ -75,6 +75,24 @@ internal sealed class MainViewModel : INotifyPropertyChanged, IUpdateHost
         set => Set(ref _settingsOpen, value);
     }
 
+    /// <summary>Whether the parts library panel (left) is shown.</summary>
+    public bool LibraryOpen
+    {
+        get => _libraryOpen;
+        set => Set(ref _libraryOpen, value);
+    }
+
+    private bool _libraryOpen = true;
+
+    /// <summary>Whether the properties panel (right) is shown.</summary>
+    public bool PropertiesOpen
+    {
+        get => _propertiesOpen;
+        set => Set(ref _propertiesOpen, value);
+    }
+
+    private bool _propertiesOpen = true;
+
     /// <summary>A short notice in the status bar (the updater's messages).</summary>
     public string? Status
     {
