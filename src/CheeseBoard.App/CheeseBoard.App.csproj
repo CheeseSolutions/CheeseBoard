@@ -4,9 +4,15 @@
     <!-- No console window on Windows. -->
     <OutputType>WinExe</OutputType>
     <AssemblyName>CheeseBoard</AssemblyName>
-    <PublishAot>true</PublishAot>
     <!-- CheeseSolutions.Sdk sets the rest: symbols stripped and kept out of the publish folder, compiled bindings, no
          built-in COM interop, and LICENSE + THIRD-PARTY-NOTICES.md next to the app. -->
+  </PropertyGroup>
+  <!-- A release (dotnet cheese publish/package -r <rid>): self-contained with the .NET runtime. No Native AOT or
+       trimming: Roslyn scripting (docs/architecture.md, M5) compiles and loads scripts at run time, the suite exception
+       recorded in the hub's app profile. -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <!-- Distro packages (deb, rpm, AUR, Flatpak) are updated by the system: -p:CheeseUpdater=false (cheese.json) makes the
        suite updater show a "new version available" notice instead of Velopack. -->

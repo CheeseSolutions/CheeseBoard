@@ -52,7 +52,7 @@ dotnet build
 dotnet test
 dotnet run --project src/CheeseBoard.App
 dotnet tool restore                                # once: the cheese tool and vpk
-dotnet cheese publish -r linux-x64                 # Native AOT publish + the size budget in cheese.json
+dotnet cheese publish -r linux-x64                 # self-contained publish + the size budget in cheese.json
 dotnet cheese package -r linux-x64 --version 0.1.0 # every package format of the RID, on its own OS
 ```
 
