@@ -99,10 +99,11 @@ public static class SchematicNetlist
                 continue;
             }
             var ordered = members.OrderBy(m => m.Designator, DesignatorComparer.Instance).ThenBy(m => m.Pin.Pin, DesignatorComparer.Instance).ToList();
-            var name = named
-                ? names!.OrderByDescending(n => n.IsPort).ThenBy(n => n.Name, StringComparer.Ordinal).First().Name
-                : $"Net-({ordered[0].Designator}-{ordered[0].Pin.Pin})";
-            nets.Add(new(name, [.. ordered.Select(m => m.Pin)], named));
+            var sortedNames = named
+                ? names!.OrderByDescending(n => n.IsPort).ThenBy(n => n.Name, StringComparer.Ordinal).Select(n => n.Name).Distinct().ToImmutableArray()
+                : [];
+            var name = named ? sortedNames[0] : $"Net-({ordered[0].Designator}-{ordered[0].Pin.Pin})";
+            nets.Add(new(name, [.. ordered.Select(m => m.Pin)], named) { Names = sortedNames });
         }
         return new([.. nets.OrderBy(n => n.Name, DesignatorComparer.Instance)], unconnected.ToImmutable());
     }

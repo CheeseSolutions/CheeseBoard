@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Library;
@@ -34,6 +36,14 @@ public sealed partial class DocumentViewModel : ObservableObject
                 OnPropertyChanged(nameof(SelectedDesignator));
                 OnPropertyChanged(nameof(SelectedValue));
                 OnPropertyChanged(nameof(SelectedPartName));
+                if (e.PropertyName == nameof(SchematicEditor.Project))
+                {
+                    OnPropertyChanged(nameof(Problems));
+                    OnPropertyChanged(nameof(ProblemSummary));
+                    OnPropertyChanged(nameof(WorstIsError));
+                    OnPropertyChanged(nameof(WorstIsWarning));
+                    OnPropertyChanged(nameof(NoProblems));
+                }
                 UndoCommand.NotifyCanExecuteChanged();
                 RedoCommand.NotifyCanExecuteChanged();
             }
@@ -76,6 +86,52 @@ public sealed partial class DocumentViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(Title))]
     public partial string? FilePath { get; private set; }
+
+    /// <summary>Whether the Problems panel is open (and the canvas marks them).</summary>
+    [ObservableProperty]
+    public partial bool ProblemsOpen { get; set; }
+
+    partial void OnProblemsOpenChanged(bool value) => Editor.ShowDiagnostics = value;
+
+    /// <summary>The electrical rules check, live: most severe first.</summary>
+    public ImmutableArray<ProblemItem> Problems => [.. Editor.Diagnostics.Select(d => new ProblemItem(d))];
+
+    /// <summary>"No problems", "1 error, 2 warnings", for the status bar and the panel's header.</summary>
+    public string ProblemSummary
+    {
+        get
+        {
+            var d = Editor.Diagnostics;
+            var errors = d.Count(x => x.Severity == Severity.Error);
+            var warnings = d.Count(x => x.Severity == Severity.Warning);
+            var notes = d.Length - errors - warnings;
+            if (d.IsEmpty) return "No problems";
+            List<string> parts = [];
+            if (errors > 0) parts.Add(Plural(errors, "error"));
+            if (warnings > 0) parts.Add(Plural(warnings, "warning"));
+            if (notes > 0) parts.Add(Plural(notes, "note"));
+            return string.Join(", ", parts);
+        }
+    }
+
+    /// <summary>The worst problem's severity, for the status bar's dot.</summary>
+    public bool WorstIsError => Editor.Diagnostics is [{ Severity: Severity.Error }, ..];
+
+    public bool WorstIsWarning => Editor.Diagnostics is [{ Severity: Severity.Warning }, ..];
+
+    public bool NoProblems => Editor.Diagnostics.IsEmpty;
+
+    private static string Plural(int n, string what) => n == 1 ? $"1 {what}" : $"{n} {what}s";
+
+    /// <summary>Selects what a problem is about and shows it on the canvas.</summary>
+    [RelayCommand]
+    private void ShowProblem(ProblemItem? item)
+    {
+        if (item is not null) Editor.Reveal(item.Diagnostic);
+    }
+
+    [RelayCommand]
+    private void ToggleProblems() => ProblemsOpen = !ProblemsOpen;
 
     /// <summary>A message for the status bar (errors, "Saved").</summary>
     [ObservableProperty]

@@ -26,6 +26,8 @@ public sealed class RenderTests : IDisposable
     [InlineData("class-a-tube.cheeseboard", "Dark")]
     [InlineData("vibrato.cheeseboard", "Dark")]
     [InlineData("vibrato.cheeseboard", "Light")]
+    [InlineData("problems", "Dark")]
+    [InlineData("problems", "Light")]
     public void Renders(string sample, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -37,8 +39,10 @@ public sealed class RenderTests : IDisposable
         {
             "gallery" => SampleCircuits.Gallery(),
             "class-a" => SampleCircuits.ClassAStage(),
+            "problems" => Broken(Example.All[0].Load()),
             _ => Example.All.Single(e => e.File == sample).Load(),
         });
+        viewModel.Document.ProblemsOpen = sample == "problems";
         var canvas = window.FindControl<SchematicCanvas>("Canvas")!;
         canvas.ZoomToFit();
         var frame = window.CaptureRenderedFrame();
@@ -51,6 +55,16 @@ public sealed class RenderTests : IDisposable
         }
         window.Close();
     }
+
+    // The starter with two wires gone and a value mistyped: the Problems panel and the markers have something to show.
+    private static CheeseBoard.Core.Documents.Project Broken(CheeseBoard.Core.Documents.Project project) => project with
+    {
+        Schematic = project.Schematic with
+        {
+            Wires = project.Schematic.Wires.RemoveRange(0, 2),
+            Components = [.. project.Schematic.Components.Select(c => c.Designator == "R3" ? c with { Value = "lots" } : c)],
+        },
+    };
 
     [AvaloniaFact]
     public void Every_example_is_in_the_app_and_wired() =>

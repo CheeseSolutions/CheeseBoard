@@ -110,6 +110,11 @@ public sealed partial class MainWindow : Window
         FitButton.Click += (_, _) => Canvas.ZoomToFit();
         ZoomInButton.Click += (_, _) => Canvas.ZoomBy(1.25);
         ZoomOutButton.Click += (_, _) => Canvas.ZoomBy(1 / 1.25);
+        // A click on a problem selects what it is about and pans to it.
+        ProblemList.SelectionChanged += (_, _) =>
+        {
+            if (ProblemList.SelectedItem is ProblemItem item) document.ShowProblemCommand.Execute(item);
+        };
         // A click on a part puts it on the place tool; the list keeps no selection, so the same part can be clicked again.
         PartList.SelectionChanged += (_, _) =>
         {

@@ -119,6 +119,29 @@
     <Style Selector="Button.ribbon:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
+    <!-- Severity dots: the Problems panel and the status bar summary. -->
+    <Style Selector="Ellipse.severity">
+      <Setter Property="Fill" Value="{DynamicResource TextMuted}" />
+    </Style>
+    <Style Selector="Ellipse.severity.warning">
+      <Setter Property="Fill" Value="{DynamicResource Warning}" />
+    </Style>
+    <Style Selector="Ellipse.severity.error">
+      <Setter Property="Fill" Value="{DynamicResource Danger}" />
+    </Style>
+    <Style Selector="Ellipse.severity.ok">
+      <Setter Property="Fill" Value="{DynamicResource Success}" />
+    </Style>
+    <Style Selector="Button.status">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="4,0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Focusable" Value="False" />
+    </Style>
+    <Style Selector="Button.status:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Hover}" />
+    </Style>
     <Style Selector="Button.ribbon-small">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
