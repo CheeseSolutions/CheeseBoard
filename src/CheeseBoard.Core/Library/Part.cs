@@ -1,0 +1,31 @@
+using System.Collections.Immutable;
+using CheeseBoard.Core.Values;
+
+namespace CheeseBoard.Core.Library;
+
+/// <summary>
+/// A library part: what a component in the schematic is an instance of. Projects embed a copy of every part they use,
+/// so a file opens the same everywhere. Footprints, 3D and simulation models join in later milestones.
+/// </summary>
+/// <param name="Id">A unique, stable id, like <c>cheeseboard:resistor</c>; parametric parts encode their parameters.</param>
+/// <param name="Name">A human readable name.</param>
+/// <param name="Category">A category for browsing the library ("Passives/Resistors").</param>
+/// <param name="ReferencePrefix">The designator prefix (R, C, Q, U, V for tubes, ...).</param>
+/// <param name="Symbol">The schematic symbol.</param>
+/// <param name="ValueUnit">The unit of the value (Ω for resistors), or <see cref="Unit.None"/> for a part number.</param>
+/// <param name="DefaultValue">The value a new component gets.</param>
+public sealed record Part(
+    string Id,
+    string Name,
+    string Category,
+    string ReferencePrefix,
+    Symbol Symbol,
+    Unit ValueUnit = Unit.None,
+    string DefaultValue = "")
+{
+    /// <summary>Search keywords.</summary>
+    public ImmutableArray<string> Keywords { get; init; } = [];
+
+    /// <summary>A short description.</summary>
+    public string Description { get; init; } = "";
+}
