@@ -4,15 +4,15 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 
 | Format | I/E | Why | When |
 |---|---|---|---|
-| Native `.cheeseboard` (zip+JSON) | I/E | The project file | M0 |
-| **SPICE netlist** (`.cir`/`.net`) | E (I later) | "Standard netlist" #1: simulators, verification | M1 |
-| **KiCad netlist** (`.net`, s-expr) | I/E | "Standard netlist" #2: PCB hand-off to KiCad; PerfCad has a reader and writer | M1 |
+| Native `.cheeseboard` (zip+JSON) | I/E | The project file | M0 (done) |
+| **SPICE netlist** (`.cir`/`.net`) | E (I later) | "Standard netlist" #1: simulators, verification | M1 (E done) |
+| **KiCad netlist** (`.net`, s-expr) | I/E | "Standard netlist" #2: PCB hand-off to KiCad; PerfCad has a reader and writer | M1 (E done; reader ready, import into a project with M3) |
 | SPICE models (`.lib`, `.mod`, `.subckt`) | I | Real-world parts from vendors | M6 |
 | KiCad symbol and footprint libraries (`.kicad_sym`, `.kicad_mod`) | I | A huge open library | M6 |
 | **STEP AP214** (`.step`) | E | 3D into CheeseCAD and every MCAD. Writable without OCCT, because board geometry is boxes, cylinders and extrusions: a small B-rep writer of our own | M7 |
 | glTF 2.0 / GLB | E | Viewers, web, Blender; trivial from meshes | M4 |
 | STL, 3MF | E | Printing, CheeseCAD's other formats; meshes | M4 |
-| BOM (CSV) | E | Buying parts | M1 |
+| BOM (CSV) | E | Buying parts | M1 (done) |
 | Printable layout (PDF/SVG, mirrored solder side) | E | Builders print it and solder from it | M3 |
 | Gerber X2 + Excellon drill | E | Ordering PCBs | M11 |
 | KiCad schematic (`.kicad_sch`) | I (E later) | Import existing projects; the format is documented but large | not planned |
@@ -26,6 +26,18 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 
 **For the maturity goal (M0–M4):** native, SPICE netlist E, KiCad netlist I/E, BOM, printable layout, glTF/STL/3MF
 E. STEP for CheeseCAD follows in M7. KiCad schematic and PCB files are not planned (user decision, 2026-12-13).
+
+## SPICE export
+- Each part says how it is simulated (`Part.Spice`: kind and pins by name); files saved before that take it from
+  the built-in part with the same id.
+- GND is node 0; other nets keep their names reduced to letters, digits and `_` (`+9V` → `P9V`). A supply port
+  named by a voltage gets a DC source to ground unless a source part already drives that net.
+- Models ship in `CheeseBoard.Formats` (`SpiceModels`): common BJTs, JFETs, MOSFETs and diodes, LEDs by colour,
+  zeners from their value (`5V1`), Koren tubes (12AX7/AT7/AU7, EL84, 6V6) and a generic op-amp. Model names that
+  start with a digit get the device letter (`Q2N3904`), as vendor libraries do. Unknown parts get a generic model
+  and a warning.
+- Tests run every sample's netlist in SpiceSharp (SpiceSharp-Parser, test-only) and check the operating points.
+  Expressions avoid dividing by a voltage (SpiceSharpBehavioral 3.2's derivative bug).
 
 ## Licensing of third-party parts
 - KiCad libraries: CC-BY-SA 4.0 with a design exception. Redistributing converted parts inside a GPL-3.0 app is

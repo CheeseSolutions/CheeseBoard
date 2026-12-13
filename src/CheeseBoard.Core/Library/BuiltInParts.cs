@@ -41,7 +41,7 @@ public static class BuiltInParts
             .Rect(-0.4, -1.2, 0.4, 1.2)
             .Build(-0.4, -1.2, 0.4, 1.2),
         Unit.Ohm, "10k")
-    { Keywords = ["resistor", "R"] };
+    { Spice = new(SpiceKind.Resistor, ["1", "2"]), Keywords = ["resistor", "R"] };
 
     /// <summary>A potentiometer: track 1–3, wiper 2 (at 1 the resistance from the wiper to 1 is zero).</summary>
     public static Part Potentiometer() => new(
@@ -52,7 +52,7 @@ public static class BuiltInParts
             .Arrow(1, 0, 0.42, 0)
             .Build(-0.4, -1.2, 1, 1.2),
         Unit.Ohm, "100k")
-    { Keywords = ["potentiometer", "pot", "trimmer", "volume"] };
+    { Spice = new(SpiceKind.Potentiometer, ["1", "W", "3"]), Keywords = ["potentiometer", "pot", "trimmer", "volume"] };
 
     public static Part Capacitor() => new(
         Prefix + "capacitor", "Capacitor", "Passives", "C",
@@ -61,7 +61,7 @@ public static class BuiltInParts
             .Line(-0.8, -0.2, 0.8, -0.2, Thick).Line(-0.8, 0.2, 0.8, 0.2, Thick)
             .Build(-0.8, -0.3, 0.8, 0.3),
         Unit.Farad, "100n")
-    { Keywords = ["capacitor", "film", "ceramic"] };
+    { Spice = new(SpiceKind.Capacitor, ["1", "2"]), Keywords = ["capacitor", "film", "ceramic"] };
 
     /// <summary>An electrolytic capacitor: pin 1 is +.</summary>
     public static Part ElectrolyticCapacitor() => new(
@@ -73,7 +73,7 @@ public static class BuiltInParts
             .Line(-0.8, -0.65, -0.4, -0.65).Line(-0.6, -0.85, -0.6, -0.45)
             .Build(-0.8, -0.9, 0.8, 0.35),
         Unit.Farad, "10u")
-    { Keywords = ["capacitor", "electrolytic", "polarized"] };
+    { Spice = new(SpiceKind.Capacitor, ["+", "-"]), Keywords = ["capacitor", "electrolytic", "polarized"] };
 
     public static Part Inductor()
     {
@@ -83,7 +83,7 @@ public static class BuiltInParts
             b.Arc(0, -0.9 + i * 0.6, 0.3, -90, 180);
         }
         return new(Prefix + "inductor", "Inductor", "Passives", "L", b.Build(-0.1, -1.2, 0.4, 1.2), Unit.Henry, "10m")
-        { Keywords = ["inductor", "coil", "choke"] };
+        { Spice = new(SpiceKind.Inductor, ["1", "2"]), Keywords = ["inductor", "coil", "choke"] };
     }
 
     /// <summary>A transformer: primary 1–2 on the left, secondary 3–4 on the right; dots at 1 and 3.</summary>
@@ -102,7 +102,7 @@ public static class BuiltInParts
             b.Arc(0.6, -0.9 + i * 0.6, 0.3, 90, 180);
         }
         return new(Prefix + "transformer", "Transformer", "Magnetics", "T", b.Build(-1, -1.5, 1, 1.5), Unit.None, "")
-        { Keywords = ["transformer", "output transformer", "OT"], Description = "Primary 1–2, secondary 3–4" };
+        { Spice = new(SpiceKind.Transformer, ["1", "2", "3", "4"]), Keywords = ["transformer", "output transformer", "OT"], Description = "Primary 1–2, secondary 3–4" };
     }
 
     /// <summary>The kind of a diode.</summary>
@@ -136,7 +136,7 @@ public static class BuiltInParts
                 break;
         }
         return new(Prefix + id, name, kind == DiodeKind.Led ? "Optoelectronics" : "Semiconductors", "D", b.Build(-0.5, top, 0.7, 0.5), Unit.None, value)
-        { Keywords = kind == DiodeKind.Led ? ["led", "light"] : ["diode", name.ToLowerInvariant()] };
+        { Spice = new(SpiceKind.Diode, ["A", "K"]), Keywords = kind == DiodeKind.Led ? ["led", "light"] : ["diode", name.ToLowerInvariant()] };
     }
 
     /// <summary>
@@ -157,7 +157,7 @@ public static class BuiltInParts
         var kind = pnp ? "pnp" : "npn";
         return new($"{Prefix}{kind}:{pinout}", $"{kind.ToUpperInvariant()} transistor", "Semiconductors", "Q",
             b.Build(-0.85, -1.2, 1.55, 1.2), Unit.None, pnp ? "2N3906" : "2N3904")
-        { Keywords = ["transistor", "bjt", kind], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
+        { Spice = new(SpiceKind.Bjt, ["C", "B", "E"]) { Polarity = pnp ? "PNP" : "NPN" }, Keywords = ["transistor", "bjt", kind], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
     }
 
     /// <summary>A JFET; <paramref name="pinout"/> lists the leads in pad order, like DSG (J201, 2N5457).</summary>
@@ -178,7 +178,7 @@ public static class BuiltInParts
         var kind = pChannel ? "pjfet" : "njfet";
         return new($"{Prefix}{kind}:{pinout}", $"{(pChannel ? "P" : "N")}-channel JFET", "Semiconductors", "Q",
             b.Build(-0.85, -1.2, 1.55, 1.2), Unit.None, pChannel ? "J175" : "J201")
-        { Keywords = ["jfet", "fet", "transistor", kind], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
+        { Spice = new(SpiceKind.Jfet, ["D", "G", "S"]) { Polarity = pChannel ? "PJF" : "NJF" }, Keywords = ["jfet", "fet", "transistor", kind], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
     }
 
     /// <summary>An N-channel enhancement MOSFET; <paramref name="pinout"/> in pad order, like SGD (2N7000).</summary>
@@ -195,7 +195,7 @@ public static class BuiltInParts
             .Line(-0.25, -0.5, 1, -0.5).Line(-0.25, 0.5, 1, 0.5).Line(-0.25, 0, 0.5, 0).Line(0.5, 0, 0.5, 0.5)
             .Arrow(0.45, 0, -0.2, 0, 1, 0.3);
         return new($"{Prefix}nmos:{pinout}", "N-channel MOSFET", "Semiconductors", "Q", b.Build(-0.85, -1.2, 1.55, 1.2), Unit.None, "2N7000")
-        { Keywords = ["mosfet", "fet", "transistor", "nmos"], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
+        { Spice = new(SpiceKind.Mosfet, ["D", "G", "S"]) { Polarity = "NMOS" }, Keywords = ["mosfet", "fet", "transistor", "nmos"], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
     }
 
     /// <summary>A single op-amp with the 8-pin pinout (TL071, NE5534 style).</summary>
@@ -211,7 +211,7 @@ public static class BuiltInParts
             .Text(-1.55, -1, "+").Text(-1.55, 1, "−")
             .Build(-2, -2, 2, 2, showPinNumbers: true),
         Unit.None, "TL071")
-    { Keywords = ["opamp", "op-amp", "operational amplifier"] };
+    { Spice = new(SpiceKind.Subcircuit, ["+", "-", "OUT", "V+", "V-"]), Keywords = ["opamp", "op-amp", "operational amplifier"] };
 
     /// <summary>A dual op-amp as one box (TL072, LM358 pinout).</summary>
     public static Part DualOpAmp() => IcBox(Prefix + "opamp-dual", "Dual op-amp", "U", "TL072",
@@ -221,7 +221,7 @@ public static class BuiltInParts
         new("1", "OUTA", Side.Right, PinType.Output), new("7", "OUTB", Side.Right, PinType.Output),
         new("8", "V+", Side.Top, PinType.PowerIn), new("4", "V-", Side.Bottom, PinType.PowerIn),
     ]) with
-    { Keywords = ["opamp", "op-amp", "dual", "TL072"] };
+    { Spice = new(SpiceKind.Subcircuit, ["+INA", "-INA", "OUTA", "V+", "V-"]) { MoreUnits = [["+INB", "-INB", "OUTB", "V+", "V-"]] }, Keywords = ["opamp", "op-amp", "dual", "TL072"] };
 
     /// <summary>A triode (one section of a 12AX7: plate 1, grid 2, cathode 3). Heaters are not drawn.</summary>
     public static Part Triode() => new(
@@ -236,7 +236,7 @@ public static class BuiltInParts
             .Polyline(Fill.None, (-0.5, 0.55), (-0.5, 0.8), (0.5, 0.8))
             .Build(-1.3, -1.3, 1.3, 1.3),
         Unit.None, "12AX7")
-    { Keywords = ["tube", "valve", "triode", "12AX7", "ECC83"], Description = "One section; pins of 12AX7 section A" };
+    { Spice = new(SpiceKind.Subcircuit, ["P", "G", "K"]), Keywords = ["tube", "valve", "triode", "12AX7", "ECC83"], Description = "One section; pins of 12AX7 section A" };
 
     /// <summary>A power pentode with the EL84 pinout (G1 2, K and G3 3, P 7, G2 9). Heaters are not drawn.</summary>
     public static Part Pentode() => new(
@@ -255,7 +255,7 @@ public static class BuiltInParts
             .Line(-0.7, 1, 0.7, 1)
             .Build(-1.6, -1.6, 1.6, 1.6),
         Unit.None, "EL84")
-    { Keywords = ["tube", "valve", "pentode", "EL84", "6BQ5"], Description = "Suppressor grid tied to the cathode" };
+    { Spice = new(SpiceKind.Subcircuit, ["P", "G2", "G1", "K"]), Keywords = ["tube", "valve", "pentode", "EL84", "6BQ5"], Description = "Suppressor grid tied to the cathode" };
 
     /// <summary>A DC voltage source or battery: 1 is +.</summary>
     public static Part Battery() => new(
@@ -266,7 +266,7 @@ public static class BuiltInParts
             .Line(-0.8, -0.65, -0.4, -0.65).Line(-0.6, -0.85, -0.6, -0.45)
             .Build(-0.8, -0.9, 0.8, 0.3),
         Unit.Volt, "9V")
-    { Keywords = ["battery", "supply", "dc", "voltage source"] };
+    { Spice = new(SpiceKind.VoltageSource, ["+", "-"]), Keywords = ["battery", "supply", "dc", "voltage source"] };
 
     /// <summary>An ideal DC voltage source: 1 is +. For a supply that is everywhere, a supply port (+9V) is simpler.</summary>
     public static Part VoltageSource() => new(
@@ -278,7 +278,7 @@ public static class BuiltInParts
             .Line(-0.25, 0.45, 0.25, 0.45)
             .Build(-1, -1, 1, 1),
         Unit.Volt, "9V")
-    { Keywords = ["voltage source", "dc", "supply", "power"] };
+    { Spice = new(SpiceKind.VoltageSource, ["+", "-"]), Keywords = ["voltage source", "dc", "supply", "power"] };
 
     /// <summary>A signal source for simulation (a sine by default): 1 is +.</summary>
     public static Part SignalSource()
@@ -286,7 +286,7 @@ public static class BuiltInParts
         var b = new SymbolBuilder().Pin("1", "+", 0, -2, 0, 1, 1).Pin("2", "-", 0, 2, 0, -1, 1).Circle(0, 0, 1);
         b.Arc(-0.25, 0, 0.25, 180, 180).Arc(0.25, 0, 0.25, 180, -180);
         return new(Prefix + "signal", "Signal source", "Sources", "V", b.Build(-1, -1, 1, 1), Unit.None, "sine 100mV 1kHz")
-        { Keywords = ["signal", "generator", "sine", "input", "ac"] };
+        { Spice = new(SpiceKind.SignalSource, ["+", "-"]), Keywords = ["signal", "generator", "sine", "input", "ac"] };
     }
 
     public static Part Switch() => new(
@@ -297,7 +297,7 @@ public static class BuiltInParts
             .Line(-0.55, -0.08, 0.6, -0.6)
             .Build(-0.8, -0.7, 0.8, 0.2),
         Unit.None, "")
-    { Keywords = ["switch", "spst", "toggle"] };
+    { Spice = new(SpiceKind.Switch, ["1", "2"]), Keywords = ["switch", "spst", "toggle"] };
 
     /// <summary>A changeover switch: common 2, throws 1 and 3.</summary>
     public static Part SwitchSpdt() => new(
@@ -308,7 +308,7 @@ public static class BuiltInParts
             .Line(-0.55, -0.08, 0.6, -0.85)
             .Build(-0.8, -1.2, 0.8, 1.2),
         Unit.None, "")
-    { Keywords = ["switch", "spdt", "toggle", "changeover"] };
+    { Spice = new(SpiceKind.Switch, ["C", "1", "3"]), Keywords = ["switch", "spdt", "toggle", "changeover"] };
 
     /// <summary>A mono jack: tip 1, sleeve 2.</summary>
     public static Part Jack() => new(
@@ -330,7 +330,7 @@ public static class BuiltInParts
             .Polygon(Fill.None, (-0.2, -0.6), (0.4, -1.1), (0.4, 1.1), (-0.2, 0.6))
             .Build(-0.6, -1.1, 0.4, 1.1),
         Unit.Ohm, "8R")
-    { Keywords = ["speaker", "loudspeaker", "output"] };
+    { Spice = new(SpiceKind.Resistor, ["1", "2"]), Keywords = ["speaker", "loudspeaker", "output"] };
 
     /// <summary>The side of an IC box a pin is on.</summary>
     public enum Side

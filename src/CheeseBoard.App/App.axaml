@@ -119,6 +119,19 @@
     <Style Selector="Button.ribbon:disabled /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
+    <Style Selector="Button.ribbon-small">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="5,2" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="ToolTip.ShowDelay" Value="350" />
+    </Style>
+    <Style Selector="Button.ribbon-small:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Hover}" />
+    </Style>
     <!-- The ▾ strip under a split button: opens the variants. -->
     <Style Selector="Button.more">
       <Setter Property="Background" Value="Transparent" />

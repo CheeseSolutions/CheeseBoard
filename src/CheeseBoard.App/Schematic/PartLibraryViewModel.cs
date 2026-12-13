@@ -32,7 +32,7 @@ public sealed partial class PartLibraryViewModel : ObservableObject
         new(BuiltInParts.ElectrolyticCapacitor(), "Electro"), new(BuiltInParts.Diode(BuiltInParts.DiodeKind.Rectifier), "Diode"),
         new(BuiltInParts.Diode(BuiltInParts.DiodeKind.Led), "LED"), new(BuiltInParts.Bjt(pnp: false), "NPN"), new(BuiltInParts.Bjt(pnp: true), "PNP"),
         new(BuiltInParts.Jfet(pChannel: false), "JFET"), new(BuiltInParts.OpAmp(), "Op-amp"), new(BuiltInParts.Triode(), "Triode"),
-        new(BuiltInParts.VoltageSource(), "DC source"), new(BuiltInParts.SignalSource(), "Signal"),
+        new(BuiltInParts.VoltageSource(), "DC"), new(BuiltInParts.SignalSource(), "Signal"),
     ];
 
     [ObservableProperty]

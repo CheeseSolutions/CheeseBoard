@@ -115,4 +115,20 @@ public sealed class DocumentViewModelTests : IDisposable
         Assert.Equal("Class-A transistor stage", doc.Title);
         Assert.NotEmpty(doc.Editor.Project.Schematic.Components);
     }
+
+    [Fact]
+    public async Task Exports_write_the_file_and_report_warnings()
+    {
+        var doc = new DocumentViewModel("0.0.0-test");
+        await doc.OpenExampleCommand.ExecuteAsync(doc.Examples[2]);
+        var path = Path.Combine(_dir, "tube.cir");
+        doc.PickExportPath = (_, _) => Task.FromResult<string?>(path);
+        await doc.ExportCommand.ExecuteAsync(doc.SpiceExporter);
+        Assert.Contains(".subckt 12AX7", File.ReadAllText(path), StringComparison.Ordinal);
+        Assert.StartsWith("Exported the SPICE netlist", doc.Message, StringComparison.Ordinal);
+
+        doc.Editor.Load(CheeseBoard.Core.Documents.Project.Empty);
+        Assert.True(doc.Export(doc.SpiceExporter, path));
+        Assert.Contains("warning", doc.Message, StringComparison.Ordinal);
+    }
 }

@@ -12,7 +12,7 @@ public sealed record Example(string File, string Title, string Description)
         new("starter.cheeseboard", "Starter: divider and LED", "A 9 V source, a resistor divider and an LED with its series resistor"),
         new("class-a-transistor.cheeseboard", "Class-A transistor stage", "A 2N3904 common-emitter stage: divider bias, bypassed emitter, about 30 dB of gain"),
         new("class-a-tube.cheeseboard", "Class-A tube stage", "Half a 12AX7 as a common-cathode stage at 250 V, cathode bypassed, about 35 dB"),
-        new("vibrato.cheeseboard", "JFET/BJT vibrato", "A BJT phase-shift LFO sweeping two JFET-tuned phase-shift stages; rate and depth pots"),
+        new("vibrato.cheeseboard", "JFET/BJT vibrato", "A BJT phase-shift LFO sweeping two JFET-tuned phase-shift stages; rate, depth and bias pots"),
     ];
 
     /// <summary>Reads the example's project from the app's resources.</summary>

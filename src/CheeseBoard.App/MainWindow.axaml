@@ -86,7 +86,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                           <DataTemplate x:DataType="sch:QuickPart">
-                            <ui:RibbonPartButton Part="{Binding Part}" Label="{Binding Label}" MinWidth="44"
+                            <ui:RibbonPartButton Part="{Binding Part}" Label="{Binding Label}" MinWidth="38" Padding="3,4,3,2"
                                                  Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.PlaceCommand}" CommandParameter="{Binding Part}" />
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -99,6 +99,16 @@
                       <ui:RibbonButton Glyph="rotate" Label="Rotate" Command="{Binding Document.RotateCommand}" ToolTip.Tip="Rotate the selection or the part being placed (R)" />
                       <ui:RibbonButton Glyph="mirror" Label="Mirror" Command="{Binding Document.MirrorCommand}" ToolTip.Tip="Mirror the selection or the part being placed (X)" />
                       <ui:RibbonButton Glyph="delete" Label="Delete" Command="{Binding Document.DeleteCommand}" ToolTip.Tip="Delete the selection (Del)" />
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="EXPORT">
+                    <StackPanel Spacing="1">
+                      <ui:RibbonSmallButton Glyph="export-spice" Label="SPICE netlist" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.SpiceExporter}"
+                                       ToolTip.Tip="SPICE netlist (.cir) for ngspice, LTspice and others: parts, supplies from the +9V-style names, models, .op" />
+                      <ui:RibbonSmallButton Glyph="export-kicad" Label="KiCad netlist" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.KiCadExporter}"
+                                       ToolTip.Tip="KiCad netlist (.net) to carry the circuit into KiCad's PCB editor" />
+                      <ui:RibbonSmallButton Glyph="export-bom" Label="Parts list (BOM)" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.BomExporter}"
+                                       ToolTip.Tip="Bill of materials (.csv): what to buy, grouped by part and value" />
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="LEARN">

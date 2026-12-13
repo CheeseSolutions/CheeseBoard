@@ -4,7 +4,8 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 
 ## Now: M0, foundations
 - [x] Native AOT exception (CheeseBoard #4, CheeseHub #2)
-- [ ] Projects: Formats, Simulation, and their tests
+- [x] Projects: Formats and its tests
+- [ ] Projects: Simulation (with M2)
 - [x] Port from PerfCad: geometry, union-find, value parsing (#5); symbol generators (#8)
 - [ ] Port from PerfCad: s-expressions, KiCad netlist I/O (with Formats); footprint generators (M3)
 - [x] Document model, `Edit`/`History`, derived nets (#6); native file format v1, atomic save (#7)
@@ -15,7 +16,10 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 ## M1 started early
 - [x] Schematic editor, first usable version (#9): parts, wires, labels, ports, move/rotate/mirror/delete,
       undo/redo, properties, save/open, unsaved-changes prompt
-- [ ] ERC panel, netlist export (SPICE, KiCad), BOM, autosave and recovery, recent files
+- [x] Netlist export (SPICE, KiCad) and BOM: ribbon EXPORT group and `cheeseboard-cli netlist|bom`; the samples'
+      SPICE netlists run in SpiceSharp at the expected bias points
+- [ ] ERC panel and `check`, autosave and recovery, recent files, copy and paste
+- [ ] Check the samples' netlists in real ngspice (not installed here; SpiceSharp stands in for now)
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

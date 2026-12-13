@@ -2,6 +2,7 @@ using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Persistence;
+using CheeseBoard.Formats;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -48,6 +49,9 @@ public sealed partial class DocumentViewModel : ObservableObject
 
     /// <summary>Asks for a file to save to (with a suggested name); null if cancelled.</summary>
     public Func<string, Task<string?>>? PickSavePath { get; set; }
+
+    /// <summary>Asks for a file to export to (suggested name, the exporter); null if cancelled.</summary>
+    public Func<string, IExporter, Task<string?>>? PickExportPath { get; set; }
 
     /// <summary>Asks what to do with unsaved changes (the document name is given); without it, changes are discarded.</summary>
     public Func<string, Task<SaveChoice>>? AskSaveChanges { get; set; }
@@ -100,6 +104,44 @@ public sealed partial class DocumentViewModel : ObservableObject
         catch (Exception e) when (e is ProjectFileException or IOException)
         {
             Message = $"Could not open the example {example.Title}: {e.Message}";
+        }
+    }
+
+    /// <summary>The exporters for the Export group, by id.</summary>
+    public IExporter SpiceExporter { get; } = Exporters.Find("spice")!;
+
+    public IExporter KiCadExporter { get; } = Exporters.Find("kicad")!;
+
+    public IExporter BomExporter { get; } = Exporters.Find("bom")!;
+
+    /// <summary>Exports the schematic to a file the user picks; warnings go to <see cref="Message"/>.</summary>
+    [RelayCommand]
+    private async Task ExportAsync(IExporter exporter)
+    {
+        var name = FilePath is null ? DisplayName(Editor.Project) : Path.GetFileNameWithoutExtension(FilePath);
+        if (PickExportPath is null || await PickExportPath(name, exporter) is not { } path) return;
+        Export(exporter, path);
+    }
+
+    /// <summary>Exports to a path, reporting the result (and the first warning) in <see cref="Message"/>.</summary>
+    public bool Export(IExporter exporter, string path)
+    {
+        try
+        {
+            var result = exporter.Export(Editor.Project with { Name = DisplayName(Editor.Project) });
+            File.WriteAllText(path, result.Text);
+            Message = result.Warnings.Length switch
+            {
+                0 => $"Exported the {exporter.Name} to {Path.GetFileName(path)}",
+                1 => $"Exported the {exporter.Name} to {Path.GetFileName(path)}, with a warning: {result.Warnings[0]}",
+                var n => $"Exported the {exporter.Name} to {Path.GetFileName(path)}, with {n} warnings; the first: {result.Warnings[0]}",
+            };
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Message = $"Could not export to {Path.GetFileName(path)}: {e.Message}";
+            return false;
         }
     }
 
