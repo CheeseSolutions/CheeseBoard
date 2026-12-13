@@ -1,0 +1,204 @@
+using System.Collections.Immutable;
+using System.Globalization;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Library;
+using CheeseBoard.Core.Values;
+using CheeseBoard.Formats;
+using SpiceSharp.Behaviors;
+using SpiceSharp.Entities;
+using SpiceSharp.Simulations;
+using SpiceSharpParser;
+using SpiceSharpParser.Common;
+
+namespace CheeseBoard.Simulation;
+
+/// <summary>How a simulation starts and steps.</summary>
+/// <param name="MaxStep">The longest time step in seconds: 10–20 µs keeps 1 kHz detail and runs faster than real time.</param>
+/// <param name="PowerOn">
+/// Start as if just switched on, every capacitor empty, instead of at the settled operating point. Oscillators need it:
+/// from an exact operating point there is no disturbance for them to grow from.
+/// </param>
+public sealed record SimulationSettings(double MaxStep = 10e-6, bool PowerOn = false)
+{
+    public static SimulationSettings Default { get; } = new();
+}
+
+/// <summary>A simulation that could not be built or could not go on (no convergence).</summary>
+public sealed class SimulationException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// An endless transient simulation of a project's schematic (SpiceSharp): <see cref="AdvanceTo"/> runs it forward,
+/// <see cref="Voltage"/> reads a net, <see cref="SetPosition"/> turns a pot or flips a switch while it runs. The
+/// circuit is the SPICE export (<see cref="SpiceNetlistExporter"/>), so the simulator and the exported netlist use the
+/// same models. Not thread-safe: one thread owns it (the live loop).
+/// </summary>
+public sealed class CircuitSimulation : IDisposable
+{
+    private readonly Transient _transient;
+    private readonly IEnumerator<int> _run;
+    private readonly ImmutableDictionary<string, string> _nodes;
+    private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
+    private readonly Dictionary<ComponentId, Control> _controls;
+    private readonly SpiceSharp.Circuit _circuit;
+    private IBiasingSimulationState? _state;
+    private bool _ended;
+
+    private CircuitSimulation(Transient transient, SpiceSharp.Circuit circuit, ImmutableDictionary<string, string> nodes,
+        Dictionary<ComponentId, Control> controls, ImmutableArray<string> warnings)
+    {
+        _transient = transient;
+        _circuit = circuit;
+        _nodes = nodes;
+        _controls = controls;
+        Warnings = warnings;
+        _run = ((ISimulationWithEvents)transient).InvokeEvents(transient.Run(circuit, Transient.ExportTransient)).GetEnumerator();
+    }
+
+    /// <summary>Builds the circuit and solves its operating point (time 0).</summary>
+    /// <exception cref="SimulationException">The circuit cannot be simulated, or has no operating point.</exception>
+    public static CircuitSimulation Start(Project project, SimulationSettings? settings = null)
+    {
+        settings ??= SimulationSettings.Default;
+        var step = settings.MaxStep.ToString("R", CultureInfo.InvariantCulture);
+        // Endless: a stop time no one reaches; the run is pulled point by point.
+        var netlist = SpiceNetlistExporter.Write(project, $".tran {step} 1e9 0 {step}" + (settings.PowerOn ? " uic" : ""));
+        if (!netlist.Nodes.ContainsKey("GND")) throw new SimulationException("The circuit has no ground (GND) to measure from.");
+        var parser = new SpiceNetlistParser();
+        parser.Settings.Lexing.HasTitle = true;
+        var parsed = parser.ParseNetlist(netlist.Text);
+        if (parsed.ValidationResult.HasError) throw new SimulationException(Problems(parsed.ValidationResult));
+        var model = new SpiceSharpReader().Read(parsed.FinalModel);
+        if (model.ValidationResult.HasError) throw new SimulationException(Problems(model.ValidationResult));
+        var transient = model.Simulations.OfType<Transient>().Single();
+        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), netlist.Warnings);
+        simulation.Pull();
+        return simulation;
+    }
+
+    private static string Problems(IEnumerable<SpiceSharpParser.Common.Validation.ValidationEntry> entries) =>
+        "The circuit could not be simulated: " + string.Join("; ", entries.Where(e => e.Level == SpiceSharpParser.Common.Validation.ValidationEntryLevel.Error).Select(e => e.Message));
+
+    /// <summary>What the export guessed or left out (unknown models, unreadable values).</summary>
+    public ImmutableArray<string> Warnings { get; }
+
+    /// <summary>The simulated time in seconds.</summary>
+    public double Time => _transient.Time;
+
+    /// <summary>Runs until the simulated time reaches <paramref name="time"/> (a little past it: the last step is whole).</summary>
+    /// <exception cref="SimulationException">The simulator could not find a solution.</exception>
+    public void AdvanceTo(double time)
+    {
+        while (!_ended && _transient.Time < time) Pull();
+    }
+
+    private void Pull()
+    {
+        try
+        {
+            if (!_run.MoveNext()) _ended = true;
+            _state ??= _transient.GetState<IBiasingSimulationState>();
+        }
+        catch (Exception e) when (e is not SimulationException and not OutOfMemoryException)
+        {
+            _ended = true;
+            throw new SimulationException($"The simulation stopped at {ValueText.Format(Time, Unit.None)}s: {e.Message}", e);
+        }
+    }
+
+    /// <summary>A net's voltage to ground, by net name; NaN for a net the circuit does not have.</summary>
+    public double Voltage(string net)
+    {
+        if (_state is null) return double.NaN;
+        if (!_index.TryGetValue(net, out var i))
+        {
+            i = -1;
+            if (_nodes.TryGetValue(net, out var node))
+            {
+                i = node == "0" ? 0 : Index(node);
+            }
+            _index[net] = i;
+        }
+        return i switch
+        {
+            0 => 0,
+            < 0 => double.NaN,
+            _ => _state.Solution[i],
+        };
+    }
+
+    // The solution index of a node. A net that reaches only parts the simulator leaves out (a jack) has no node.
+    private int Index(string node)
+    {
+        try
+        {
+            var variable = _state!.GetSharedVariable(node.ToLowerInvariant());
+            return _state.Map.Contains(variable) ? _state.Map[variable] : -1;
+        }
+        catch (ArgumentException)
+        {
+            return -1;
+        }
+    }
+
+    /// <summary>Every net's voltage now, by net name.</summary>
+    public ImmutableDictionary<string, double> Voltages() => _nodes.Keys.ToImmutableDictionary(n => n, Voltage);
+
+    /// <summary>The components <see cref="SetPosition"/> can change: pots (0 to 1) and switches (0 off or to 1, 1 on or to 3).</summary>
+    public IReadOnlyCollection<ComponentId> Controllable => _controls.Keys;
+
+    /// <summary>Turns a pot (0 to 1, pin 1 to pin 3) or flips a switch (0 or 1) while the simulation runs.</summary>
+    /// <returns>False if the component is not a pot or switch of this circuit.</returns>
+    public bool SetPosition(ComponentId component, double position)
+    {
+        if (!_controls.TryGetValue(component, out var control)) return false;
+        position = Math.Clamp(position, 0, 1);
+        foreach (var (element, resistance) in control.Resistances(position)) SetResistance(element, resistance);
+        return true;
+    }
+
+    private void SetResistance(string element, double resistance)
+    {
+        if (!_transient.EntityBehaviors.TryGetBehaviors(element, out var behaviors)) return;
+        // The running behaviours have their own copy of the parameters (the reader clones entities per simulation): set
+        // it there, and on the entity for a restart. Resistors precompute their conductance: recompute it.
+        behaviors.SetParameter("resistance", resistance);
+        if (_circuit.TryGetEntity(element, out var entity)) entity.SetParameter("resistance", resistance);
+        if (behaviors.TryGetValue<ITemperatureBehavior>(out var temperature)) temperature.Temperature();
+    }
+
+    public void Dispose() => _run.Dispose();
+
+    /// <summary>A pot or switch: the resistors it became in the netlist and their values at a position.</summary>
+    private sealed record Control(Func<double, (string Element, double Resistance)[]> Resistances);
+
+    private static Dictionary<ComponentId, Control> Controls(Project project)
+    {
+        var controls = new Dictionary<ComponentId, Control>();
+        foreach (var c in project.Schematic.Components)
+        {
+            var part = project.FindPart(c.PartId);
+            var spice = part?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice;
+            var name = SpiceNetlistExporter.Prefixed('R', c.Designator);
+            switch (spice?.Kind)
+            {
+                case SpiceKind.Potentiometer:
+                    var total = ValueText.Parse(c.Value, Unit.Ohm) ?? ValueText.Parse(part!.DefaultValue, Unit.Ohm) ?? 10e3;
+                    controls[c.Id] = new(p =>
+                    {
+                        var (a, b) = SpiceNetlistExporter.PotHalves(total, p);
+                        return [(name + "_A", a), (name + "_B", b)];
+                    });
+                    break;
+                case SpiceKind.Switch when spice.Pins.Length == 2:
+                    controls[c.Id] = new(p => [(name, p >= 0.5 ? SpiceNetlistExporter.SwitchClosed : SpiceNetlistExporter.SwitchOpen)]);
+                    break;
+                case SpiceKind.Switch:
+                    controls[c.Id] = new(p => [
+                        (name + "_1", p >= 0.5 ? SpiceNetlistExporter.SwitchOpen : SpiceNetlistExporter.SwitchClosed),
+                        (name + "_3", p >= 0.5 ? SpiceNetlistExporter.SwitchClosed : SpiceNetlistExporter.SwitchOpen)]);
+                    break;
+            }
+        }
+        return controls;
+    }
+}

@@ -1,9 +1,12 @@
+using System.Globalization;
 using System.Reflection;
 using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Persistence;
+using CheeseBoard.Core.Values;
 using CheeseBoard.Formats;
+using CheeseBoard.Simulation;
 
 const string Usage = """
     usage: cheeseboard-cli <command> [arguments]
@@ -13,6 +16,8 @@ const string Usage = """
       check <file.cheeseboard>  the electrical rules check; exit code 1 on errors
       netlist <file.cheeseboard> [--format spice|kicad] [-o <out>]
                                 a SPICE (default) or KiCad netlist, to the file or standard output
+      simulate <file.cheeseboard> [--time 50ms] [--probe <net>]... [--interval 100us] [--step 10us] [--power-on] [-o <out>]
+                                a time simulation as CSV: time and the probed nets' voltages (default: the named nets)
       bom <file.cheeseboard> [-o <out>]
                                 the bill of materials as CSV
       --version                 the version
@@ -58,11 +63,56 @@ switch (args)
         }
     case ["netlist", var path, .. var options]:
         return Export(path, Option(options, "--format") ?? "spice", Option(options, "-o"), ["spice", "kicad"]);
+    case ["simulate", var path, .. var options]:
+        return Simulate(path, options);
     case ["bom", var path, .. var options]:
         return Export(path, "bom", Option(options, "-o"), ["bom"]);
     default:
         Console.Error.WriteLine(Usage);
         return 2;
+}
+
+// Runs a transient and writes CSV: time, then one column per probed net.
+int Simulate(string path, string[] options)
+{
+    double Seconds(string name, double fallback)
+    {
+        var text = Option(options, name);
+        if (text is null) return fallback;
+        return ValueText.TryParse(text, Unit.Second, out var v) && v > 0 ? v : throw new ArgumentException($"{name} {text} is not a time (like 50ms)");
+    }
+    try
+    {
+        var (time, interval, step) = (Seconds("--time", 50e-3), Seconds("--interval", 0), Seconds("--step", 10e-6));
+        if (interval == 0) interval = time / 1000;
+        var probes = options.Select((o, i) => (o, i)).Where(x => x.o == "--probe" && x.i + 1 < options.Length).Select(x => options[x.i + 1]).ToList();
+        return Run(path, project =>
+        {
+            var nets = SchematicNetlist.Compute(project).Nets;
+            if (probes.Count == 0) probes = [.. nets.Where(n => n.IsNamed && n.Name != "GND").Select(n => n.Name)];
+            var unknown = probes.Where(p => nets.All(n => n.Name != p)).ToList();
+            if (unknown.Count > 0) throw new ArgumentException($"no net called {string.Join(", ", unknown)}; the nets are {string.Join(", ", nets.Select(n => n.Name))}");
+            using var sim = CircuitSimulation.Start(project, new SimulationSettings(Math.Min(step, interval), options.Contains("--power-on")));
+            foreach (var warning in sim.Warnings) Console.Error.WriteLine($"warning: {warning}");
+            using var writer = Option(options, "-o") is { } output ? new StreamWriter(output) : new StreamWriter(Console.OpenStandardOutput());
+            writer.Write("time");
+            foreach (var probe in probes) writer.Write("," + BomExporter.Csv(probe));
+            writer.Write('\n');
+            var count = (int)Math.Round(time / interval);
+            for (var i = 0; i <= count; ++i)
+            {
+                sim.AdvanceTo(i * interval);
+                writer.Write((i * interval).ToString("G10", CultureInfo.InvariantCulture));
+                foreach (var probe in probes) writer.Write("," + sim.Voltage(probe).ToString("G6", CultureInfo.InvariantCulture));
+                writer.Write('\n');
+            }
+        });
+    }
+    catch (Exception e) when (e is ArgumentException or SimulationException)
+    {
+        Console.Error.WriteLine(e.Message);
+        return e is ArgumentException ? 2 : 1;
+    }
 }
 
 static string? Option(string[] options, string name)

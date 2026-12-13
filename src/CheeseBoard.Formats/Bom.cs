@@ -32,6 +32,6 @@ public sealed class BomExporter : IExporter
     }
 
     /// <summary>A CSV field, quoted when it has to be (RFC 4180).</summary>
-    internal static string Csv(string field) =>
+    public static string Csv(string field) =>
         field.AsSpan().IndexOfAny(",\"\n\r") >= 0 ? "\"" + field.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : field;
 }
