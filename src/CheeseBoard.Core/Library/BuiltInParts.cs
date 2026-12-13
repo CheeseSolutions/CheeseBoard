@@ -71,7 +71,7 @@ public static class BuiltInParts
             .Line(-0.8, -0.25, 0.8, -0.25, 0.12)
             .Rect(-0.8, 0.15, 0.8, 0.35, Fill.Solid)
             .Line(-0.8, -0.65, -0.4, -0.65).Line(-0.6, -0.85, -0.6, -0.45)
-            .Build(-0.8, -0.35, 0.8, 0.35),
+            .Build(-0.8, -0.9, 0.8, 0.35),
         Unit.Farad, "10u")
     { Keywords = ["capacitor", "electrolytic", "polarized"] };
 
@@ -264,7 +264,7 @@ public static class BuiltInParts
             .Pin("1", "+", 0, -2, 0, 1, 1.8).Pin("2", "-", 0, 2, 0, -1, 1.8)
             .Line(-0.8, -0.2, 0.8, -0.2).Line(-0.4, 0.2, 0.4, 0.2, 0.22)
             .Line(-0.8, -0.65, -0.4, -0.65).Line(-0.6, -0.85, -0.6, -0.45)
-            .Build(-0.8, -0.3, 0.8, 0.3),
+            .Build(-0.8, -0.9, 0.8, 0.3),
         Unit.Volt, "9V")
     { Keywords = ["battery", "supply", "dc", "voltage source"] };
 
@@ -272,7 +272,7 @@ public static class BuiltInParts
     public static Part SignalSource()
     {
         var b = new SymbolBuilder().Pin("1", "+", 0, -2, 0, 1, 1).Pin("2", "-", 0, 2, 0, -1, 1).Circle(0, 0, 1);
-        b.Arc(-0.25, 0, 0.25, 180, 180).Arc(0.25, 0, 0.25, 0, -180);
+        b.Arc(-0.25, 0, 0.25, 180, 180).Arc(0.25, 0, 0.25, 180, -180);
         return new(Prefix + "signal", "Signal source", "Sources", "V", b.Build(-1, -1, 1, 1), Unit.None, "sine 100mV 1kHz")
         { Keywords = ["signal", "generator", "sine", "input", "ac"] };
     }

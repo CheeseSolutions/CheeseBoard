@@ -1,0 +1,382 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using CheeseBoard.Core.Connectivity;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Geometry;
+using static CheeseBoard.App.Schematic.SymbolPainter;
+using CorePoint = CheeseBoard.Core.Geometry.Point;
+using CoreRect = CheeseBoard.Core.Geometry.Rect;
+using Point = Avalonia.Point;
+using Rect = Avalonia.Rect;
+using Transform = CheeseBoard.Core.Geometry.Transform;
+
+namespace CheeseBoard.App.Schematic;
+
+/// <summary>
+/// Draws a <see cref="SchematicEditor"/>'s document and forwards input to it in world coordinates. The view maps
+/// millimetres to pixels: <c>screen = mm × Zoom + Offset</c>. Middle or right drag pans, the wheel zooms.
+/// </summary>
+public sealed class SchematicCanvas : Control
+{
+    public static readonly StyledProperty<SchematicEditor?> EditorProperty =
+        AvaloniaProperty.Register<SchematicCanvas, SchematicEditor?>(nameof(Editor));
+
+    private const double HitPixels = 6;
+    private const double MinZoom = 0.5;
+    private const double MaxZoom = 200;
+
+    private Point _offset;
+    private Point? _panFrom;
+    private bool _fitted;
+    private Project? _netlistFor;
+    private Netlist _netlist = Netlist.Empty;
+    private Palette? _palette;
+
+    static SchematicCanvas()
+    {
+        AffectsRender<SchematicCanvas>(EditorProperty);
+        FocusableProperty.OverrideDefaultValue<SchematicCanvas>(true);
+        ClipToBoundsProperty.OverrideDefaultValue<SchematicCanvas>(true);
+    }
+
+    public SchematicCanvas() => ActualThemeVariantChanged += (_, _) =>
+    {
+        _palette = null;
+        InvalidateVisual();
+    };
+
+    public SchematicEditor? Editor
+    {
+        get => GetValue(EditorProperty);
+        set => SetValue(EditorProperty, value);
+    }
+
+    /// <summary>Pixels per millimetre.</summary>
+    public double Zoom { get; private set; } = 6;
+
+    /// <summary>The world position of a point on the control.</summary>
+    public CorePoint ToWorld(Point screen) =>
+        new(Units.FromMm((screen.X - _offset.X) / Zoom), Units.FromMm((screen.Y - _offset.Y) / Zoom));
+
+    /// <summary>The control position of a world point.</summary>
+    public Point ToScreen(CorePoint world) => new(Mm(world.X) * Zoom + _offset.X, Mm(world.Y) * Zoom + _offset.Y);
+
+    /// <summary>Zooms and pans so that the whole drawing is visible (or the origin, for an empty one).</summary>
+    public void ZoomToFit()
+    {
+        if (Bounds.Width <= 0 || Bounds.Height <= 0 || Editor is not { } editor) return;
+        var project = editor.Project;
+        var bounds = project.Schematic.Components.Select(c => SchematicGeometry.Bounds(project, c))
+            .Concat(project.Schematic.Wires.Select(w => CoreRect.FromCorners(w.A, w.B)))
+            .Concat(project.Schematic.Labels.Select(l => new CoreRect(l.Position, l.Position)))
+            .Concat(project.Schematic.Ports.Select(o => new CoreRect(o.Position, o.Position)))
+            .Aggregate((CoreRect?)null, (acc, r) => acc is { } a ? a.Union(r) : r);
+        if (bounds is not { } b)
+        {
+            Zoom = 6;
+            _offset = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        }
+        else
+        {
+            var margin = Units.FromMm(10);
+            b = b.Inflate(margin);
+            Zoom = Math.Clamp(Math.Min(Bounds.Width / Mm(b.Width), Bounds.Height / Mm(b.Height)), MinZoom, 20);
+            var center = new Point(Mm(b.Center.X), Mm(b.Center.Y));
+            _offset = new Point(Bounds.Width / 2 - center.X * Zoom, Bounds.Height / 2 - center.Y * Zoom);
+        }
+        InvalidateVisual();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == EditorProperty)
+        {
+            if (change.OldValue is SchematicEditor old) old.Invalidated -= OnEditorInvalidated;
+            if (change.NewValue is SchematicEditor editor) editor.Invalidated += OnEditorInvalidated;
+            _fitted = false;
+        }
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (!_fitted && e.NewSize.Width > 0)
+        {
+            _fitted = true;
+            ZoomToFit();
+        }
+    }
+
+    private void OnEditorInvalidated(object? sender, EventArgs e) => InvalidateVisual();
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        Focus();
+        var point = e.GetCurrentPoint(this);
+        if (point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed)
+        {
+            _panFrom = point.Position;
+            e.Pointer.Capture(this);
+            return;
+        }
+        if (point.Properties.IsLeftButtonPressed && Editor is { } editor)
+        {
+            e.Pointer.Capture(this);
+            editor.PointerPressed(ToWorld(point.Position), Tolerance, Modifiers(e.KeyModifiers), e.ClickCount);
+        }
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var position = e.GetPosition(this);
+        if (_panFrom is { } from)
+        {
+            _offset += position - from;
+            _panFrom = position;
+            InvalidateVisual();
+            return;
+        }
+        Editor?.PointerMoved(ToWorld(position));
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        e.Pointer.Capture(null);
+        if (_panFrom is not null)
+        {
+            _panFrom = null;
+            return;
+        }
+        if (e.InitialPressMouseButton == MouseButton.Left) Editor?.PointerReleased(ToWorld(e.GetPosition(this)));
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        var at = e.GetPosition(this);
+        var factor = Math.Pow(1.2, e.Delta.Y);
+        var zoom = Math.Clamp(Zoom * factor, MinZoom, MaxZoom);
+        // Keep the point under the pointer where it is.
+        _offset = at - (at - _offset) * (zoom / Zoom);
+        Zoom = zoom;
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Key == Key.Home || (e.Key == Key.F && e.KeyModifiers == KeyModifiers.None))
+        {
+            ZoomToFit();
+            e.Handled = true;
+            return;
+        }
+        if (Editor is { } editor && editor.KeyPressed(e.Key.ToString(), Modifiers(e.KeyModifiers))) e.Handled = true;
+    }
+
+    private long Tolerance => Units.FromMm(HitPixels / Zoom);
+
+    private static EditorModifiers Modifiers(KeyModifiers m) =>
+        (m.HasFlag(KeyModifiers.Shift) ? EditorModifiers.Shift : 0) | (m.HasFlag(KeyModifiers.Control) || m.HasFlag(KeyModifiers.Meta) ? EditorModifiers.Control : 0);
+
+    public override void Render(DrawingContext context)
+    {
+        var palette = _palette ??= Palette.Resolve(this);
+        context.FillRectangle(palette.Background, new Rect(Bounds.Size));
+        DrawGrid(context, palette);
+        if (Editor is not { } editor) return;
+        var project = editor.Project;
+        if (!ReferenceEquals(project, _netlistFor))
+        {
+            _netlist = SchematicNetlist.Compute(project);
+            _netlistFor = project;
+        }
+
+        using (context.PushTransform(new Matrix(Zoom, 0, 0, Zoom, _offset.X, _offset.Y)))
+        {
+            DrawDocument(context, editor, project, palette);
+            DrawToolOverlay(context, editor, palette);
+        }
+        if (editor.RubberBand is { } band)
+        {
+            var r = new Rect(ToScreen(band.Min), ToScreen(band.Max));
+            context.DrawRectangle(palette.SelectionFill, new Pen(palette.Selection, 1), r);
+        }
+    }
+
+    private void DrawGrid(DrawingContext dc, Palette palette)
+    {
+        // Dots every 0.1" (two grid steps), thinned out when they would crowd.
+        var stepMm = Mm(2 * Units.SchematicGrid);
+        while (stepMm * Zoom < 10)
+        {
+            stepMm *= 5;
+        }
+        var step = stepMm * Zoom;
+        var x0 = _offset.X % step;
+        var y0 = _offset.Y % step;
+        for (var x = x0; x < Bounds.Width; x += step)
+        {
+            for (var y = y0; y < Bounds.Height; y += step)
+            {
+                dc.FillRectangle(palette.Grid, new Rect(Math.Round(x), Math.Round(y), 1, 1));
+            }
+        }
+    }
+
+    private void DrawDocument(DrawingContext dc, SchematicEditor editor, Project project, Palette palette)
+    {
+        var s = project.Schematic;
+        var selection = editor.Selection;
+        var wirePen = new Pen(palette.Wire, 0.25, lineCap: PenLineCap.Round);
+        var selectedWirePen = new Pen(palette.Selection, 0.45, lineCap: PenLineCap.Round);
+        foreach (var w in s.Wires)
+        {
+            dc.DrawLine(selection.Contains(w.Id) ? selectedWirePen : wirePen, Mm(w.A), Mm(w.B));
+        }
+        foreach (var j in SchematicGeometry.Junctions(project))
+        {
+            dc.DrawEllipse(palette.Wire, null, Mm(j), 0.5, 0.5);
+        }
+
+        foreach (var c in s.Components)
+        {
+            var part = project.FindPart(c.PartId);
+            if (part is null) continue;
+            var selected = selection.Contains(c.Id);
+            if (selected)
+            {
+                var body = SchematicGeometry.Bounds(project, c).Inflate(Units.FromMm(0.6));
+                dc.DrawRectangle(palette.SelectionFill, null, new Rect(Mm(body.Min), Mm(body.Max)), 0.5, 0.5);
+            }
+            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted);
+            DrawComponentTexts(dc, c, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c), palette);
+        }
+
+        var unconnectedPen = new Pen(palette.Unconnected, 0.15);
+        foreach (var pin in _netlist.Unconnected)
+        {
+            var c = s.Find(pin.Component);
+            if (c is null) continue;
+            var at = SchematicGeometry.PinEnds(project, c).FirstOrDefault(e => e.Pin == pin.Pin).At;
+            var p = Mm(at);
+            dc.DrawLine(unconnectedPen, p + new Point(-0.4, -0.4), p + new Point(0.4, 0.4));
+            dc.DrawLine(unconnectedPen, p + new Point(-0.4, 0.4), p + new Point(0.4, -0.4));
+        }
+
+        foreach (var l in s.Labels)
+        {
+            DrawLabel(dc, l, selection.Contains(l.Id) ? palette.Selection : palette.Label);
+        }
+        foreach (var o in s.Ports)
+        {
+            DrawPort(dc, o.Net, o.Position, o.Style, selection.Contains(o.Id) ? palette.Selection : palette.Line);
+        }
+    }
+
+    private static void DrawComponentTexts(DrawingContext dc, SchematicComponent c, CoreRect body, CoreRect bounds, Palette palette)
+    {
+        var size = TextSize;
+        if (body.Height >= body.Width)
+        {
+            // An upright body: designator and value to its right, clear of pins sticking out that side.
+            var x = Mm(Math.Max(body.Max.X, Math.Min(bounds.Max.X, body.Max.X + Units.FromMm(1.3)))) + 0.6;
+            var y = Mm(body.Center.Y);
+            DrawText(dc, c.Designator, new Point(x, y - 0.1), size, palette.Text, TextAnchor.BottomLeft);
+            DrawText(dc, c.Value, new Point(x, y + 0.1), size, palette.Muted, TextAnchor.TopLeft);
+        }
+        else
+        {
+            var x = Mm(body.Center.X);
+            DrawText(dc, c.Designator, new Point(x, Mm(body.Min.Y) - 0.4), size, palette.Text, TextAnchor.Bottom);
+            DrawText(dc, c.Value, new Point(x, Mm(body.Max.Y) + 0.4), size, palette.Muted, TextAnchor.Top);
+        }
+    }
+
+    private static void DrawLabel(DrawingContext dc, NetLabel label, IBrush brush)
+    {
+        var p = Mm(label.Position);
+        var pen = new Pen(brush, 0.2);
+        var anchor = label.Rotation switch
+        {
+            Rotation.R180 => TextAnchor.Right,
+            Rotation.R90 => TextAnchor.Top,
+            Rotation.R270 => TextAnchor.Bottom,
+            _ => TextAnchor.Left,
+        };
+        dc.DrawEllipse(null, pen, p, 0.3, 0.3);
+        var offset = anchor switch
+        {
+            TextAnchor.Right => new Point(-0.5, -0.9),
+            TextAnchor.Top => new Point(0, 0.5),
+            TextAnchor.Bottom => new Point(0, -0.5),
+            _ => new Point(0.5, -0.9),
+        };
+        DrawText(dc, label.Name, p + offset, TextSize, brush, anchor);
+    }
+
+    private static void DrawPort(DrawingContext dc, string net, CorePoint position, PowerStyle style, IBrush brush)
+    {
+        var p = Mm(position);
+        var pen = new Pen(brush, 0.25, lineCap: PenLineCap.Round);
+        if (style == PowerStyle.Ground)
+        {
+            dc.DrawLine(pen, p, p + new Point(0, 1.27));
+            dc.DrawLine(pen, p + new Point(-1.3, 1.27), p + new Point(1.3, 1.27));
+            dc.DrawLine(pen, p + new Point(-0.8, 1.8), p + new Point(0.8, 1.8));
+            dc.DrawLine(pen, p + new Point(-0.3, 2.33), p + new Point(0.3, 2.33));
+        }
+        else
+        {
+            dc.DrawLine(pen, p, p + new Point(0, -1.27));
+            dc.DrawLine(pen, p + new Point(-1.3, -1.27), p + new Point(1.3, -1.27));
+            DrawText(dc, net, p + new Point(0, -1.6), TextSize, brush, TextAnchor.Bottom);
+        }
+    }
+
+    private void DrawToolOverlay(DrawingContext dc, SchematicEditor editor, Palette palette)
+    {
+        var cursor = editor.Cursor;
+        switch (editor.Tool)
+        {
+            case SchematicTool.Place when editor.PlacingPart is { } part:
+                DrawSymbol(dc, part.Symbol, new Transform(cursor, editor.PlacingRotation, editor.PlacingMirrored), palette.Ghost, palette.Body, palette.Ghost);
+                break;
+            case SchematicTool.Wire:
+                if (editor.WireStart is { } start)
+                {
+                    var corner = editor.WireCorner(start, cursor);
+                    var pen = new Pen(palette.Wire, 0.25, dashStyle: new DashStyle([2, 2], 0), lineCap: PenLineCap.Round);
+                    dc.DrawLine(pen, Mm(start), Mm(corner));
+                    dc.DrawLine(pen, Mm(corner), Mm(cursor));
+                }
+                DrawCross(dc, cursor, palette.Wire);
+                break;
+            case SchematicTool.Label:
+                DrawLabel(dc, new NetLabel(default, editor.LabelName, cursor), palette.Ghost);
+                break;
+            case SchematicTool.Ground:
+                DrawPort(dc, "GND", cursor, PowerStyle.Ground, palette.Ghost);
+                break;
+            case SchematicTool.Power:
+                DrawPort(dc, editor.PowerName, cursor, PowerStyle.Rail, palette.Ghost);
+                break;
+        }
+    }
+
+    private void DrawCross(DrawingContext dc, CorePoint at, IBrush brush)
+    {
+        var p = Mm(at);
+        var pen = new Pen(brush, 1 / Zoom);
+        var size = 6 / Zoom;
+        dc.DrawLine(pen, p + new Point(-size, 0), p + new Point(size, 0));
+        dc.DrawLine(pen, p + new Point(0, -size), p + new Point(0, size));
+    }
+}

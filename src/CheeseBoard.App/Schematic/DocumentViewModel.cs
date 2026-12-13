@@ -1,0 +1,201 @@
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Editing;
+using CheeseBoard.Core.Library;
+using CheeseBoard.Core.Persistence;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace CheeseBoard.App.Schematic;
+
+/// <summary>
+/// The open document: the schematic editor, its file, and the properties of the selected component. The window supplies
+/// the file dialogs (<see cref="PickOpenPath"/>, <see cref="PickSavePath"/>).
+/// </summary>
+public sealed partial class DocumentViewModel : ObservableObject
+{
+    private readonly string _appVersion;
+
+    public DocumentViewModel(string appVersion)
+    {
+        _appVersion = appVersion;
+        Editor = new SchematicEditor(Project.Empty);
+        Library = new PartLibraryViewModel(BuiltInParts.All);
+        Editor.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.SelectedComponent))
+            {
+                OnPropertyChanged(nameof(Title));
+                OnPropertyChanged(nameof(HasSelection));
+                OnPropertyChanged(nameof(SelectedDesignator));
+                OnPropertyChanged(nameof(SelectedValue));
+                OnPropertyChanged(nameof(SelectedPartName));
+                UndoCommand.NotifyCanExecuteChanged();
+                RedoCommand.NotifyCanExecuteChanged();
+            }
+        };
+    }
+
+    public SchematicEditor Editor { get; }
+
+    public PartLibraryViewModel Library { get; }
+
+    /// <summary>Asks for a file to open; null if cancelled.</summary>
+    public Func<Task<string?>>? PickOpenPath { get; set; }
+
+    /// <summary>Asks for a file to save to (with a suggested name); null if cancelled.</summary>
+    public Func<string, Task<string?>>? PickSavePath { get; set; }
+
+    /// <summary>Asks what to do with unsaved changes (the document name is given); without it, changes are discarded.</summary>
+    public Func<string, Task<SaveChoice>>? AskSaveChanges { get; set; }
+
+    /// <summary>
+    /// Before the document goes away (New, Open, closing the window): if it has unsaved changes, asks to save them.
+    /// Returns false if the user cancelled or saving failed.
+    /// </summary>
+    public async Task<bool> ConfirmDiscardAsync()
+    {
+        if (!Editor.History.IsDirty || AskSaveChanges is null) return true;
+        var name = FilePath is null ? "Untitled" : Path.GetFileName(FilePath);
+        return await AskSaveChanges(name) switch
+        {
+            SaveChoice.Save => await SaveInteractiveAsync(),
+            SaveChoice.Discard => true,
+            _ => false,
+        };
+    }
+
+    /// <summary>The file the document was last opened from or saved to, or null.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Title))]
+    public partial string? FilePath { get; private set; }
+
+    /// <summary>A message for the status bar (errors, "Saved").</summary>
+    [ObservableProperty]
+    public partial string? Message { get; private set; }
+
+    /// <summary>The document name with a dirty mark.</summary>
+    public string Title => (FilePath is null ? "Untitled" : Path.GetFileNameWithoutExtension(FilePath)) + (Editor.History.IsDirty ? " •" : "");
+
+    /// <summary>Puts a part from the parts panel on the place tool.</summary>
+    [RelayCommand]
+    private void Place(Part part) => Editor.BeginPlace(part);
+
+    [RelayCommand]
+    private void Tool(SchematicTool tool) => Editor.SelectTool(tool);
+
+    [RelayCommand(CanExecute = nameof(CanUndo))]
+    private void Undo() => Editor.Undo();
+
+    private bool CanUndo() => Editor.History.CanUndo;
+
+    [RelayCommand(CanExecute = nameof(CanRedo))]
+    private void Redo() => Editor.Redo();
+
+    private bool CanRedo() => Editor.History.CanRedo;
+
+    [RelayCommand]
+    private void Rotate() => Editor.RotateOrMirror(mirror: false);
+
+    [RelayCommand]
+    private void Mirror() => Editor.RotateOrMirror(mirror: true);
+
+    [RelayCommand]
+    private void Delete() => Editor.DeleteSelection();
+
+    [RelayCommand]
+    private async Task NewAsync()
+    {
+        if (!await ConfirmDiscardAsync()) return;
+        Editor.Load(Project.Empty);
+        FilePath = null;
+        Message = null;
+    }
+
+    [RelayCommand]
+    private async Task OpenAsync()
+    {
+        if (PickOpenPath is null || !await ConfirmDiscardAsync() || await PickOpenPath() is not { } path) return;
+        Open(path);
+    }
+
+    /// <summary>Opens a project file, reporting a failure in <see cref="Message"/>.</summary>
+    public bool Open(string path)
+    {
+        try
+        {
+            Editor.Load(ProjectFile.Load(path));
+            FilePath = path;
+            Message = $"Opened {Path.GetFileName(path)}";
+            return true;
+        }
+        catch (Exception e) when (e is ProjectFileException or IOException or UnauthorizedAccessException)
+        {
+            Message = $"Could not open {Path.GetFileName(path)}: {e.Message}";
+            return false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task SaveAsync() => await SaveInteractiveAsync();
+
+    [RelayCommand]
+    private async Task SaveAsAsync() => await SaveAsInteractiveAsync();
+
+    private async Task<bool> SaveInteractiveAsync() => FilePath is { } path ? Save(path) : await SaveAsInteractiveAsync();
+
+    private async Task<bool> SaveAsInteractiveAsync()
+    {
+        if (PickSavePath is null || await PickSavePath(FilePath is null ? "Untitled" : Path.GetFileNameWithoutExtension(FilePath)) is not { } path) return false;
+        return Save(path);
+    }
+
+    /// <summary>Saves to a path, reporting a failure in <see cref="Message"/>.</summary>
+    public bool Save(string path)
+    {
+        try
+        {
+            var project = Editor.Project with { Name = Path.GetFileNameWithoutExtension(path) };
+            ProjectFile.Save(project, path, _appVersion);
+            Editor.History.MarkSaved();
+            FilePath = path;
+            Message = $"Saved {Path.GetFileName(path)}";
+            OnPropertyChanged(nameof(Title));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Message = $"Could not save {Path.GetFileName(path)}: {e.Message}";
+            return false;
+        }
+    }
+
+    public bool HasSelection => Editor.SelectedComponent is not null;
+
+    public string SelectedPartName => Editor.SelectedComponent is { } c ? Editor.Project.FindPart(c.PartId)?.Name ?? "" : "";
+
+    /// <summary>The selected component's designator; typing edits it (one undo step per field).</summary>
+    public string SelectedDesignator
+    {
+        get => Editor.SelectedComponent?.Designator ?? "";
+        set
+        {
+            if (Editor.SelectedComponent is { } c && value != c.Designator && value.Trim().Length > 0)
+            {
+                Editor.Do(SchematicEdits.SetDesignator(c.Id, value) with { MergeKey = $"designator:{c.Id}" });
+            }
+        }
+    }
+
+    /// <summary>The selected component's value; typing edits it (one undo step per field).</summary>
+    public string SelectedValue
+    {
+        get => Editor.SelectedComponent?.Value ?? "";
+        set
+        {
+            if (Editor.SelectedComponent is { } c && value != c.Value)
+            {
+                Editor.Do(SchematicEdits.SetValue(c.Id, value) with { MergeKey = $"value:{c.Id}" });
+            }
+        }
+    }
+}

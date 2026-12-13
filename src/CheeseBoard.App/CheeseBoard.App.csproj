@@ -26,6 +26,7 @@
     <PackageReference Include="CheeseSolutions.Platform" />
     <PackageReference Include="CheeseSolutions.Theme" />
     <PackageReference Include="CheeseSolutions.Updater.Velopack" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="CheeseSolutions.Platform" />

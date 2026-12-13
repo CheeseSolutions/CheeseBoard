@@ -1,0 +1,159 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Media;
+using CheeseBoard.Core.Geometry;
+using CheeseBoard.Core.Library;
+using CorePoint = CheeseBoard.Core.Geometry.Point;
+using Point = Avalonia.Point;
+using Rect = Avalonia.Rect;
+using Transform = CheeseBoard.Core.Geometry.Transform;
+
+namespace CheeseBoard.App.Schematic;
+
+/// <summary>
+/// Draws schematic artwork in millimetres: the canvas pushes a world-to-screen matrix first, so pens and text scale with
+/// the zoom like the drawing does.
+/// </summary>
+internal static class SymbolPainter
+{
+    /// <summary>The standard symbol line width, mm.</summary>
+    public const double LineWidth = 0.2;
+
+    /// <summary>The size of designators, values and labels, mm.</summary>
+    public const double TextSize = 1.4;
+
+    private static readonly Typeface Face = new("Inter");
+
+    public static Point Mm(CorePoint p) => new(Units.ToMm(p.X), Units.ToMm(p.Y));
+
+    public static double Mm(long nm) => Units.ToMm(nm);
+
+    /// <summary>A symbol's artwork and pins, placed by <paramref name="placement"/>.</summary>
+    public static void DrawSymbol(DrawingContext dc, Symbol symbol, Transform placement, IBrush line, IBrush body, IBrush muted, bool showPinNumbers = true)
+    {
+        var pen = new Pen(line, LineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        foreach (var shape in symbol.Shapes)
+        {
+            DrawShape(dc, shape, placement, pen, line, body);
+        }
+        foreach (var pin in symbol.Pins)
+        {
+            dc.DrawLine(pen, Mm(placement.Apply(pin.Position)), Mm(placement.Apply(pin.Inner)));
+            if (pin.NameVisible) DrawPinName(dc, pin, placement, line);
+            if (showPinNumbers && symbol.ShowPinNumbers) DrawPinNumber(dc, pin, placement, muted);
+        }
+    }
+
+    private static void DrawShape(DrawingContext dc, Shape shape, Transform t, Pen pen, IBrush line, IBrush body)
+    {
+        IBrush? FillOf(Fill fill) => fill switch
+        {
+            Fill.Solid => line,
+            Fill.Background => body,
+            _ => null,
+        };
+        switch (shape)
+        {
+            case PolylineShape poly:
+                var geometry = new StreamGeometry();
+                using (var g = geometry.Open())
+                {
+                    g.BeginFigure(Mm(t.Apply(poly.Points[0])), poly.Fill != Fill.None);
+                    for (var i = 1; i < poly.Points.Length; ++i)
+                    {
+                        g.LineTo(Mm(t.Apply(poly.Points[i])));
+                    }
+                    g.EndFigure(poly.Fill != Fill.None && poly.Points[0] == poly.Points[^1]);
+                }
+                var p = poly.Width > 0 ? new Pen(line, Mm(poly.Width), lineCap: PenLineCap.Flat) : pen;
+                dc.DrawGeometry(FillOf(poly.Fill), p, geometry);
+                break;
+            case RectShape rect:
+                var r = t.Apply(rect.Rect);
+                dc.DrawRectangle(FillOf(rect.Fill), pen, new Rect(Mm(r.Min), Mm(r.Max)));
+                break;
+            case CircleShape circle:
+                var radius = Mm(circle.Radius);
+                dc.DrawEllipse(FillOf(circle.Fill), pen, Mm(t.Apply(circle.Center)), radius, radius);
+                break;
+            case ArcShape arc:
+                DrawArc(dc, arc, t, pen);
+                break;
+            case TextShape text:
+                DrawText(dc, text.Text, Mm(t.Apply(text.Position)), Mm(text.Size), line, TextAnchor.Center);
+                break;
+        }
+    }
+
+    private static void DrawArc(DrawingContext dc, ArcShape arc, Transform t, Pen pen)
+    {
+        // Sample the arc in symbol space, then transform: mirroring and rotation then come for free.
+        var steps = Math.Max(4, (int)Math.Ceiling(Math.Abs(arc.SweepDegrees) / 10));
+        var geometry = new StreamGeometry();
+        using (var g = geometry.Open())
+        {
+            for (var i = 0; i <= steps; ++i)
+            {
+                var a = (arc.StartDegrees + arc.SweepDegrees * i / steps) * Math.PI / 180;
+                var local = new CorePoint(arc.Center.X + (long)Math.Round(arc.Radius * Math.Cos(a)), arc.Center.Y + (long)Math.Round(arc.Radius * Math.Sin(a)));
+                var p = Mm(t.Apply(local));
+                if (i == 0) g.BeginFigure(p, false);
+                else g.LineTo(p);
+            }
+            g.EndFigure(false);
+        }
+        dc.DrawGeometry(null, pen, geometry);
+    }
+
+    private static void DrawPinName(DrawingContext dc, SymbolPin pin, Transform t, IBrush brush)
+    {
+        var inner = Mm(t.Apply(pin.Inner));
+        var outer = Mm(t.Apply(pin.Position));
+        var dir = inner - outer;
+        var length = Math.Sqrt(dir.X * dir.X + dir.Y * dir.Y);
+        var at = inner + dir / length * 0.6;
+        var anchor = Math.Abs(dir.X) > Math.Abs(dir.Y) ? (dir.X > 0 ? TextAnchor.Left : TextAnchor.Right) : (dir.Y > 0 ? TextAnchor.Top : TextAnchor.Bottom);
+        DrawText(dc, pin.Name, at, TextSize * 0.8, brush, anchor);
+    }
+
+    private static void DrawPinNumber(DrawingContext dc, SymbolPin pin, Transform t, IBrush brush)
+    {
+        var inner = Mm(t.Apply(pin.Inner));
+        var outer = Mm(t.Apply(pin.Position));
+        var mid = (inner + outer) / 2;
+        var horizontal = Math.Abs(inner.X - outer.X) > Math.Abs(inner.Y - outer.Y);
+        DrawText(dc, pin.Number, horizontal ? mid + new Point(0, -0.25) : mid + new Point(0.3, 0), TextSize * 0.65, brush, horizontal ? TextAnchor.Bottom : TextAnchor.Left);
+    }
+
+    /// <summary>Where a text sits relative to its point.</summary>
+    public enum TextAnchor
+    {
+        Center,
+        Left,
+        Right,
+        Top,
+        Bottom,
+        BottomLeft,
+        TopLeft,
+    }
+
+    /// <summary>Draws upright text of a size (mm) anchored at a point.</summary>
+    public static Rect DrawText(DrawingContext dc, string text, Point at, double size, IBrush brush, TextAnchor anchor)
+    {
+        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Face, size, brush);
+        var w = formatted.Width;
+        var h = formatted.Height;
+        var origin = anchor switch
+        {
+            TextAnchor.Left => new Point(at.X, at.Y - h / 2),
+            TextAnchor.Right => new Point(at.X - w, at.Y - h / 2),
+            TextAnchor.Top => new Point(at.X - w / 2, at.Y),
+            TextAnchor.Bottom => new Point(at.X - w / 2, at.Y - h),
+            TextAnchor.BottomLeft => new Point(at.X, at.Y - h),
+            TextAnchor.TopLeft => at,
+            _ => new Point(at.X - w / 2, at.Y - h / 2),
+        };
+        dc.DrawText(formatted, origin);
+        return new Rect(origin, new Size(w, h));
+    }
+}

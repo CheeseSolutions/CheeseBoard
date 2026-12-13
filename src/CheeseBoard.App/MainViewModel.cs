@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using CheeseBoard.App.Schematic;
 using CheeseSolutions.Avalonia;
 using CheeseSolutions.Avalonia.Updates;
 using CheeseSolutions.Platform;
@@ -33,7 +34,8 @@ internal sealed class MainViewModel : INotifyPropertyChanged, IUpdateHost
 
     public string Title { get; } = CheeseApp.Name;
 
-    public string Greeting { get; } = Core.Greeting.For("");
+    /// <summary>The open document: the schematic editor, the parts panel, the file.</summary>
+    public DocumentViewModel Document { get; } = new(CheeseApp.Version);
 
     public string VersionText { get; } = $"{CheeseApp.Name} {CheeseApp.Version}";
 
