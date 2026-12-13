@@ -1,0 +1,5 @@
+<Project>
+  <!-- Central Package Management. The suite baseline (xunit.v3, Velopack, the CheeseSolutions runtime packages, ...) comes
+       from CheeseSolutions.Sdk; list only CheeseBoard's own packages here (PackageVersion Include). -->
+  <Import Project="CheeseSolutions.Packages.props" Sdk="CheeseSolutions.Sdk" />
+</Project>

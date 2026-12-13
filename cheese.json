@@ -1,0 +1,7 @@
+{
+  "app": {
+    "project": "src/CheeseBoard.App",
+    "id": "io.github.CheeseSolutions.CheeseBoard"
+  },
+  "sizeBudgetMB": { "linux-x64": 52, "win-x64": 55, "osx-arm64": 53, "osx-x64": 54 }
+}

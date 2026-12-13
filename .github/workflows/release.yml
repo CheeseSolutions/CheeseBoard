@@ -1,0 +1,31 @@
+# Releases from CheeseHub's reusable workflow (CheeseHub docs/guides/release-process.md, ADR 0014):
+#   Run workflow             → cheese changes release on a branch and a "Release vX.Y.Z" PR (CHANGELOG.md, fragments).
+#   Run workflow, dry run    → every RID built and uploaded as an artifact; nothing is released.
+#   The release PR merged    → every RID built, the commit tagged, the GitHub release created, manifests, winget.
+# Optional secrets (org level): signing (CheeseHub docs/guides/signing.md), WINGET_TOKEN.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version override (default: computed from changes/unreleased)"
+        required: false
+      dry_run:
+        description: "Dry run: build every RID, release nothing"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+
+jobs:
+  release:
+    # A called workflow gets no more than this: tags, releases and uploads.
+    permissions:
+      contents: write
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-release.yml@v0.24.0
+    with:
+      version: ${{ inputs.version || '' }}
+      dry-run: ${{ inputs.dry_run || false }}
+    secrets: inherit

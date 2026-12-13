@@ -1,0 +1,7 @@
+<Project>
+  <!-- Suite settings (TFM, nullable, warnings as errors, code style, metadata): CheeseSolutions.Sdk, pinned in global.json. -->
+  <Import Project="Sdk.props" Sdk="CheeseSolutions.Sdk" />
+  <PropertyGroup>
+    <CheeseAppName>CheeseBoard</CheeseAppName>
+  </PropertyGroup>
+</Project>

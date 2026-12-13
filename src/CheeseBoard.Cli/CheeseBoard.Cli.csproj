@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A headless command line over the Core: scripting, automation, checks. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>cheeseboard-cli</AssemblyName>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
+  </ItemGroup>
+</Project>

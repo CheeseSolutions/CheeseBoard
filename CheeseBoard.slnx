@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CheeseBoard.App/CheeseBoard.App.csproj" />
+    <Project Path="src/CheeseBoard.Cli/CheeseBoard.Cli.csproj" />
+    <Project Path="src/CheeseBoard.Core/CheeseBoard.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CheeseBoard.App.Tests/CheeseBoard.App.Tests.csproj" />
+    <Project Path="tests/CheeseBoard.Core.Tests/CheeseBoard.Core.Tests.csproj" />
+  </Folder>
+</Solution>

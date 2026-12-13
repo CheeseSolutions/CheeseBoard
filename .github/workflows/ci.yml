@@ -1,0 +1,27 @@
+# CI from CheeseHub's reusable workflow (CheeseHub docs/standards/ci.md, ADR 0014): code style, cheese doctor, the
+# changelog fragment check (PRs; the no-changelog label skips it), the tests on three OSes, and an AOT publish per RID
+# against the size budget in cheese.json. The hub tag moves with the SDK and tool pins.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  # No path filter on PRs: these checks are required by branch protection. No label events: the no-changelog label
+  # reruns this through changelog-label.yml (a skipped run for any other label would hide the required checks).
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.24.0
+    with:
+      # One test project of tests/ per line, with the fewest tests it may run (app-ci.yml): raise the minimums as the
+      # suites grow.
+      test-suites: |
+        CheeseBoard.Core.Tests 1
+        CheeseBoard.App.Tests 1

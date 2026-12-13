@@ -1,0 +1,73 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:cs="using:CheeseSolutions.Avalonia"
+        xmlns:u="using:CheeseSolutions.Avalonia.Updates"
+        xmlns:local="using:CheeseBoard.App"
+        x:Class="CheeseBoard.App.MainWindow"
+        x:DataType="local:MainViewModel"
+        Title="CheeseBoard" Width="960" Height="640" MinWidth="560" MinHeight="400"
+        Background="{DynamicResource Background}">
+  <!-- Frame: a 1 px outline on Linux; RootPanel also holds the resize grips (CheeseWindowChrome, MainWindow.axaml.cs). -->
+  <Border Name="Frame">
+    <Panel Name="RootPanel" Background="{DynamicResource Background}">
+      <DockPanel>
+        <!-- Title bar: brand mark and name, a drag area, settings, the caption buttons. -->
+        <Border DockPanel.Dock="Top" Name="TitleRow" Height="36" Background="{DynamicResource Surface}"
+                BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+            <StackPanel Orientation="Horizontal" Spacing="8" Margin="10,0" VerticalAlignment="Center" IsHitTestVisible="False">
+              <Image Source="avares://CheeseBoard/Assets/icon.png" Width="20" Height="20" RenderOptions.BitmapInterpolationMode="HighQuality" />
+              <TextBlock Text="{Binding Title}" FontWeight="SemiBold" VerticalAlignment="Center" />
+            </StackPanel>
+            <Border Grid.Column="1" Name="TitleBarDrag" Background="Transparent" />
+            <ToggleButton Grid.Column="2" Name="SettingsButton" Classes="chrome" IsChecked="{Binding SettingsOpen}" ToolTip.Tip="Settings">
+              <cs:Icon Data="{x:Static cs:Icons.Settings}" Width="14" Height="14" />
+            </ToggleButton>
+            <cs:CaptionButtons Grid.Column="3" />
+          </Grid>
+        </Border>
+
+        <!-- The suite's update banner: it shows itself while an update is offered. -->
+        <u:UpdateBanner DockPanel.Dock="Top" DataContext="{Binding Updates}" BorderThickness="0,0,0,1" Padding="12,5" />
+
+        <!-- Status bar -->
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}"
+                BorderThickness="0,1,0,0" Padding="10,3">
+          <TextBlock Classes="muted" FontSize="12" Text="{Binding Status}" />
+        </Border>
+
+        <!-- Settings -->
+        <Border DockPanel.Dock="Right" Name="SettingsPanel" Width="300" IsVisible="{Binding SettingsOpen}"
+                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
+          <StackPanel Spacing="10" Margin="16">
+            <TextBlock Classes="heading" Text="Settings" />
+            <TextBlock Classes="muted" Text="Theme" />
+            <ComboBox Name="ThemeBox" ItemsSource="{Binding ThemeChoices}" SelectedItem="{Binding SelectedTheme}" HorizontalAlignment="Stretch" />
+            <TextBlock Classes="muted" Text="Updates" Margin="0,8,0,0" />
+            <TextBlock Text="{Binding Updates.ModeText}" TextWrapping="Wrap" />
+            <CheckBox Content="Check for updates on start" IsChecked="{Binding Updates.CheckOnStart}" IsVisible="{Binding Updates.CanCheck}" />
+            <CheckBox Content="Nightly builds" IsChecked="{Binding Updates.NightlyBuilds}" IsVisible="{Binding Updates.CanChooseNightlies}" />
+            <Button Content="Check now" Command="{Binding Updates.CheckNowCommand}" IsVisible="{Binding Updates.CanCheck}" />
+            <TextBlock Classes="muted" Text="{Binding Updates.StatusText}" TextWrapping="Wrap"
+                       IsVisible="{Binding Updates.StatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            <StackPanel Spacing="6" Margin="0,8,0,0" IsVisible="{Binding MenuEntry.CanRegister}">
+              <TextBlock Text="{Binding MenuEntry.Prompt}" TextWrapping="Wrap" />
+              <Button Content="{Binding MenuEntry.ActionText}" Command="{Binding MenuEntry.RegisterCommand}" />
+            </StackPanel>
+            <TextBlock Classes="muted" Text="{Binding VersionText}" Margin="0,8,0,0" />
+          </StackPanel>
+        </Border>
+
+        <!-- What's new: the notes of the update that brought this version, once. -->
+        <Border DockPanel.Dock="Right" Width="360" IsVisible="{Binding Updates.WhatsNewOpen}"
+                Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
+          <u:WhatsNewView DataContext="{Binding Updates}" />
+        </Border>
+
+        <!-- TODO: CheeseBoard's content. -->
+        <TextBlock Name="Placeholder" Classes="muted" FontSize="15" Text="{Binding Greeting}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </DockPanel>
+    </Panel>
+  </Border>
+</Window>

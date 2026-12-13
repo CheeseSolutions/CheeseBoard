@@ -1,0 +1,36 @@
+# Flatpak manifest template for the CheeseSolutions Flatpak repository (CheeseHub ADR 0021). CheeseSolutions/flatpak
+# fills it for each stable release (@VERSION@ and the sha256 of each architecture's distro tarball) and builds it.
+# Not for Flathub.
+#
+# The app is the release tarball built with -p:CheeseUpdater=false: Flatpak updates it, so the app only says when a
+# new version exists.
+id: io.github.CheeseSolutions.CheeseBoard
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: cheeseboard
+finish-args:
+  - --share=ipc
+  # The app draws through X11 (XWayland on a Wayland desktop); with native Wayland it declares wayland and fallback-x11
+  # instead (CheeseHub packaging-distribution.md).
+  - --socket=x11
+  - --device=dri
+  # The update notice reads the latest release from GitHub.
+  - --share=network
+modules:
+  - name: cheeseboard
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib/cheeseboard /app/bin
+      - cp -a lib/. /app/lib/cheeseboard/
+      - ln -s /app/lib/cheeseboard/CheeseBoard /app/bin/cheeseboard
+      - cp -a share/. /app/share/
+    sources:
+      - type: archive
+        only-arches: [x86_64]
+        url: https://github.com/CheeseSolutions/CheeseBoard/releases/download/v@VERSION@/cheeseboard-@VERSION@-linux-x64.tar.gz
+        sha256: '@SHA256_LINUX_X64@'
+      - type: archive
+        only-arches: [aarch64]
+        url: https://github.com/CheeseSolutions/CheeseBoard/releases/download/v@VERSION@/cheeseboard-@VERSION@-linux-arm64.tar.gz
+        sha256: '@SHA256_LINUX_ARM64@'

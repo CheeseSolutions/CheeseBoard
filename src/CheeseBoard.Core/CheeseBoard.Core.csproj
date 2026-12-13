@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The headless domain and the app's API (R7): no UI references, AOT-compatible. -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CheeseBoard.Core.Tests" />
+  </ItemGroup>
+</Project>

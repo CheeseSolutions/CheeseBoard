@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for the Flatpak, deb and rpm (software centres, Flathub), and the one source of the summary,
+     description, categories and keywords (CheeseHub R31): dotnet cheese package and cheese manifests fill the desktop
+     file, nfpm, winget and the PKGBUILD from it. Release entries are added by dotnet cheese package. -->
+<component type="desktop-application">
+  <id>io.github.CheeseSolutions.CheeseBoard</id>
+  <name>CheeseBoard</name>
+  <summary>TODO: one line on what CheeseBoard does</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.lpeter1997">
+    <name>Peter Lenkefi</name>
+  </developer>
+  <description>
+    <p>
+      TODO: what CheeseBoard does and for whom.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.CheeseSolutions.CheeseBoard.desktop</launchable>
+  <url type="homepage">https://github.com/CheeseSolutions/CheeseBoard</url>
+  <url type="bugtracker">https://github.com/CheeseSolutions/CheeseBoard/issues</url>
+  <url type="vcs-browser">https://github.com/CheeseSolutions/CheeseBoard</url>
+  <content_rating type="oars-1.1" />
+  <provides>
+    <binary>cheeseboard</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <keywords>
+    <keyword>TODO</keyword>
+  </keywords>
+  <releases>
+    <!-- @RELEASES@ -->
+  </releases>
+</component>

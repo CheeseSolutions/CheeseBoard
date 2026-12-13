@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+GenericName=TODO: what kind of app (Git client, Music player)
+Exec=cheeseboard %F
+Icon=io.github.CheeseSolutions.CheeseBoard
+Terminal=false
+StartupWMClass=io.github.CheeseSolutions.CheeseBoard

@@ -1,0 +1,16 @@
+# Build output
+bin/
+obj/
+
+# Environment
+.env
+.env.*
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea
+.vs/
+
+# dotnet cheese publish / package output
+artifacts/

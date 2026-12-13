@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <style>
+    .rind { fill: #f59e0b; }
+    .top { fill: #f7d774; }
+    .hole { fill: #c9952a; }
+  </style>
+  <path class="rind" d="M200,700L824,700L824,520L200,380Z"/>
+  <path class="top" d="M200,380L824,520L700,340Z"/>
+  <path class="hole" d="M336,560a44,44 0 1,0 88,0a44,44 0 1,0 -88,0z"/>
+  <path class="hole" d="M590,620a30,30 0 1,0 60,0a30,30 0 1,0 -60,0z"/>
+  <path class="hole" d="M682,580a18,18 0 1,0 36,0a18,18 0 1,0 -36,0z"/>
+</svg>

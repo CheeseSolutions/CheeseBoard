@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The app: composition and UI only (Avalonia with CheeseSolutions.Avalonia); the domain is in CheeseBoard.Core. -->
+  <PropertyGroup>
+    <!-- No console window on Windows. -->
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>CheeseBoard</AssemblyName>
+    <PublishAot>true</PublishAot>
+    <!-- CheeseSolutions.Sdk sets the rest: symbols stripped and kept out of the publish folder, compiled bindings, no
+         built-in COM interop, and LICENSE + THIRD-PARTY-NOTICES.md next to the app. -->
+  </PropertyGroup>
+  <!-- Distro packages (deb, rpm, AUR, Flatpak) are updated by the system: -p:CheeseUpdater=false (cheese.json) makes the
+       suite updater show a "new version available" notice instead of Velopack. -->
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="CheeseSolutions.Avalonia" />
+    <PackageReference Include="CheeseSolutions.Avalonia.Desktop" />
+    <PackageReference Include="CheeseSolutions.Platform" />
+    <PackageReference Include="CheeseSolutions.Theme" />
+    <PackageReference Include="CheeseSolutions.Updater.Velopack" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="CheeseSolutions.Platform" />
+    <Using Include="CheeseSolutions.Updater" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CheeseBoard.App.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
+  </ItemGroup>
+  <!-- CheeseSolutions.Sdk renders the master icon into obj/ (.ico for the exe and Setup.exe, .icns, .png); an Avalonia
+       app also gets the .png as avares://CheeseBoard/Assets/icon.png (CheeseSolutions.Avalonia AppIcon). -->
+  <PropertyGroup>
+    <CheeseAppIcon>$(MSBuildThisFileDirectory)../../packaging/icon/icon.svg</CheeseAppIcon>
+  </PropertyGroup>
+</Project>
