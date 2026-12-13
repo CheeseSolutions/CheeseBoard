@@ -133,8 +133,8 @@ its renderer, and its 3D construction.
 - View-models with compiled bindings wrap panels and dialogs. The canvases are not MVVM-per-item.
 
 ## Native file format (`.cheeseboard`)
-- A zip containing `manifest.json` (format and schema version, app version), `schematic.json`,
-  `layouts/<id>.json`, `library/<part>.json`, `simulation.json` and, from M5, `scripts/`.
+- A zip containing `manifest.json` (format, schema version, app version, project name), `library.json` (every part
+  used), `schematic.json`; later `layouts/<id>.json` (M3), `simulation.json` (M2) and `scripts/` (M5).
 - System.Text.Json with source generation (kept even without AOT: fast and explicit). Each schema version has a
   migration step, and stored sample files from every version are tested to open.
 - Atomic save, autosave to the cache folder every few minutes, and an offer to recover on the next start after a
