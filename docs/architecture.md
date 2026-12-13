@@ -154,6 +154,8 @@ its renderer, and its 3D construction.
   tools in board pitches; `LayoutCanvas` draws it in physical colours (board, copper, wire, part artwork through
   `FootprintPainter`) with overlays in theme colours (selection, ratsnest, DRC rings, the hovered net). The Problems
   panel shows the open tab's check: ERC on the schematic, DRC on a board.
+- **Build sheet:** `BoardPrint.Svg` draws both sides at 1:1 in millimetres (black line art, hole labels, a 10 mm
+  scale bar); `BoardSheetExporter` (Formats) wraps it with warnings for unfinished boards.
 - **Stripboard (M8)**, **Breadboard (M9)**, **PCB (M11):** each brings its own connection model and router.
   Stripboard: fixed strips, track cuts and wire links. Breadboard: 5-hole rows and rails, ICs straddling the gap,
   jumper wires. PCB: layers, pads, tracks, vias, zones, clearance DRC; Freerouting through Specctra DSN/SES optional.

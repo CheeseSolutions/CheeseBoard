@@ -9,7 +9,7 @@ namespace CheeseBoard.App.Tests.Layouts;
 /// <summary>The layout editor's tools driven like the canvas drives them, in board pitches.</summary>
 public sealed class LayoutEditorTests
 {
-    private readonly SchematicEditor _schematic = new(Example.All.Single(e => e.File == "starter.cheeseboard").Load());
+    private readonly SchematicEditor _schematic = new(Example.All.Single(e => e.File == "starter.cheeseboard").Load() with { Layouts = [] });
     private readonly LayoutsViewModel _layouts;
 
     public LayoutEditorTests()

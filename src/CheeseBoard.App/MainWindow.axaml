@@ -218,6 +218,10 @@
                     <ui:RibbonToggle Name="SolderSideToggle" Glyph="flip" Label="Solder side" IsChecked="{Binding Document.Layouts.Editor.SolderSide, FallbackValue=False}"
                                      ToolTip.Tip="Look at the board from below, as you solder it (F)" />
                   </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="PRINT" IsVisible="{Binding Document.Layouts.IsLayout}">
+                    <ui:RibbonButton Glyph="print" Label="Build sheet" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.Layouts.SheetExporter}"
+                                     ToolTip.Tip="Both sides of the board at actual size (SVG): print at 100% and check the 10 mm bar, then build from it" />
+                  </ui:RibbonGroup>
                   <ui:RibbonGroup Header="CHECK" IsVisible="{Binding Document.Layouts.IsLayout}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                       <ui:RibbonToggle Glyph="check" Label="Problems" IsChecked="{Binding Document.ProblemsOpen}"

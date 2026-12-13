@@ -1,5 +1,7 @@
+using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.Persistence;
 
 namespace CheeseBoard.Core.Tests.Samples;
@@ -18,7 +20,7 @@ public sealed class SampleFileTests
     {
         var (_, drawn, nets) = SampleProjects.All().Single(s => s.File == file);
         var path = Path.Combine(SamplesFolder(), file);
-        if (Environment.GetEnvironmentVariable("CHEESEBOARD_WRITE_SAMPLES") == "1") ProjectFile.Save(drawn, path, "samples");
+        if (Environment.GetEnvironmentVariable("CHEESEBOARD_WRITE_SAMPLES") == "1") ProjectFile.Save(SampleProjects.WithPerfboard(file, drawn), path, "samples");
 
         var project = ProjectFile.Load(path);
         var netlist = SchematicNetlist.Compute(project);
@@ -36,6 +38,17 @@ public sealed class SampleFileTests
             Assert.True(seen.Add(names[0]), $"{file}: {string.Join(", ", group)} joins another group's net {names[0]}");
         }
         Assert.Equal(netOf.Count, nets.Sum(g => g.Length));
+    }
+
+    [Theory]
+    [MemberData(nameof(Files))]
+    public void A_sample_has_a_finished_perfboard(string file)
+    {
+        var project = ProjectFile.Load(Path.Combine(SamplesFolder(), file));
+        var layout = Assert.Single(project.Layouts);
+        var analysis = BoardAnalysis.Analyze(project, layout);
+        Assert.True(analysis.IsDone, string.Join("\n", analysis.Problems.Select(p => $"{p.Code} {p.Message}")));
+        Assert.DoesNotContain(analysis.Problems, p => p.Severity != Severity.Info);
     }
 
     /// <summary>A pin as R1.2 or Q1.B (by the pin's name).</summary>

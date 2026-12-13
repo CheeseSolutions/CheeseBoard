@@ -1,0 +1,137 @@
+using System.Globalization;
+using System.Security;
+using System.Text;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Geometry;
+
+namespace CheeseBoard.Core.Layouts;
+
+/// <summary>
+/// A printable build sheet of a layout as SVG at 1:1 (millimetres): the component side and, beside it, the solder side
+/// mirrored as you see it when soldering, both with hole labels, in black line art for any printer. A 10 mm bar checks
+/// the print's scale (print at 100%, not "fit to page").
+/// </summary>
+public static class BoardPrint
+{
+    private const double Margin = 12;
+    private const double Gap = 16;
+    private const double LabelBand = 5;
+
+    public static string Svg(Project project, Layout layout)
+    {
+        var board = layout.Board;
+        var pitch = board.Pitch / 1e6;
+        var width = (board.Columns + 1) * pitch + LabelBand;
+        var height = (board.Rows + 1) * pitch + LabelBand;
+        var pageWidth = 2 * Margin + 2 * width + Gap;
+        var pageHeight = Margin + 10 + height + 22;
+        var parts = BoardAnalysis.PlacedParts(project, layout).ToList();
+        var svg = new StringBuilder();
+        svg.Append(F($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{pageWidth:0.###}mm\" height=\"{pageHeight:0.###}mm\" viewBox=\"0 0 {pageWidth:0.###} {pageHeight:0.###}\" font-family=\"sans-serif\">\n"));
+        svg.Append(F($"<rect width=\"{pageWidth:0.###}\" height=\"{pageHeight:0.###}\" fill=\"white\"/>\n"));
+        Text(svg, Margin, Margin - 4, 4, $"{project.Name}: {layout.Name}", "start", bold: true);
+        Text(svg, Margin, Margin + 1, 2.6, F($"{board.Columns} × {board.Rows} holes, {board.Columns * pitch:0.#} × {board.Rows * pitch:0.#} mm, {pitch:0.##} mm pitch"), "start");
+        var top = Margin + 10;
+        Side(svg, project, layout, parts, Margin, top, mirrored: false);
+        Side(svg, project, layout, parts, Margin + width + Gap, top, mirrored: true);
+        // The scale check.
+        var y = top + height + 10;
+        svg.Append(F($"<path d=\"M{Margin:0.###},{y:0.###} h10 M{Margin:0.###},{y - 1.5:0.###} v3 M{Margin + 10:0.###},{y - 1.5:0.###} v3\" stroke=\"black\" stroke-width=\"0.3\" fill=\"none\"/>\n"));
+        Text(svg, Margin + 12, y + 1, 2.6, "10 mm: print at 100% (actual size) and check this bar", "start");
+        svg.Append("</svg>\n");
+        return svg.ToString();
+    }
+
+    private static void Side(StringBuilder svg, Project project, Layout layout, List<PlacedPart> parts, double left, double top, bool mirrored)
+    {
+        var board = layout.Board;
+        var pitch = board.Pitch / 1e6;
+        double X(double column) => left + LabelBand + ((mirrored ? board.Columns - 1 - column : column) + 0.5) * pitch;
+        double Y(double row) => top + LabelBand + (row + 0.5) * pitch;
+        Text(svg, left + LabelBand, top - 1.5, 3, mirrored ? "Solder side (seen from below)" : "Component side", "start", bold: true);
+
+        svg.Append(F($"<rect x=\"{X(mirrored ? board.Columns - 0.5 : -0.5):0.###}\" y=\"{Y(-0.5):0.###}\" width=\"{board.Columns * pitch:0.###}\" height=\"{board.Rows * pitch:0.###}\" rx=\"1\" fill=\"none\" stroke=\"black\" stroke-width=\"0.3\"/>\n"));
+        for (var c = 0; c < board.Columns; ++c)
+        {
+            if (c % 5 == 4 || c == 0) Text(svg, X(c), Y(-0.5) - 1, 1.8, (c + 1).ToString(CultureInfo.InvariantCulture), "middle");
+        }
+        for (var r = 0; r < board.Rows; ++r)
+        {
+            Text(svg, left + LabelBand - 2, Y(r) + 0.6, 1.8, BoardSpec.RowLabel(r), "middle");
+        }
+        var holes = new StringBuilder();
+        for (var r = 0; r < board.Rows; ++r)
+        {
+            for (var c = 0; c < board.Columns; ++c) holes.Append(F($"M{X(c) - 0.35:0.###},{Y(r):0.###} a0.35,0.35 0 1,0 0.7,0 a0.35,0.35 0 1,0 -0.7,0 "));
+        }
+        svg.Append(F($"<path d=\"{holes}\" fill=\"#bbbbbb\"/>\n"));
+
+        if (mirrored)
+        {
+            foreach (var trace in layout.Wires.OfType<Trace>())
+            {
+                var d = string.Join(" ", trace.Path.Select((p, i) => F($"{(i == 0 ? 'M' : 'L')}{X(p.X):0.###},{Y(p.Y):0.###}")));
+                svg.Append(trace.Path.Length == 1
+                    ? F($"<circle cx=\"{X(trace.Path[0].X):0.###}\" cy=\"{Y(trace.Path[0].Y):0.###}\" r=\"0.9\" fill=\"black\"/>\n")
+                    : $"<path d=\"{d}\" fill=\"none\" stroke=\"black\" stroke-width=\"0.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n");
+            }
+            foreach (var jumper in layout.Wires.OfType<Jumper>())
+            {
+                foreach (var end in jumper.Holes) svg.Append(F($"<circle cx=\"{X(end.X):0.###}\" cy=\"{Y(end.Y):0.###}\" r=\"0.7\" fill=\"none\" stroke=\"black\" stroke-width=\"0.3\"/>\n"));
+            }
+            // Leads seen from below: a ring each, with the part's designator by its first pad.
+            foreach (var part in parts)
+            {
+                foreach (var pad in part.Pads) svg.Append(F($"<circle cx=\"{X(pad.Hole.X):0.###}\" cy=\"{Y(pad.Hole.Y):0.###}\" r=\"0.8\" fill=\"white\" stroke=\"black\" stroke-width=\"0.35\"/>\n"));
+                var body = part.Body;
+                Text(svg, X(body.Center.X), Y(body.Center.Y) + 0.7, 1.9, part.Component.Designator, "middle", colour: "#666666");
+            }
+            return;
+        }
+
+        foreach (var part in parts)
+        {
+            var body = part.Body;
+            var (x0, x1) = (X(body.Min.X), X(body.Max.X));
+            svg.Append(F($"<rect x=\"{Math.Min(x0, x1):0.###}\" y=\"{Y(body.Min.Y):0.###}\" width=\"{Math.Abs(x1 - x0):0.###}\" height=\"{(body.Max.Y - body.Min.Y) * pitch:0.###}\" rx=\"0.6\" fill=\"none\" stroke=\"black\" stroke-width=\"0.3\"/>\n"));
+            foreach (var pad in part.Pads)
+            {
+                var square = pad.Pad.Name is "1" or "+" || part.Pads.First().Pad == pad.Pad && part.Footprint.Pads.Length > 2;
+                svg.Append(square
+                    ? F($"<rect x=\"{X(pad.Hole.X) - 0.75:0.###}\" y=\"{Y(pad.Hole.Y) - 0.75:0.###}\" width=\"1.5\" height=\"1.5\" fill=\"none\" stroke=\"black\" stroke-width=\"0.3\"/>\n")
+                    : F($"<circle cx=\"{X(pad.Hole.X):0.###}\" cy=\"{Y(pad.Hole.Y):0.###}\" r=\"0.75\" fill=\"none\" stroke=\"black\" stroke-width=\"0.3\"/>\n"));
+            }
+            // Along the body's long side, small enough to fit in it; long values (a signal's settings) are left out.
+            var value = part.Component.Value;
+            var label = value.Length is > 0 and <= 8 ? $"{part.Component.Designator} {value}" : part.Component.Designator;
+            var (w, h) = ((body.Max.X - body.Min.X) * pitch, (body.Max.Y - body.Min.Y) * pitch);
+            var vertical = h > w * 1.3;
+            var length = vertical ? h : w;
+            var size = Math.Clamp(length / Math.Max(label.Length, 3) * 1.6, 1.2, 2.2);
+            var (cx, cy) = (X(body.Center.X), Y(body.Center.Y));
+            if (vertical)
+            {
+                svg.Append(F($"<g transform=\"rotate(-90 {cx:0.###} {cy:0.###})\">"));
+                Text(svg, cx, cy + size * 0.35, size, label, "middle");
+                svg.Append("</g>\n");
+            }
+            else
+            {
+                Text(svg, cx, cy + size * 0.35, size, label, "middle");
+            }
+        }
+        var index = 0;
+        foreach (var jumper in layout.Wires.OfType<Jumper>())
+        {
+            ++index;
+            svg.Append(F($"<path d=\"M{X(jumper.A.X):0.###},{Y(jumper.A.Y):0.###} L{X(jumper.B.X):0.###},{Y(jumper.B.Y):0.###}\" stroke=\"black\" stroke-width=\"0.6\" stroke-dasharray=\"1.2,0.6\" stroke-linecap=\"round\"/>\n"));
+            var mid = new Vec2((jumper.A.X + jumper.B.X) / 2.0, (jumper.A.Y + jumper.B.Y) / 2.0);
+            Text(svg, X(mid.X) + 1.2, Y(mid.Y) - 0.8, 1.6, F($"J{index}"), "start");
+        }
+    }
+
+    private static void Text(StringBuilder svg, double x, double y, double size, string text, string anchor, bool bold = false, string colour = "black") =>
+        svg.Append(F($"<text x=\"{x:0.###}\" y=\"{y:0.###}\" font-size=\"{size:0.###}\" text-anchor=\"{anchor}\" fill=\"{colour}\"{(bold ? " font-weight=\"bold\"" : "")}>{SecurityElement.Escape(text)}</text>\n"));
+
+    private static string F(FormattableString s) => s.ToString(CultureInfo.InvariantCulture);
+}

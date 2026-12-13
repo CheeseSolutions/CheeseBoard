@@ -65,6 +65,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSchematic));
         OnPropertyChanged(nameof(IsLayout));
         OnPropertyChanged(nameof(EditorHint));
+        OnPropertyChanged(nameof(SheetExporter));
         Refresh();
     }
 
@@ -194,6 +195,9 @@ public sealed partial class LayoutsViewModel : ObservableObject
             IsBusy = false;
         }
     }
+
+    /// <summary>The open layout's build sheet exporter, for Print sheet; null on the schematic.</summary>
+    public CheeseBoard.Formats.IExporter? SheetExporter => Editor is { } editor ? new CheeseBoard.Formats.BoardSheetExporter(editor.LayoutId) : null;
 
     /// <summary>Stops auto layout early; it keeps the best layout so far.</summary>
     [RelayCommand]
