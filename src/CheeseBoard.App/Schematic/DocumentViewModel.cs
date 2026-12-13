@@ -4,6 +4,7 @@ using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Persistence;
+using CheeseBoard.Core.Values;
 using CheeseBoard.Formats;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -37,6 +38,12 @@ public sealed partial class DocumentViewModel : ObservableObject
                 OnPropertyChanged(nameof(SelectedDesignator));
                 OnPropertyChanged(nameof(SelectedValue));
                 OnPropertyChanged(nameof(SelectedPartName));
+                OnPropertyChanged(nameof(IsSignalSelected));
+                OnPropertyChanged(nameof(SignalWaveform));
+                OnPropertyChanged(nameof(SignalAmplitude));
+                OnPropertyChanged(nameof(SignalFrequency));
+                OnPropertyChanged(nameof(SignalOffset));
+                OnPropertyChanged(nameof(IsPeriodicSignal));
                 if (e.PropertyName == nameof(SchematicEditor.Project))
                 {
                     OnPropertyChanged(nameof(Problems));
@@ -463,4 +470,58 @@ public sealed partial class DocumentViewModel : ObservableObject
             }
         }
     }
+
+    /// <summary>Whether the selection is a signal source: the panel then shows its generator settings.</summary>
+    public bool IsSignalSelected => Editor.SelectedComponent is { } c
+        && (Editor.Project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)?.Kind == SpiceKind.SignalSource;
+
+    public IReadOnlyList<Waveform> Waveforms { get; } = [Waveform.Sine, Waveform.Square, Waveform.Triangle, Waveform.Dc];
+
+    private SignalSpec SelectedSignal => SignalSpec.TryParse(Editor.SelectedComponent?.Value, out var s) ? s : SignalSpec.Default;
+
+    private void SetSignal(SignalSpec spec) => SelectedValue = spec.ToText();
+
+    public Waveform SignalWaveform
+    {
+        get => SelectedSignal.Waveform;
+        set
+        {
+            if (IsSignalSelected && value != SelectedSignal.Waveform) SetSignal(SelectedSignal with { Waveform = value });
+        }
+    }
+
+    /// <summary>Whether the signal has a frequency (not DC).</summary>
+    public bool IsPeriodicSignal => SelectedSignal.Waveform != Waveform.Dc;
+
+    /// <summary>The peak amplitude (the level, for DC), as text: typing a value with or without the unit sets it.</summary>
+    public string SignalAmplitude
+    {
+        get => ValueText.Format(SelectedSignal.Amplitude, Unit.Volt);
+        set
+        {
+            if (IsSignalSelected && ValueText.TryParse(Compact(value), Unit.Volt, out var v) && v >= 0) SetSignal(SelectedSignal with { Amplitude = v });
+        }
+    }
+
+    public string SignalFrequency
+    {
+        get => ValueText.Format(SelectedSignal.Frequency, Unit.None) + "Hz";
+        set
+        {
+            var text = Compact(value);
+            if (text.EndsWith("Hz", StringComparison.OrdinalIgnoreCase)) text = text[..^2];
+            if (IsSignalSelected && ValueText.TryParse(text, Unit.None, out var f) && f > 0) SetSignal(SelectedSignal with { Frequency = f });
+        }
+    }
+
+    public string SignalOffset
+    {
+        get => ValueText.Format(SelectedSignal.Offset, Unit.Volt);
+        set
+        {
+            if (IsSignalSelected && ValueText.TryParse(Compact(value), Unit.Volt, out var v)) SetSignal(SelectedSignal with { Offset = v });
+        }
+    }
+
+    private static string Compact(string text) => text.Replace(" ", "", StringComparison.Ordinal);
 }

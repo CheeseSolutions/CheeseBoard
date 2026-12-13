@@ -41,6 +41,8 @@ public sealed class SpiceNetlistExporter : IExporter
         private readonly ImmutableArray<string>.Builder _warnings = ImmutableArray.CreateBuilder<string>();
         private readonly Dictionary<PinRef, string> _nodes = [];
         private readonly Netlist _netlist = SchematicNetlist.Compute(project);
+        private readonly ImmutableDictionary<string, ElementPins>.Builder _elementPins = ImmutableDictionary.CreateBuilder<string, ElementPins>(StringComparer.OrdinalIgnoreCase);
+        private readonly ImmutableHashSet<PinRef>.Builder _opaque = ImmutableHashSet.CreateBuilder<PinRef>();
 
         public SpiceNetlist Write()
         {
@@ -58,7 +60,11 @@ public sealed class SpiceNetlistExporter : IExporter
             if (_models.Count > 0) sb.Append("* Models\n").Append(string.Join('\n', _models)).Append('\n');
             sb.Append(analysis == ".op" ? "* Analysis: the operating point; for a time run use e.g. .tran 10u 50m\n" : "* Analysis\n");
             sb.Append(analysis).Append("\n.end\n");
-            return new(sb.ToString(), _warnings.ToImmutable(), netNodes.ToImmutableDictionary());
+            return new(sb.ToString(), _warnings.ToImmutable(), netNodes.ToImmutableDictionary())
+            {
+                Elements = _elementPins.ToImmutable(),
+                OpaquePins = _opaque.ToImmutable(),
+            };
         }
 
         /// <summary>A SPICE node per net (GND is 0), and one per unconnected pin.</summary>
@@ -91,47 +97,73 @@ public sealed class SpiceNetlistExporter : IExporter
                 return;
             }
             string[] Nodes(IEnumerable<string> pinNames) => [.. pinNames.Select(name => Node(c, part, name))];
+            PinRef[] Pins(IEnumerable<string> pinNames) =>
+                [.. pinNames.Select(name => new PinRef(c.Id, part.Symbol.Pins.FirstOrDefault(p => p.Name == name)?.Number ?? name))];
             var n = Nodes(spice.Pins);
+            var pins = Pins(spice.Pins);
             var name = c.Designator;
+            void Two(char letter, string value)
+            {
+                Line(Prefixed(letter, name), n, value);
+                Pinned(Prefixed(letter, name), CurrentKind.TwoTerminal, pins);
+            }
             switch (spice.Kind)
             {
                 case SpiceKind.Resistor:
-                    Line(Prefixed('R', name), n, Number(c, part, Unit.Ohm));
+                    Two('R', Number(c, part, Unit.Ohm));
                     break;
                 case SpiceKind.Capacitor:
-                    Line(Prefixed('C', name), n, Number(c, part, Unit.Farad));
+                    Two('C', Number(c, part, Unit.Farad));
                     break;
                 case SpiceKind.Inductor:
-                    Line(Prefixed('L', name), n, Number(c, part, Unit.Henry));
+                    Two('L', Number(c, part, Unit.Henry));
                     break;
                 case SpiceKind.Diode:
-                    Line(Prefixed('D', name), n, DiodeModel(c, part));
+                    Two('D', DiodeModel(c, part));
                     break;
                 case SpiceKind.Bjt:
                     Line(Prefixed('Q', name), n, DeviceModel(c, spice.Polarity));
+                    Pinned(Prefixed('Q', name), CurrentKind.Bjt, pins);
                     break;
                 case SpiceKind.Jfet:
                     Line(Prefixed('J', name), n, DeviceModel(c, spice.Polarity));
+                    Pinned(Prefixed('J', name), CurrentKind.Jfet, pins);
                     break;
                 case SpiceKind.Mosfet:
                     Line(Prefixed('M', name), [.. n, n[2]], DeviceModel(c, spice.Polarity));
+                    Pinned(Prefixed('M', name), CurrentKind.Mosfet, pins);
                     break;
                 case SpiceKind.VoltageSource:
-                    Line(Prefixed('V', name), n, "DC " + Number(c, part, Unit.Volt));
+                    Two('V', "DC " + Number(c, part, Unit.Volt));
                     break;
                 case SpiceKind.SignalSource:
-                    Line(Prefixed('V', name), n, Signal(c));
+                    Two('V', Signal(c));
                     break;
                 case SpiceKind.Potentiometer:
                     Potentiometer(c, part, n);
+                    Pinned(Prefixed('R', name) + "_A", CurrentKind.TwoTerminal, [pins[0], pins[1]]);
+                    Pinned(Prefixed('R', name) + "_B", CurrentKind.TwoTerminal, [pins[1], pins[2]]);
                     break;
                 case SpiceKind.Switch:
                     Switch(c, n);
+                    if (n.Length == 2)
+                    {
+                        Pinned(Prefixed('R', name), CurrentKind.TwoTerminal, pins);
+                    }
+                    else
+                    {
+                        Pinned(Prefixed('R', name) + "_1", CurrentKind.TwoTerminal, [pins[0], pins[1]]);
+                        Pinned(Prefixed('R', name) + "_3", CurrentKind.TwoTerminal, [pins[0], pins[2]]);
+                    }
                     break;
                 case SpiceKind.Transformer:
                     Transformer(c, n);
+                    Pinned(Prefixed('L', name) + "_P", CurrentKind.TwoTerminal, [pins[0], pins[1]]);
+                    Pinned(Prefixed('L', name) + "_S", CurrentKind.TwoTerminal, [pins[2], pins[3]]);
                     break;
                 case SpiceKind.Subcircuit:
+                    // The simulator cannot tell the currents inside a subcircuit (a tube): its pins take what is left.
+                    foreach (var pin in Pins(spice.Pins.Concat(spice.MoreUnits.SelectMany(u => u)))) _opaque.Add(pin);
                     var model = Subcircuit(c, spice.Pins.Length);
                     if (spice.MoreUnits.IsEmpty)
                     {
@@ -152,6 +184,8 @@ public sealed class SpiceNetlistExporter : IExporter
             var number = part.Symbol.Pins.FirstOrDefault(p => p.Name == pinName)?.Number ?? pinName;
             return _nodes.TryGetValue(new PinRef(c.Id, number), out var node) ? node : $"NC_{Sanitize(c.Designator)}_{Sanitize(pinName)}";
         }
+
+        private void Pinned(string element, CurrentKind kind, PinRef[] pins) => _elementPins[element] = new(kind, [.. pins]);
 
         private void Line(string name, IEnumerable<string> nodes, string value) =>
             _elements.Append(name).Append(' ').Append(string.Join(' ', nodes)).Append(' ').Append(value).Append('\n');
@@ -389,4 +423,30 @@ public sealed class SpiceNetlistExporter : IExporter
 /// <param name="Text">The netlist.</param>
 /// <param name="Warnings">What was guessed or left out.</param>
 /// <param name="Nodes">The SPICE node of each net, by net name (GND is 0).</param>
-public sealed record SpiceNetlist(string Text, ImmutableArray<string> Warnings, ImmutableDictionary<string, string> Nodes);
+public sealed record SpiceNetlist(string Text, ImmutableArray<string> Warnings, ImmutableDictionary<string, string> Nodes)
+{
+    /// <summary>The schematic pins of each element whose currents the simulator can tell, by element name.</summary>
+    public ImmutableDictionary<string, ElementPins> Elements { get; init; } = ImmutableDictionary<string, ElementPins>.Empty;
+
+    /// <summary>Pins of subcircuits (tubes): the simulator cannot tell their currents.</summary>
+    public ImmutableHashSet<PinRef> OpaquePins { get; init; } = [];
+}
+
+/// <summary>How to read an element's pin currents.</summary>
+public enum CurrentKind
+{
+    /// <summary>A resistor, capacitor, inductor, diode or source: <c>i</c> into the first pin, out of the second.</summary>
+    TwoTerminal,
+
+    /// <summary>Collector, base, emitter: <c>ic</c>, <c>ib</c> and the rest out of the emitter.</summary>
+    Bjt,
+
+    /// <summary>Drain, gate, source: <c>id</c>, <c>ig</c> and the rest out of the source.</summary>
+    Jfet,
+
+    /// <summary>Drain, gate, source: <c>id</c> in at the drain and out at the source.</summary>
+    Mosfet,
+}
+
+/// <summary>An element's schematic pins, in its node order, and how to read their currents.</summary>
+public sealed record ElementPins(CurrentKind Kind, ImmutableArray<PinRef> Pins);

@@ -89,6 +89,16 @@ public sealed partial class SchematicEditor : ObservableObject
         }
     }
 
+    /// <summary>Whether the canvas shows the currents as moving dots while simulating.</summary>
+    public bool ShowCurrents
+    {
+        get => field;
+        set
+        {
+            if (SetProperty(ref field, value)) Invalidate();
+        }
+    } = true;
+
     /// <summary>The probe tool clicked a net (by name).</summary>
     public event EventHandler<string>? NetProbed;
 
@@ -115,8 +125,26 @@ public sealed partial class SchematicEditor : ObservableObject
         };
     }
 
-    /// <summary>Turns a pot or flips a switch of the running simulation (the mouse wheel); false if it is not one.</summary>
-    public Func<ComponentId, double, bool>? Turn { get; set; }
+    /// <summary>The running simulation's pots and switches, operated on the canvas while it runs.</summary>
+    public ILiveControls? LiveControls { get; set; }
+
+    private (ComponentId Id, long FromY, double FromPosition)? _turning;
+
+    /// <summary>How far to drag for a pot's whole travel.</summary>
+    private const long PotTravel = 16 * Units.SchematicGrid;
+
+    /// <summary>Turns a pot by <paramref name="delta"/> (or flips a switch: on if positive) while simulating; false if it is not one.</summary>
+    public bool Turn(ComponentId component, double delta)
+    {
+        if (Frame is null || LiveControls?.Find(component) is not { } control) return false;
+        LiveControls.Operate(component, control.IsSwitch ? (delta > 0 ? 1 : 0) : Math.Clamp(control.Position + delta, 0, 1));
+        return true;
+    }
+
+    /// <summary>Whether a press at the point would operate a pot or switch (the running simulation's).</summary>
+    public bool IsControlAt(Point world, long tolerance) =>
+        Frame is not null && Tool == SchematicTool.Select && LiveControls is { } live
+        && SchematicGeometry.HitTest(Project, world, tolerance) is ComponentHit hit && live.Find(hit.Id) is not null;
 
     /// <summary>Whether the canvas marks the problems.</summary>
     [ObservableProperty]
@@ -237,6 +265,12 @@ public sealed partial class SchematicEditor : ObservableObject
     public void PointerMoved(Point world)
     {
         Cursor = world.Snap(Grid);
+        if (_turning is { } turning && LiveControls is { } live)
+        {
+            // Dragging up turns it up, like the slider; world y grows downwards.
+            live.Operate(turning.Id, Math.Clamp(turning.FromPosition + (double)(turning.FromY - world.Y) / PotTravel, 0, 1));
+            return;
+        }
         if (_dragging)
         {
             var delta = Cursor - _dragOrigin - _dragApplied;
@@ -248,6 +282,7 @@ public sealed partial class SchematicEditor : ObservableObject
     public void PointerReleased(Point world)
     {
         Cursor = world.Snap(Grid);
+        _turning = null;
         if (_dragging)
         {
             _dragging = false;
@@ -448,6 +483,14 @@ public sealed partial class SchematicEditor : ObservableObject
     private void PressSelect(Point world, long tolerance, EditorModifiers modifiers)
     {
         var hit = SchematicGeometry.HitTest(Project, world, tolerance);
+        // While simulating, a click flips a switch and a drag turns a pot; Ctrl+click selects them as usual.
+        if (Frame is not null && LiveControls is { } live && !modifiers.HasFlag(EditorModifiers.Control)
+            && hit is ComponentHit operated && live.Find(operated.Id) is { } control)
+        {
+            if (control.IsSwitch) live.Operate(operated.Id, control.Position >= 0.5 ? 0 : 1);
+            else _turning = (operated.Id, world.Y, control.Position);
+            return;
+        }
         var shift = modifiers.HasFlag(EditorModifiers.Shift);
         switch (hit)
         {
@@ -526,7 +569,7 @@ public sealed partial class SchematicEditor : ObservableObject
         return s.Wires.Count(w => w.A == end || w.B == end || Core.Connectivity.SchematicNetlist.OnSegment(end, w.A, w.B)) > 1;
     }
 
-    private static Edit Combine(string description, params Edit[] edits) =>
+    public static Edit Combine(string description, params Edit[] edits) =>
         new(description, p => edits.Aggregate(p, (current, e) => e.Apply(current)));
 
     private History Attach(History history)
@@ -562,4 +605,14 @@ public sealed partial class SchematicEditor : ObservableObject
     };
 
     private void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);
+}
+
+/// <summary>The running simulation's pots and switches, as the canvas operates them.</summary>
+public interface ILiveControls
+{
+    /// <summary>A pot's or switch's position (0 to 1) and whether it is a switch; null if it is neither.</summary>
+    (double Position, bool IsSwitch)? Find(ComponentId component);
+
+    /// <summary>Turns the pot or flips the switch.</summary>
+    void Operate(ComponentId component, double position);
 }

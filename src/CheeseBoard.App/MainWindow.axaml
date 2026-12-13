@@ -128,10 +128,14 @@
                 <ui:RibbonGroup Header="RUN">
                   <StackPanel Orientation="Horizontal" Spacing="1">
                     <ui:RibbonToggle Name="RunToggle" Glyph="run" Label="Run" IsChecked="{Binding Document.Simulation.IsRunning}"
-                                     ToolTip.Tip="Run the circuit live: wires show their voltage, hover for a reading, turn pots with the wheel or in Controls (F5)" />
+                                     ToolTip.Tip="Run the circuit live: wires show their voltage and current, hover for a reading, click switches and drag pots (F5)" />
                     <ui:RibbonToggle Glyph="pause" Label="Pause" IsChecked="{Binding Document.Simulation.IsPaused}" ToolTip.Tip="Hold the simulated time" />
                     <ui:RibbonButton Glyph="restart" Label="Restart" Command="{Binding Document.Simulation.RestartCommand}" ToolTip.Tip="Start again from power-on" />
                   </StackPanel>
+                </ui:RibbonGroup>
+                <ui:RibbonGroup Header="SHOW">
+                  <ui:RibbonToggle Name="CurrentsToggle" Glyph="current" Label="Current" IsChecked="{Binding Document.Editor.ShowCurrents}"
+                                   ToolTip.Tip="Show the currents as moving dots (faster for more current)" />
                 </ui:RibbonGroup>
                 <ui:RibbonGroup Header="SCOPE">
                   <StackPanel Orientation="Horizontal" Spacing="1">
@@ -298,7 +302,12 @@
           <StackPanel Margin="12" Spacing="6">
             <!-- The running simulation's pots and switches -->
             <StackPanel Spacing="4" IsVisible="{Binding Document.Simulation.HasControls}" Margin="0,0,0,10">
-              <TextBlock Classes="heading" Text="Controls" />
+              <DockPanel>
+                <Button DockPanel.Dock="Right" Classes="status" FontSize="11" Content="Save positions" Command="{Binding Document.Simulation.SavePositionsCommand}"
+                        ToolTip.Tip="Keep these positions in the file: the next run and the exported netlists start from them" />
+                <TextBlock Classes="heading" Text="Controls" />
+              </DockPanel>
+              <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Or on the drawing: click a switch, drag a pot up or down, or use the wheel." />
               <ItemsControl ItemsSource="{Binding Document.Simulation.Controls}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="sch:ControlItem">
@@ -318,6 +327,18 @@
               <TextBox Name="DesignatorBox" Text="{Binding Document.SelectedDesignator}" />
               <TextBlock Classes="muted" FontSize="12" Text="Value" />
               <TextBox Name="ValueBox" Text="{Binding Document.SelectedValue}" />
+              <!-- A signal source: the generator's settings, written back into its value -->
+              <StackPanel Spacing="6" IsVisible="{Binding Document.IsSignalSelected}" Margin="0,8,0,0">
+                <TextBlock Classes="heading" FontSize="13" Text="Signal generator" />
+                <TextBlock Classes="muted" FontSize="12" Text="Waveform" />
+                <ComboBox Name="WaveformBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Document.Waveforms}" SelectedItem="{Binding Document.SignalWaveform}" />
+                <TextBlock Classes="muted" FontSize="12" Text="Amplitude (peak)" />
+                <TextBox Name="AmplitudeBox" Text="{Binding Document.SignalAmplitude}" />
+                <TextBlock Classes="muted" FontSize="12" Text="Frequency" IsVisible="{Binding Document.IsPeriodicSignal}" />
+                <TextBox Name="FrequencyBox" Text="{Binding Document.SignalFrequency}" IsVisible="{Binding Document.IsPeriodicSignal}" />
+                <TextBlock Classes="muted" FontSize="12" Text="DC offset" />
+                <TextBox Name="OffsetBox" Text="{Binding Document.SignalOffset}" />
+              </StackPanel>
             </StackPanel>
             <StackPanel Spacing="6" IsVisible="{Binding Document.HasNetSelection}">
               <TextBlock Classes="muted" Text="{Binding Document.SelectedNetKind}" />

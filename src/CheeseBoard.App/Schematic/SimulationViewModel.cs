@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Values;
 using CheeseBoard.Simulation;
@@ -65,7 +66,7 @@ public sealed partial class ControlItem(ComponentId component, string label, boo
 /// (<see cref="Poll"/>) about 30 times a second: the newest frame goes to the editor for the canvas, and an edit to the
 /// circuit restarts the simulation shortly after (keeping the controls' positions).
 /// </summary>
-public sealed partial class SimulationViewModel : ObservableObject, IDisposable
+public sealed partial class SimulationViewModel : ObservableObject, ILiveControls, IDisposable
 {
     private static readonly TimeSpan RestartDelay = TimeSpan.FromMilliseconds(300);
 
@@ -78,7 +79,7 @@ public sealed partial class SimulationViewModel : ObservableObject, IDisposable
     public SimulationViewModel(SchematicEditor editor)
     {
         _editor = editor;
-        _editor.Turn = Turn;
+        _editor.LiveControls = this;
         _editor.NetProbed += (_, net) => ToggleProbe(net);
         Speed = Speeds[2];
         Timebase = Timebases[1];
@@ -290,12 +291,42 @@ public sealed partial class SimulationViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasControls));
     }
 
-    // The mouse wheel over a pot or switch while running.
-    private bool Turn(ComponentId component, double delta)
+    (double Position, bool IsSwitch)? ILiveControls.Find(ComponentId component) =>
+        Controls.FirstOrDefault(c => c.Component == component) is { } item ? (item.Position, item.IsSwitch) : null;
+
+    void ILiveControls.Operate(ComponentId component, double position)
     {
-        if (Controls.FirstOrDefault(c => c.Component == component) is not { } item) return false;
-        item.Position = item.IsSwitch ? (delta > 0 ? 1 : 0) : item.Position + delta;
-        return true;
+        if (Controls.FirstOrDefault(c => c.Component == component) is { } item) item.Position = position;
+    }
+
+    /// <summary>
+    /// Writes the pots' and switches' positions into the file (their <c>position</c> property), as one edit: the next
+    /// run, the SPICE export and the netlist start from them. The running simulation goes on undisturbed.
+    /// </summary>
+    [RelayCommand]
+    public void SavePositions()
+    {
+        if (_running is null) return;
+        var edits = new List<Edit>();
+        foreach (var item in Controls)
+        {
+            if (_running.Schematic.Find(item.Component) is not { } c) continue;
+            var text = PositionText(_running, c, item.Position);
+            if (c.Properties.GetValueOrDefault("position") != text) edits.Add(SchematicEdits.SetProperty(c.Id, "position", text));
+        }
+        if (edits.Count == 0) return;
+        var before = _editor.Project;
+        _editor.Do(SchematicEditor.Combine("Save control positions", edits.ToArray()));
+        // Only the positions changed, and the simulation already has them: do not restart it.
+        if (ReferenceEquals(before, _running)) _running = _editor.Project;
+    }
+
+    /// <summary>A position as the <c>position</c> property writes it: on/off, 1/3 (a changeover switch) or a fraction.</summary>
+    private static string PositionText(Project project, SchematicComponent c, double position)
+    {
+        var spice = project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice;
+        if (spice?.Kind != SpiceKind.Switch) return position.ToString("0.###", CultureInfo.InvariantCulture);
+        return spice.Pins.Length == 2 ? (position >= 0.5 ? "on" : "off") : (position >= 0.5 ? "3" : "1");
     }
 
     /// <summary>Where a pot or switch starts: its <c>position</c> property, as the SPICE export reads it.</summary>

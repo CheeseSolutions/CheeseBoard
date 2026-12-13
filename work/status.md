@@ -29,16 +29,20 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 - [x] Live loop (`LiveSimulation`: own thread, power-on warm-up, wall-clock pacing, queued pot/switch changes) and the
       canvas: SIMULATE tab and title-bar Run (F5), pause, speed, voltage-coloured wires, hover readouts, Controls panel,
       wheel over a pot; edits restart it keeping the knobs. Publish +11 MB (Roslyn via SpiceSharp-Parser): budgets +10
-- [ ] Click a switch on the canvas to flip it; drag on a pot's symbol
+- [x] On the drawing while running: click a switch to flip it, drag a pot up or down (Ctrl+click selects them); a hand
+      cursor over them; "Save positions" writes the knobs into the file as one undoable edit, without a restart
 - [x] Scope: Probe tool (click nets on and off), a bottom panel with a lane per probe in the theme's series colours,
       timebase 1 ms to 2 s; the live loop samples the probed nets evenly (`ScopeBuffer`)
-- [ ] Current dots; signal generator settings beyond the value text
+- [x] Current dots: pin currents from SpiceSharp (`CircuitSimulation.PinCurrents`; tube pins are opaque), spread over
+      the wires by a resistor network per net (`WireCurrentModel`), moving dots on a log speed scale; SHOW > Current
+- [x] Signal generator settings in properties: waveform, amplitude, frequency, offset (written back as the value text)
 - [x] Vibrato example reworked: the sweep comes from the LFO's collector (about 7 V p-p), the JFETs' DC paths go across
       them (source at the drain's voltage, gate from LFO just below), the oscillator has emitter degeneration (R21);
       the output's delay now moves by about 240 µs at 440 Hz with the LFO (8 Hz)
 - [x] Reference waveforms for the three goal circuits (`tests/CheeseBoard.Simulation.Tests/References`), made by
       SpiceSharp and checked by hand; **not yet cross-checked with ngspice** (not installed here)
-- [ ] Reference waveforms (ngspice) for the three goal circuits
+- [ ] Replace the reference waveforms with ngspice output (M10, or when ngspice is at hand)
+- **M2 exit met** (with the ngspice caveat above): all three goal circuits run live and match their references
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

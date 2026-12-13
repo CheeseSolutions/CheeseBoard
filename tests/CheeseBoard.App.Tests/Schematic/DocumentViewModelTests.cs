@@ -155,4 +155,30 @@ public sealed class DocumentViewModelTests : IDisposable
         Assert.Equal(problem.Diagnostic.Components, [.. doc.Editor.Selection.Components]);
         Assert.Equal(SchematicTool.Select, doc.Editor.Tool);
     }
+
+    [Fact]
+    public void The_signal_generator_fields_rewrite_the_sources_value()
+    {
+        var doc = new DocumentViewModel("0.0.0-test");
+        doc.Editor.BeginPlace(BuiltInParts.SignalSource());
+        doc.Editor.PointerPressed(Point.Zero, 1000, EditorModifiers.None);
+        doc.Editor.SelectTool(SchematicTool.Select);
+        doc.Editor.PointerPressed(Point.Zero, 1000, EditorModifiers.None);
+        doc.Editor.PointerReleased(Point.Zero);
+        Assert.True(doc.IsSignalSelected);
+        doc.SelectedValue = "sine 100mV 1kHz";
+
+        doc.SignalFrequency = "440 Hz";
+        Assert.Equal("sine 100mV 440Hz", doc.SelectedValue);
+        doc.SignalWaveform = CheeseBoard.Core.Values.Waveform.Square;
+        doc.SignalAmplitude = "1.5";
+        doc.SignalOffset = "4.5 V";
+        Assert.Equal("square 1.5V 440Hz offset 4.5V", doc.SelectedValue);
+        Assert.Equal("1.5 V", doc.SignalAmplitude);
+        // Nonsense is ignored rather than written.
+        doc.SignalFrequency = "fast";
+        Assert.Equal("square 1.5V 440Hz offset 4.5V", doc.SelectedValue);
+        doc.SignalWaveform = CheeseBoard.Core.Values.Waveform.Dc;
+        Assert.False(doc.IsPeriodicSignal);
+    }
 }

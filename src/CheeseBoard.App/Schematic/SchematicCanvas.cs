@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -185,6 +186,13 @@ public sealed class SchematicCanvas : Control
         }
         _hover = ToWorld(position);
         Editor?.PointerMoved(ToWorld(position));
+        // A hand over the pots and switches the simulation lets you operate.
+        var operable = Editor?.IsControlAt(ToWorld(position), Tolerance) == true;
+        if (operable != _overControl)
+        {
+            _overControl = operable;
+            Cursor = operable ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+        }
         if (Editor?.Frame is not null) InvalidateVisual();
     }
 
@@ -212,8 +220,8 @@ public sealed class SchematicCanvas : Control
         base.OnPointerWheelChanged(e);
         var at = e.GetPosition(this);
         // While simulating, the wheel over a pot turns it (and over a switch flips it).
-        if (Editor is { Frame: not null, Turn: { } turn } editor
-            && SchematicGeometry.HitTest(editor.Project, ToWorld(at), Tolerance) is ComponentHit hit && turn(hit.Id, e.Delta.Y * 0.05))
+        if (Editor is { Frame: not null } editor
+            && SchematicGeometry.HitTest(editor.Project, ToWorld(at), Tolerance) is ComponentHit hit && editor.Turn(hit.Id, e.Delta.Y * 0.05))
         {
             e.Handled = true;
             return;
@@ -287,6 +295,7 @@ public sealed class SchematicCanvas : Control
         using (context.PushTransform(new Matrix(Zoom, 0, 0, Zoom, _offset.X, _offset.Y)))
         {
             DrawDocument(context, editor, project, palette);
+            if (editor.Frame is { } running && editor.ShowCurrents) DrawCurrents(context, running, palette);
             DrawToolOverlay(context, editor, palette);
             if (editor.ShowDiagnostics) DrawDiagnostics(context, editor, palette);
             DrawProbes(context, editor, project);
@@ -476,6 +485,48 @@ public sealed class SchematicCanvas : Control
         var box = new Rect(at.X - 6, at.Y - formatted.Height - 3, formatted.Width + 12, formatted.Height + 6);
         dc.DrawRectangle(palette.Body, new Pen(palette.Grid, 1), box, 4, 4);
         dc.DrawText(formatted, new Point(at.X, at.Y - formatted.Height));
+    }
+
+    private bool _overControl;
+
+    private readonly System.Diagnostics.Stopwatch _dotClock = System.Diagnostics.Stopwatch.StartNew();
+    private ImmutableArray<WireSegment> _dotSegments;
+    private double[] _dotPhase = [];
+    private double _dotWall;
+    private double _dotTime = double.NaN;
+
+    /// <summary>The dots' spacing along a wire, in millimetres.</summary>
+    private const double DotSpacing = 2.54;
+
+    // Falstad-style current dots: they move along each wire piece the way its current flows, faster for more current
+    // (on a log scale, so microamps and amps both read), and stand still while paused.
+    private void DrawCurrents(DrawingContext dc, SimulationFrame frame, Palette palette)
+    {
+        if (frame.Segments.IsEmpty || frame.Currents.Length != frame.Segments.Length) return;
+        if (_dotSegments != frame.Segments)
+        {
+            _dotSegments = frame.Segments;
+            _dotPhase = new double[frame.Segments.Length];
+        }
+        var now = _dotClock.Elapsed.TotalSeconds;
+        var dt = frame.Time != _dotTime ? Math.Min(now - _dotWall, 0.1) : 0;
+        (_dotWall, _dotTime) = (now, frame.Time);
+        for (var k = 0; k < frame.Segments.Length; ++k)
+        {
+            var amps = frame.Currents[k];
+            var magnitude = Math.Abs(amps);
+            if (!(magnitude >= 1e-6)) continue;
+            var speed = 3 * (1 + Math.Log10(magnitude / 1e-6));
+            var phase = (_dotPhase[k] + Math.Sign(amps) * speed * dt) % DotSpacing;
+            if (phase < 0) phase += DotSpacing;
+            _dotPhase[k] = phase;
+            var (a, b) = (Mm(frame.Segments[k].A), Mm(frame.Segments[k].B));
+            var length = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+            for (var d = phase; d < length; d += DotSpacing)
+            {
+                dc.DrawEllipse(palette.Text, null, a + (b - a) * (d / length), 0.3, 0.3);
+            }
+        }
     }
 
     // A dot in its trace colour on the middle of the longest wire of each probed net (or on its label).

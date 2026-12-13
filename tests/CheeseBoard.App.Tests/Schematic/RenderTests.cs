@@ -30,6 +30,8 @@ public sealed class RenderTests : IDisposable
     [InlineData("problems", "Light")]
     [InlineData("live", "Dark")]
     [InlineData("live", "Light")]
+    [InlineData("currents", "Dark")]
+    [InlineData("currents", "Light")]
     public void Renders(string sample, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -43,12 +45,14 @@ public sealed class RenderTests : IDisposable
             "class-a" => SampleCircuits.ClassAStage(),
             "problems" => Broken(Example.All[0].Load()),
             "live" => Example.All.Single(e => e.File == "vibrato.cheeseboard").Load(),
+            "currents" => Example.All.Single(e => e.File == "class-a-transistor.cheeseboard").Load(),
             _ => Example.All.Single(e => e.File == sample).Load(),
         });
         viewModel.Document.ProblemsOpen = sample == "problems";
         var canvas = window.FindControl<SchematicCanvas>("Canvas")!;
         canvas.ZoomToFit();
         if (sample == "live") RunLive(window, viewModel, canvas);
+        if (sample == "currents") RunWithGenerator(window, viewModel);
         var frame = window.CaptureRenderedFrame();
         Assert.NotNull(frame);
         if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } dir)
@@ -80,6 +84,33 @@ public sealed class RenderTests : IDisposable
         window.FindControl<TabControl>("Ribbon")!.SelectedIndex = 1;
         var label = viewModel.Document.Editor.Project.Schematic.Labels.First(l => l.Name == "LFO");
         window.MouseMove(canvas.TranslatePoint(canvas.ToScreen(label.Position), window)!.Value, Avalonia.Input.RawInputModifiers.None);
+    }
+
+    // Runs the transistor stage with its signal source selected: current dots and the generator's settings.
+    private static void RunWithGenerator(Window window, MainViewModel viewModel)
+    {
+        var sim = viewModel.Document.Simulation;
+        var editor = viewModel.Document.Editor;
+        sim.IsRunning = true;
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (editor.Frame is not { WarmingUp: false })
+        {
+            Assert.True(DateTime.UtcNow < deadline, sim.Status);
+            Thread.Sleep(20);
+            sim.Poll();
+        }
+        // Let the dots move a little (they advance with the wall clock between frames).
+        for (var i = 0; i < 10; ++i)
+        {
+            Thread.Sleep(30);
+            sim.Poll();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        }
+        window.FindControl<TabControl>("Ribbon")!.SelectedIndex = 1;
+        var v1 = editor.Project.Schematic.Components.Single(c => c.Designator == "V1");
+        editor.PointerPressed(v1.Placement.Offset, CheeseBoard.Core.Geometry.Units.FromMm(0.5), EditorModifiers.None);
+        editor.PointerReleased(v1.Placement.Offset);
+        Assert.True(viewModel.Document.IsSignalSelected);
     }
 
     // The starter with two wires gone and a value mistyped: the Problems panel and the markers have something to show.
