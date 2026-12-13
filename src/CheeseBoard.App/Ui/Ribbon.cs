@@ -53,6 +53,43 @@ public class RibbonButton : Button
     }
 }
 
+/// <summary>A small ribbon button: an icon beside a caption, stacked three high in a group.</summary>
+public sealed class RibbonSmallButton : Button
+{
+    public static readonly StyledProperty<string?> GlyphProperty = RibbonButton.GlyphProperty.AddOwner<RibbonSmallButton>();
+    public static readonly StyledProperty<string?> LabelProperty = RibbonButton.LabelProperty.AddOwner<RibbonSmallButton>();
+
+    private readonly ToolIcon _icon = new() { Width = 16, Height = 16, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _label = new() { FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
+
+    public RibbonSmallButton()
+    {
+        Classes.Add("ribbon-small");
+        Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Children = { _icon, _label } };
+    }
+
+    protected override Type StyleKeyOverride => typeof(Button);
+
+    public string? Glyph
+    {
+        get => GetValue(GlyphProperty);
+        set => SetValue(GlyphProperty, value);
+    }
+
+    public string? Label
+    {
+        get => GetValue(LabelProperty);
+        set => SetValue(LabelProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == GlyphProperty) _icon.Glyph = Glyph;
+        if (change.Property == LabelProperty) _label.Text = Label;
+    }
+}
+
 /// <summary>A big ribbon tool button that shows whether its tool is active.</summary>
 public sealed class RibbonToggle : ToggleButton
 {

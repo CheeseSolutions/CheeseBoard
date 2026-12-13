@@ -2,4 +2,8 @@
   <!-- Central Package Management. The suite baseline (xunit.v3, Velopack, the CheeseSolutions runtime packages, ...) comes
        from CheeseSolutions.Sdk; list only CheeseBoard's own packages here (PackageVersion Include). -->
   <Import Project="CheeseSolutions.Packages.props" Sdk="CheeseSolutions.Sdk" />
+  <ItemGroup>
+    <!-- Tests only: runs exported SPICE netlists (MIT). -->
+    <PackageVersion Include="SpiceSharp-Parser" Version="3.4.2" />
+  </ItemGroup>
 </Project>

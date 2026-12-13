@@ -11,5 +11,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
+    <ProjectReference Include="..\CheeseBoard.Formats\CheeseBoard.Formats.csproj" />
   </ItemGroup>
 </Project>

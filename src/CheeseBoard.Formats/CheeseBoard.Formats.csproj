@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Importers and exporters (SPICE and KiCad netlists, BOM; later 3D, Gerber, ...): text in, text out, over the Core. -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CheeseBoard.Formats.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
+  </ItemGroup>
+</Project>

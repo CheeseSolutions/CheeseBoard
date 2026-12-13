@@ -85,4 +85,20 @@ public sealed class BuiltInPartsTests
         Assert.Equal(8, part.Symbol.Pins.Length);
         Assert.All(part.Symbol.Pins, p => Assert.True(p.NameVisible));
     }
+
+    [Fact]
+    public void Every_part_but_the_jack_says_how_it_is_simulated_and_names_real_pins()
+    {
+        foreach (var part in BuiltInParts.All)
+        {
+            if (part.Id == BuiltInParts.Jack().Id)
+            {
+                Assert.Null(part.Spice);
+                continue;
+            }
+            Assert.NotNull(part.Spice);
+            var names = part.Symbol.Pins.Select(p => p.Name).ToHashSet();
+            Assert.All(part.Spice.Pins.Concat(part.Spice.MoreUnits.SelectMany(u => u)), pin => Assert.Contains(pin, names));
+        }
+    }
 }
