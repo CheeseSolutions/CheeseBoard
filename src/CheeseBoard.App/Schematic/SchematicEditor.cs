@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Geometry;
@@ -49,8 +50,43 @@ public sealed partial class SchematicEditor : ObservableObject
     /// <summary>Raised whenever anything visible changed (the canvas redraws).</summary>
     public event EventHandler? Invalidated;
 
+    /// <summary>Asks the view to bring a point into sight (a problem chosen in the list).</summary>
+    public event EventHandler<Point>? RevealRequested;
+
     [ObservableProperty]
     public partial SchematicTool Tool { get; private set; } = SchematicTool.Select;
+
+    private Project? _diagnosticsFor;
+    private ImmutableArray<Diagnostic> _diagnostics = [];
+
+    /// <summary>The electrical rules check of the current document, computed when first asked for after a change.</summary>
+    public ImmutableArray<Diagnostic> Diagnostics
+    {
+        get
+        {
+            if (!ReferenceEquals(_diagnosticsFor, Project))
+            {
+                _diagnostics = Erc.Check(Project);
+                _diagnosticsFor = Project;
+            }
+            return _diagnostics;
+        }
+    }
+
+    /// <summary>Whether the canvas marks the problems.</summary>
+    [ObservableProperty]
+    public partial bool ShowDiagnostics { get; set; }
+
+    partial void OnShowDiagnosticsChanged(bool value) => Invalidate();
+
+    /// <summary>Selects what a problem is about and asks the view to show where it is.</summary>
+    public void Reveal(Diagnostic diagnostic)
+    {
+        if (Tool != SchematicTool.Select) SelectTool(SchematicTool.Select);
+        Selection = new([.. diagnostic.Components], [.. diagnostic.Elements]);
+        if (diagnostic.At is { } at) RevealRequested?.Invoke(this, at);
+        Invalidate();
+    }
 
     [ObservableProperty]
     public partial Selection Selection { get; private set; } = Selection.Empty;

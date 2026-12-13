@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Geometry;
@@ -113,11 +114,13 @@ public sealed class SchematicCanvas : Control
             if (change.OldValue is SchematicEditor old)
             {
                 old.Invalidated -= OnEditorInvalidated;
+                old.RevealRequested -= OnRevealRequested;
                 old.PropertyChanged -= OnEditorPropertyChanged;
             }
             if (change.NewValue is SchematicEditor editor)
             {
                 editor.Invalidated += OnEditorInvalidated;
+                editor.RevealRequested += OnRevealRequested;
                 editor.PropertyChanged += OnEditorPropertyChanged;
             }
             _fitted = false;
@@ -135,6 +138,16 @@ public sealed class SchematicCanvas : Control
     }
 
     private void OnEditorInvalidated(object? sender, EventArgs e) => InvalidateVisual();
+
+    // Pans a point into the middle of the view if it is outside or near the edge (zoom stays).
+    private void OnRevealRequested(object? sender, CorePoint world)
+    {
+        var at = ToScreen(world);
+        var margin = Math.Min(60, Math.Min(Bounds.Width, Bounds.Height) / 4);
+        if (at.X >= margin && at.Y >= margin && at.X <= Bounds.Width - margin && at.Y <= Bounds.Height - margin) return;
+        _offset += new Point(Bounds.Width / 2 - at.X, Bounds.Height / 2 - at.Y);
+        InvalidateVisual();
+    }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -227,6 +240,7 @@ public sealed class SchematicCanvas : Control
         {
             DrawDocument(context, editor, project, palette);
             DrawToolOverlay(context, editor, palette);
+            if (editor.ShowDiagnostics) DrawDiagnostics(context, editor, palette);
         }
         if (editor.RubberBand is { } band)
         {
@@ -366,6 +380,22 @@ public sealed class SchematicCanvas : Control
             dc.DrawLine(pen, p, p + new Point(0, -1.27));
             dc.DrawLine(pen, p + new Point(-1.3, -1.27), p + new Point(1.3, -1.27));
             DrawText(dc, net, p + new Point(0, -1.6), TextSize, brush, TextAnchor.Bottom);
+        }
+    }
+
+    // A ring at each problem, coloured by severity, with the worst on top.
+    private static void DrawDiagnostics(DrawingContext dc, SchematicEditor editor, Palette palette)
+    {
+        foreach (var d in editor.Diagnostics.Reverse())
+        {
+            if (d.At is not { } at) continue;
+            var brush = d.Severity switch
+            {
+                Severity.Error => palette.Error,
+                Severity.Warning => palette.Warning,
+                _ => palette.Info,
+            };
+            dc.DrawEllipse(null, new Pen(brush, 0.3), Mm(at), 1.1, 1.1);
         }
     }
 

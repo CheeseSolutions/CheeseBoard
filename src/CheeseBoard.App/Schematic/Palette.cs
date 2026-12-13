@@ -6,7 +6,7 @@ using CheeseSolutions.Avalonia;
 namespace CheeseBoard.App.Schematic;
 
 /// <summary>The schematic's colours, resolved from the suite theme (never hard-coded), for one theme variant.</summary>
-internal sealed record Palette(IBrush Background, IBrush Grid, IBrush Line, IBrush Body, IBrush Wire, IBrush Text, IBrush Muted, IBrush Selection, IBrush SelectionFill, IBrush Unconnected, IBrush Label, IBrush Ghost)
+internal sealed record Palette(IBrush Background, IBrush Grid, IBrush Line, IBrush Body, IBrush Wire, IBrush Text, IBrush Muted, IBrush Selection, IBrush SelectionFill, IBrush Unconnected, IBrush Label, IBrush Ghost, IBrush Error, IBrush Warning, IBrush Info)
 {
     public static Palette Resolve(Control control)
     {
@@ -15,7 +15,7 @@ internal sealed record Palette(IBrush Background, IBrush Grid, IBrush Line, IBru
         return new(
             Get(ThemeKeys.Background), Get(ThemeKeys.BorderStrong), Get(ThemeKeys.Text), Get(ThemeKeys.Raised), Get(ThemeKeys.Accent),
             Get(ThemeKeys.Text), Get(ThemeKeys.TextMuted), Get(ThemeKeys.AccentStrong), Get(ThemeKeys.AccentSoft), Get(ThemeKeys.Danger),
-            Get(ThemeKeys.Series(2)), Get(ThemeKeys.TextFaint));
+            Get(ThemeKeys.Series(2)), Get(ThemeKeys.TextFaint), Get(ThemeKeys.Danger), Get(ThemeKeys.Warning), Get(ThemeKeys.TextMuted));
     }
 
     /// <summary>The fallback for a control outside a themed tree (tests, previews before attachment).</summary>

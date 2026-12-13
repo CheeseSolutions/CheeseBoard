@@ -196,10 +196,10 @@ internal static class SampleProjects
         return s.Done();
     }
 
-    private static Point At(long x, long y) => new(x * Units.SchematicGrid, y * Units.SchematicGrid);
+    internal static Point At(long x, long y) => new(x * Units.SchematicGrid, y * Units.SchematicGrid);
 
     /// <summary>Draws a schematic through the same edits the editor uses.</summary>
-    private sealed class Sketch(string name)
+    internal sealed class Sketch(string name)
     {
         private readonly History _history = new(Project.Empty with { Name = name });
 

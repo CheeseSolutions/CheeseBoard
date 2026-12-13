@@ -7,7 +7,11 @@ namespace CheeseBoard.Core.Connectivity;
 /// <param name="Name">The net name: a label or power port name, or a generated <c>Net-(R1-1)</c>.</param>
 /// <param name="Pins">The pins, ordered by designator and pin number.</param>
 /// <param name="IsNamed">True if the name comes from a label or power port.</param>
-public sealed record Net(string Name, ImmutableArray<PinRef> Pins, bool IsNamed);
+public sealed record Net(string Name, ImmutableArray<PinRef> Pins, bool IsNamed)
+{
+    /// <summary>Every label and supply name on the net (several mean they are joined), supplies first.</summary>
+    public ImmutableArray<string> Names { get; init; } = [];
+}
 
 /// <summary>The nets of a schematic. Derived from the document, never stored.</summary>
 /// <param name="Nets">Every net with at least one pin, ordered by name.</param>

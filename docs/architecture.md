@@ -85,11 +85,15 @@ Project
   carry an ideal model. One symbol can offer both ("ideal op-amp" or "TL072").
 
 ## Checks
-`ICheck` produces `Diagnostic(severity, code, message, refs)`. Diagnostics are shown in a panel, on the canvas, and
-from `cheeseboard check`. Severity can be overridden per project.
-- **ERC (M1):** floating or unconnected pins, single-pin nets, a net with several outputs or power sources shorted,
-  power pins not connected, a missing value or model, duplicate designators, components with no footprint for a
-  layout kind.
+`ICheck` produces `Diagnostic(severity, code, message, place)` with the components and elements involved. Diagnostics
+are derived, never stored: the editor reruns the check after each change and shows them in the Problems panel, as
+rings on the canvas and as a summary in the status bar; `cheeseboard-cli check` prints them (exit code 1 on errors).
+The codes are stable and listed on `Erc`. Severity overrides per project come later.
+- **ERC (M1):** unconnected pins, single-pin nets, wires ending in the air, several outputs on a net, supplies
+  joined to each other or to ground, shorted sources, a source disagreeing with its supply, power pins with no
+  supply, missing or unreadable values, duplicate or unnumbered designators, no ground, supplies that are not a
+  voltage, labels and supplies that touch nothing. Missing models are reported by the SPICE export; missing
+  footprints for a layout kind come with layouts (M3).
 - **Layout DRC (M3):** unrouted nets, shorts, hole conflicts, overlapping parts, off-board parts, lead-span
   violations, and the layout's netlist differing from the schematic.
 - **Simulation sanity (M2):** nodes with no DC path to ground, a voltage-source loop, overdriven parts (power

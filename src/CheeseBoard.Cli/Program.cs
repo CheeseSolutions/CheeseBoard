@@ -1,4 +1,5 @@
 using System.Reflection;
+using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Persistence;
@@ -9,6 +10,7 @@ const string Usage = """
 
       info <file.cheeseboard>   the project's components and parts
       nets <file.cheeseboard>   the nets derived from the schematic, and unconnected pins
+      check <file.cheeseboard>  the electrical rules check; exit code 1 on errors
       netlist <file.cheeseboard> [--format spice|kicad] [-o <out>]
                                 a SPICE (default) or KiCad netlist, to the file or standard output
       bom <file.cheeseboard> [-o <out>]
@@ -41,6 +43,19 @@ switch (args)
             }
             if (netlist.Unconnected.Length > 0) Console.WriteLine($"unconnected: {string.Join(' ', netlist.Unconnected.Select(Pin))}");
         });
+    case ["check", var path]:
+        {
+            var errors = 0;
+            var code = Run(path, project =>
+            {
+                var diagnostics = Erc.Check(project);
+                foreach (var d in diagnostics) Console.WriteLine($"{d.Severity.ToString().ToLowerInvariant()} {d.Code}: {d.Message}");
+                errors = diagnostics.Count(d => d.Severity == Severity.Error);
+                var warnings = diagnostics.Count(d => d.Severity == Severity.Warning);
+                Console.WriteLine(diagnostics.IsEmpty ? "No problems found" : $"{errors} errors, {warnings} warnings");
+            });
+            return code != 0 ? code : errors > 0 ? 1 : 0;
+        }
     case ["netlist", var path, .. var options]:
         return Export(path, Option(options, "--format") ?? "spice", Option(options, "-o"), ["spice", "kicad"]);
     case ["bom", var path, .. var options]:

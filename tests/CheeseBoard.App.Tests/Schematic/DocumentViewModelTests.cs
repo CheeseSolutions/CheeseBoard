@@ -131,4 +131,28 @@ public sealed class DocumentViewModelTests : IDisposable
         Assert.True(doc.Export(doc.SpiceExporter, path));
         Assert.Contains("warning", doc.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Problems_follow_the_document_and_a_click_selects_the_culprit()
+    {
+        var doc = new DocumentViewModel("0.0.0-test");
+        await doc.OpenExampleCommand.ExecuteAsync(doc.Examples[0]);
+        Assert.Equal("No problems", doc.ProblemSummary);
+        Assert.True(doc.NoProblems);
+
+        var changed = new List<string?>();
+        doc.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        doc.Editor.BeginPlace(CheeseBoard.Core.Library.BuiltInParts.Resistor());
+        doc.Editor.PointerPressed(new(CheeseBoard.Core.Geometry.Units.FromMm(200), 0), 0, EditorModifiers.None);
+        Assert.Contains(nameof(DocumentViewModel.ProblemSummary), changed);
+        Assert.Equal("2 warnings", doc.ProblemSummary);
+        Assert.True(doc.WorstIsWarning);
+
+        doc.ProblemsOpen = true;
+        Assert.True(doc.Editor.ShowDiagnostics);
+        var problem = doc.Problems[0];
+        doc.ShowProblemCommand.Execute(problem);
+        Assert.Equal(problem.Diagnostic.Components, [.. doc.Editor.Selection.Components]);
+        Assert.Equal(SchematicTool.Select, doc.Editor.Tool);
+    }
 }
