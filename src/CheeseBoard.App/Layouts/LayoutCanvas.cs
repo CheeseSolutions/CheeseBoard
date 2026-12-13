@@ -1,0 +1,465 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using CheeseBoard.App.Schematic;
+using CheeseBoard.Core.Checks;
+using CheeseBoard.Core.Geometry;
+using CheeseBoard.Core.Layouts;
+using Point = Avalonia.Point;
+using Rect = Avalonia.Rect;
+
+namespace CheeseBoard.App.Layouts;
+
+/// <summary>
+/// Draws a <see cref="LayoutEditor"/>'s board and forwards input to it in board pitches. The board itself is drawn in
+/// physical colours (tan board, copper pads, silver wire, the parts' own colours); overlays (selection, air wires,
+/// problems) in theme colours. The solder side is the mirror image, with the wires in front. Middle or right drag pans,
+/// the wheel zooms.
+/// </summary>
+public sealed class LayoutCanvas : Control
+{
+    public static readonly StyledProperty<LayoutEditor?> EditorProperty = AvaloniaProperty.Register<LayoutCanvas, LayoutEditor?>(nameof(Editor));
+
+    private const double MinZoom = 4;
+    private const double MaxZoom = 120;
+
+    // The board's physical colours.
+    private static readonly IBrush BoardBrush = FootprintPainter.Brush("#c9a466");
+    private static readonly IBrush BoardEdge = FootprintPainter.Brush("#9c7a42");
+    private static readonly IBrush CopperBrush = FootprintPainter.Brush("#c98a4f");
+    private static readonly IBrush HoleBrush = FootprintPainter.Brush("#3b2a17");
+    private static readonly IBrush WireBrush = FootprintPainter.Brush("#d4d7dc");
+    private static readonly IBrush SolderBrush = FootprintPainter.Brush("#b8bcc2");
+    private static readonly string[] JumperColours = ["#d8423a", "#2f6fd6", "#2e9e4f", "#e0a12a", "#8a49c9", "#222222"];
+
+    private Point _offset;
+    private Point? _panFrom;
+    private bool _fitted;
+    private Palette? _palette;
+    private Vec2? _hover;
+
+    static LayoutCanvas()
+    {
+        AffectsRender<LayoutCanvas>(EditorProperty);
+        FocusableProperty.OverrideDefaultValue<LayoutCanvas>(true);
+        ClipToBoundsProperty.OverrideDefaultValue<LayoutCanvas>(true);
+    }
+
+    public LayoutCanvas() => ActualThemeVariantChanged += (_, _) =>
+    {
+        _palette = null;
+        InvalidateVisual();
+    };
+
+    public LayoutEditor? Editor
+    {
+        get => GetValue(EditorProperty);
+        set => SetValue(EditorProperty, value);
+    }
+
+    /// <summary>Pixels per hole pitch.</summary>
+    public double Zoom { get; private set; } = 24;
+
+    private bool Mirrored => Editor?.SolderSide == true;
+
+    private int Columns => Editor?.Layout?.Board.Columns ?? 30;
+
+    /// <summary>The board position (pitches, top view) under a point of the control.</summary>
+    public Vec2 ToBoard(Point screen)
+    {
+        var x = (screen.X - _offset.X) / Zoom;
+        return new(Mirrored ? Columns - 1 - x : x, (screen.Y - _offset.Y) / Zoom);
+    }
+
+    /// <summary>The control point of a board position.</summary>
+    public Point ToScreen(Vec2 board) => new((Mirrored ? Columns - 1 - board.X : board.X) * Zoom + _offset.X, board.Y * Zoom + _offset.Y);
+
+    /// <summary>Shows the whole board.</summary>
+    public void ZoomToFit()
+    {
+        if (Bounds.Width <= 0 || Bounds.Height <= 0 || Editor?.Layout is not { } layout) return;
+        var outline = layout.Board.Outline.Inflate(1.5);
+        Zoom = Math.Clamp(Math.Min(Bounds.Width / outline.Width, Bounds.Height / outline.Height), MinZoom, MaxZoom);
+        var centre = outline.Center;
+        _offset = new Point(Bounds.Width / 2 - centre.X * Zoom, Bounds.Height / 2 - centre.Y * Zoom);
+        InvalidateVisual();
+    }
+
+    public void ZoomBy(double factor)
+    {
+        var at = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var zoom = Math.Clamp(Zoom * factor, MinZoom, MaxZoom);
+        _offset = at - (at - _offset) * (zoom / Zoom);
+        Zoom = zoom;
+        InvalidateVisual();
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property != EditorProperty) return;
+        if (change.OldValue is LayoutEditor old)
+        {
+            old.Invalidated -= OnInvalidated;
+            old.RevealRequested -= OnReveal;
+        }
+        if (change.NewValue is LayoutEditor editor)
+        {
+            editor.Invalidated += OnInvalidated;
+            editor.RevealRequested += OnReveal;
+        }
+        _fitted = false;
+        if (Bounds.Width > 0)
+        {
+            _fitted = true;
+            ZoomToFit();
+        }
+    }
+
+    private void OnInvalidated(object? sender, EventArgs e) => InvalidateVisual();
+
+    private void OnReveal(object? sender, GridPoint hole)
+    {
+        var at = ToScreen(hole);
+        if (at.X >= 40 && at.Y >= 40 && at.X <= Bounds.Width - 40 && at.Y <= Bounds.Height - 40) return;
+        _offset += new Point(Bounds.Width / 2 - at.X, Bounds.Height / 2 - at.Y);
+        InvalidateVisual();
+    }
+
+    protected override void OnSizeChanged(SizeChangedEventArgs e)
+    {
+        base.OnSizeChanged(e);
+        if (!_fitted && e.NewSize.Width > 0)
+        {
+            _fitted = true;
+            ZoomToFit();
+        }
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        Focus();
+        var point = e.GetCurrentPoint(this);
+        if (point.Properties.IsMiddleButtonPressed || point.Properties.IsRightButtonPressed)
+        {
+            _panFrom = point.Position;
+            e.Pointer.Capture(this);
+            return;
+        }
+        if (point.Properties.IsLeftButtonPressed && Editor is { } editor)
+        {
+            e.Pointer.Capture(this);
+            editor.PointerPressed(ToBoard(point.Position), Modifiers(e.KeyModifiers), e.ClickCount);
+        }
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        var position = e.GetPosition(this);
+        if (_panFrom is { } from)
+        {
+            _offset += position - from;
+            _panFrom = position;
+            InvalidateVisual();
+            return;
+        }
+        _hover = ToBoard(position);
+        Editor?.PointerMoved(_hover.Value);
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _hover = null;
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        e.Pointer.Capture(null);
+        if (_panFrom is not null)
+        {
+            _panFrom = null;
+            return;
+        }
+        if (e.InitialPressMouseButton == MouseButton.Left) Editor?.PointerReleased(ToBoard(e.GetPosition(this)));
+    }
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        var at = e.GetPosition(this);
+        var zoom = Math.Clamp(Zoom * Math.Pow(1.2, e.Delta.Y), MinZoom, MaxZoom);
+        _offset = at - (at - _offset) * (zoom / Zoom);
+        Zoom = zoom;
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (Editor is not { } editor) return;
+        var handled = true;
+        switch (e.Key)
+        {
+            case Key.Escape:
+                if (editor.Tool == LayoutTool.Trace && editor.TracePath.Length >= 2) editor.FinishTrace();
+                else if (editor.Tool != LayoutTool.Select && editor.TracePath.IsEmpty && editor.JumperStart is null && editor.Placing is null) editor.SelectTool(LayoutTool.Select);
+                else editor.Cancel();
+                break;
+            case Key.Enter:
+                editor.FinishTrace();
+                break;
+            case Key.R when e.KeyModifiers == KeyModifiers.None:
+                editor.Rotate();
+                break;
+            case Key.Delete or Key.Back:
+                editor.DeleteSelection();
+                break;
+            case Key.L when e.KeyModifiers == KeyModifiers.None:
+                editor.ToggleLock();
+                break;
+            case Key.T when e.KeyModifiers == KeyModifiers.None:
+                editor.SelectTool(LayoutTool.Trace);
+                break;
+            case Key.J when e.KeyModifiers == KeyModifiers.None:
+                editor.SelectTool(LayoutTool.Jumper);
+                break;
+            case Key.F when e.KeyModifiers == KeyModifiers.None:
+                editor.SolderSide = !editor.SolderSide;
+                break;
+            case Key.Home:
+                ZoomToFit();
+                break;
+            case Key.Z when e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.KeyModifiers.HasFlag(KeyModifiers.Shift):
+            case Key.Y when e.KeyModifiers.HasFlag(KeyModifiers.Control):
+                editor.Schematic.Redo();
+                break;
+            case Key.Z when e.KeyModifiers.HasFlag(KeyModifiers.Control):
+                editor.Schematic.Undo();
+                break;
+            case Key.A when e.KeyModifiers.HasFlag(KeyModifiers.Control):
+                editor.SelectAll();
+                break;
+            default:
+                handled = false;
+                break;
+        }
+        e.Handled = handled;
+    }
+
+    private static EditorModifiers Modifiers(KeyModifiers m) =>
+        (m.HasFlag(KeyModifiers.Shift) ? EditorModifiers.Shift : 0) | (m.HasFlag(KeyModifiers.Control) || m.HasFlag(KeyModifiers.Meta) ? EditorModifiers.Control : 0);
+
+    public override void Render(DrawingContext context)
+    {
+        var palette = _palette ??= Palette.Resolve(this);
+        context.FillRectangle(palette.Background, new Rect(Bounds.Size));
+        if (Editor is not { Layout: { } layout, Analysis: { } analysis } editor) return;
+        var board = layout.Board;
+        var mirrored = editor.SolderSide;
+
+        // The board, its holes and pads, and the edge labels.
+        var outline = new Rect(ToScreen(board.Outline.Min), ToScreen(board.Outline.Max)).Normalize();
+        context.DrawRectangle(BoardBrush, new Pen(BoardEdge, Math.Max(1, Zoom * 0.06)), outline, Zoom * 0.25, Zoom * 0.25);
+        DrawHoles(context, board, analysis);
+        DrawEdgeLabels(context, board, palette);
+
+        // Back to front: the far side faintly, then the near side.
+        if (mirrored)
+        {
+            DrawPartOutlines(context, analysis, palette);
+            DrawTraces(context, layout, opacity: 1);
+            DrawJumpers(context, layout, endsOnly: true);
+        }
+        else
+        {
+            DrawTraces(context, layout, opacity: 0.35);
+            foreach (var part in analysis.Placed) FootprintPainter.Draw(context, part.Footprint, part.Placement, ToScreen, Zoom, part.Component.Designator, part.Component.Value);
+            DrawJumpers(context, layout, endsOnly: false);
+        }
+
+        DrawHoverNet(context, analysis, palette);
+        DrawSelection(context, editor, layout, analysis, palette);
+        DrawRatsnest(context, analysis, palette);
+        DrawProblems(context, analysis, palette);
+        DrawToolOverlay(context, editor, palette);
+    }
+
+    private void DrawHoles(DrawingContext dc, BoardSpec board, BoardAnalysis analysis)
+    {
+        var padRadius = Zoom * 0.3;
+        var holeRadius = Zoom * 0.11;
+        for (var y = 0; y < board.Rows; ++y)
+        {
+            for (var x = 0; x < board.Columns; ++x)
+            {
+                var at = ToScreen(new Vec2(x, y));
+                dc.DrawEllipse(CopperBrush, null, at, padRadius, padRadius);
+                if (!analysis.IsUsed(new(x, y))) dc.DrawEllipse(HoleBrush, null, at, holeRadius, holeRadius);
+            }
+        }
+    }
+
+    private void DrawEdgeLabels(DrawingContext dc, BoardSpec board, Palette palette)
+    {
+        if (Zoom < 10) return;
+        var size = Math.Clamp(Zoom * 0.38, 8, 13);
+        for (var x = 0; x < board.Columns; ++x)
+        {
+            if (Zoom < 16 && x % 5 != 4 && x != 0) continue;
+            Text(dc, (x + 1).ToString(CultureInfo.InvariantCulture), ToScreen(new Vec2(x, -1.05)), size, palette.Muted);
+        }
+        for (var y = 0; y < board.Rows; ++y)
+        {
+            var side = Mirrored ? board.Columns : -1.05;
+            Text(dc, BoardSpec.RowLabel(y), ToScreen(new Vec2(side, y)), size, palette.Muted);
+        }
+    }
+
+    private void DrawTraces(DrawingContext dc, Layout layout, double opacity)
+    {
+        using var _ = opacity < 1 ? dc.PushOpacity(opacity) : default;
+        var pen = new Pen(WireBrush, Zoom * 0.16, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        foreach (var trace in layout.Wires.OfType<Trace>())
+        {
+            if (trace.Path.Length == 1)
+            {
+                dc.DrawEllipse(SolderBrush, null, ToScreen(trace.Path[0]), Zoom * 0.28, Zoom * 0.28);
+                continue;
+            }
+            for (var i = 1; i < trace.Path.Length; ++i) dc.DrawLine(pen, ToScreen(trace.Path[i - 1]), ToScreen(trace.Path[i]));
+            foreach (var hole in trace.Holes) dc.DrawEllipse(SolderBrush, null, ToScreen(hole), Zoom * 0.2, Zoom * 0.2);
+        }
+    }
+
+    private void DrawJumpers(DrawingContext dc, Layout layout, bool endsOnly)
+    {
+        var index = 0;
+        foreach (var jumper in layout.Wires.OfType<Jumper>())
+        {
+            var (a, b) = (ToScreen(jumper.A), ToScreen(jumper.B));
+            if (endsOnly)
+            {
+                dc.DrawEllipse(SolderBrush, null, a, Zoom * 0.24, Zoom * 0.24);
+                dc.DrawEllipse(SolderBrush, null, b, Zoom * 0.24, Zoom * 0.24);
+                continue;
+            }
+            var colour = FootprintPainter.Brush(JumperColours[index++ % JumperColours.Length]);
+            dc.DrawLine(new Pen(FootprintPainter.Brush("#55000000"), Zoom * 0.3, lineCap: PenLineCap.Round), a + new Point(Zoom * 0.05, Zoom * 0.07), b + new Point(Zoom * 0.05, Zoom * 0.07));
+            dc.DrawLine(new Pen(colour, Zoom * 0.24, lineCap: PenLineCap.Round), a, b);
+            dc.DrawEllipse(WireBrush, null, a, Zoom * 0.1, Zoom * 0.1);
+            dc.DrawEllipse(WireBrush, null, b, Zoom * 0.1, Zoom * 0.1);
+        }
+    }
+
+    private void DrawPartOutlines(DrawingContext dc, BoardAnalysis analysis, Palette palette)
+    {
+        var pen = new Pen(palette.Muted, 1, new DashStyle([3, 3], 0));
+        foreach (var part in analysis.Placed)
+        {
+            var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
+            dc.DrawRectangle(null, pen, body, Zoom * 0.1, Zoom * 0.1);
+            Text(dc, part.Component.Designator, body.Center, Math.Clamp(Zoom * 0.4, 8, 14), palette.Text);
+        }
+    }
+
+    // While hovering a used hole, everything connected to it lights up.
+    private void DrawHoverNet(DrawingContext dc, BoardAnalysis analysis, Palette palette)
+    {
+        if (_hover is not { } hover || Editor?.Tool != LayoutTool.Select) return;
+        var hole = hover.Round();
+        if (((Vec2)hole - hover).Length > 0.45 || !analysis.IsUsed(hole)) return;
+        var ring = new Pen(palette.Selection, Math.Max(1.5, Zoom * 0.07));
+        foreach (var h in analysis.ConnectedHoles(hole)) dc.DrawEllipse(null, ring, ToScreen(h), Zoom * 0.36, Zoom * 0.36);
+        var nets = analysis.NetsAt(hole);
+        if (nets.Count > 0) Label(dc, string.Join(" + ", nets), ToScreen(hole) + new Point(Zoom * 1.2, -Zoom * 2.2), palette);
+    }
+
+    private void DrawSelection(DrawingContext dc, LayoutEditor editor, Layout layout, BoardAnalysis analysis, Palette palette)
+    {
+        var pen = new Pen(palette.Selection, Math.Max(1.5, Zoom * 0.06));
+        foreach (var part in analysis.Placed)
+        {
+            var locked = layout.Find(part.Component.Id)?.Locked == true;
+            var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
+            if (editor.SelectedParts.Contains(part.Component.Id)) dc.DrawRectangle(null, pen, body.Inflate(Zoom * 0.12), Zoom * 0.15, Zoom * 0.15);
+            if (locked) Text(dc, "🔒", body.TopRight, Math.Clamp(Zoom * 0.35, 8, 12), palette.Muted);
+        }
+        foreach (var wire in layout.Wires.Where(w => editor.SelectedWires.Contains(w.Id)))
+        {
+            var holes = wire is Trace t ? t.Path.Select(p => ToScreen(p)).ToList() : [ToScreen(wire.Ends.A), ToScreen(wire.Ends.B)];
+            var glow = new Pen(palette.SelectionFill, Zoom * 0.45, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+            for (var i = 1; i < holes.Count; ++i) dc.DrawLine(glow, holes[i - 1], holes[i]);
+            for (var i = 1; i < holes.Count; ++i) dc.DrawLine(pen, holes[i - 1], holes[i]);
+        }
+    }
+
+    private void DrawRatsnest(DrawingContext dc, BoardAnalysis analysis, Palette palette)
+    {
+        var pen = new Pen(palette.Warning, Math.Max(1, Zoom * 0.05), new DashStyle([4, 3], 0));
+        foreach (var line in analysis.Ratsnest) dc.DrawLine(pen, ToScreen(line.A), ToScreen(line.B));
+    }
+
+    private void DrawProblems(DrawingContext dc, BoardAnalysis analysis, Palette palette)
+    {
+        foreach (var problem in analysis.Problems.Where(p => p.Severity != Severity.Info && p.Code != "DRC011").Reverse())
+        {
+            var pen = new Pen(problem.Severity == Severity.Error ? palette.Error : palette.Warning, Math.Max(1.5, Zoom * 0.08));
+            foreach (var hole in problem.Holes) dc.DrawEllipse(null, pen, ToScreen(hole), Zoom * 0.48, Zoom * 0.48);
+        }
+    }
+
+    private void DrawToolOverlay(DrawingContext dc, LayoutEditor editor, Palette palette)
+    {
+        var cursor = editor.Cursor;
+        var accent = new Pen(palette.Selection, Math.Max(1.5, Zoom * 0.07));
+        switch (editor.Tool)
+        {
+            case LayoutTool.Place when editor.Placing is { } id && editor.Project.Schematic.Find(id) is { } c && editor.Layout is { } layout:
+                if (BoardAnalysis.FootprintOf(editor.Project, layout, c) is { } footprint)
+                {
+                    FootprintPainter.Draw(dc, footprint, new BoardPlacement(cursor, editor.PlacingRotation), ToScreen, Zoom, c.Designator, c.Value, opacity: 0.6);
+                }
+                break;
+            case LayoutTool.Trace:
+                var preview = new Pen(WireBrush, Zoom * 0.16, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                var path = editor.TracePath.IsEmpty ? [] : editor.TracePath.Concat(LayoutEditor.Route(editor.TracePath[^1], cursor).Skip(1)).ToList();
+                using (dc.PushOpacity(0.8))
+                {
+                    for (var i = 1; i < path.Count; ++i) dc.DrawLine(preview, ToScreen(path[i - 1]), ToScreen(path[i]));
+                }
+                break;
+            case LayoutTool.Jumper when editor.JumperStart is { } start:
+                dc.DrawLine(new Pen(FootprintPainter.Brush(JumperColours[0]), Zoom * 0.24, lineCap: PenLineCap.Round), ToScreen(start), ToScreen(cursor));
+                break;
+        }
+        if (editor.Tool is LayoutTool.Trace or LayoutTool.Jumper or LayoutTool.Place) dc.DrawEllipse(null, accent, ToScreen(cursor), Zoom * 0.4, Zoom * 0.4);
+        if (editor.RubberBand is { } band)
+        {
+            var r = new Rect(ToScreen(band.A), ToScreen(band.B)).Normalize();
+            dc.DrawRectangle(palette.SelectionFill, new Pen(palette.Selection, 1), r);
+        }
+    }
+
+    private static void Text(DrawingContext dc, string text, Point centre, double size, IBrush brush)
+    {
+        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, size, brush);
+        dc.DrawText(formatted, new Point(centre.X - formatted.Width / 2, centre.Y - formatted.Height / 2));
+    }
+
+    private static void Label(DrawingContext dc, string text, Point at, Palette palette)
+    {
+        var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, palette.Text);
+        var box = new Rect(at.X, at.Y, formatted.Width + 12, formatted.Height + 6);
+        dc.DrawRectangle(palette.Background, new Pen(palette.Selection, 1), box, 4, 4);
+        dc.DrawText(formatted, new Point(at.X + 6, at.Y + 3));
+    }
+}

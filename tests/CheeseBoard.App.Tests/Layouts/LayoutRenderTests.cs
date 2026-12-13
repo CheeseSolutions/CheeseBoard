@@ -1,0 +1,105 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using CheeseBoard.App.Layouts;
+using CheeseBoard.App.Schematic;
+using CheeseBoard.Core.Layouts;
+
+namespace CheeseBoard.App.Tests.Layouts;
+
+/// <summary>
+/// Renders a board for real (Skia, headless). Set <c>CHEESEBOARD_SNAPSHOTS</c> to a folder to keep the frames as PNG.
+/// </summary>
+public sealed class LayoutRenderTests : IDisposable
+{
+    private readonly string _home = Directory.CreateTempSubdirectory("cheeseboard-tests-").FullName;
+
+    public void Dispose() => Directory.Delete(_home, recursive: true);
+
+    [AvaloniaTheory]
+    [InlineData("routed", "Dark")]
+    [InlineData("routed", "Light")]
+    [InlineData("solder", "Dark")]
+    [InlineData("unrouted", "Dark")]
+    [InlineData("tube", "Dark")]
+    [InlineData("vibrato", "Light")]
+    public void Renders(string scene, string theme)
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        var file = scene switch
+        {
+            "tube" => "class-a-tube.cheeseboard",
+            "vibrato" => "vibrato.cheeseboard",
+            _ => "class-a-transistor.cheeseboard",
+        };
+        var document = viewModel.Document;
+        document.Editor.Load(Example.All.Single(e => e.File == file).Load());
+        var layouts = document.Layouts;
+        layouts.AddLayout();
+        if (scene == "vibrato")
+        {
+            layouts.BoardColumns = 48;
+            layouts.BoardRows = 32;
+        }
+        layouts.QuickPlace();
+        Assert.Empty(layouts.Editor!.Analysis!.Unplaced);
+        if (scene != "unrouted")
+        {
+            Pump(layouts.AutorouteAsync());
+            Assert.True(layouts.Editor.Analysis!.IsDone, string.Join("\n", layouts.Editor.Analysis.Problems.Select(p => p.Message)));
+        }
+        var editor = layouts.Editor;
+        editor.SolderSide = scene == "solder";
+        document.ProblemsOpen = scene == "unrouted";
+        // Hover a transistor lead: its net lights up.
+        if (editor.Analysis!.Placed.FirstOrDefault(p => p.Component.Designator == "Q1") is { } q1)
+        {
+            var board = window.FindControl<LayoutCanvas>("Board")!;
+            board.ZoomToFit();
+            var lead = q1.Pads.First().Hole;
+            window.MouseMove(board.TranslatePoint(board.ToScreen(lead), window)!.Value);
+        }
+        var frame = window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
+            using var png = File.Create(Path.Combine(dir, $"board-{scene}-{theme.ToLowerInvariant()}.png"));
+            frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        window.Close();
+    }
+
+    // Runs the UI thread's queue until the task is done (its continuations need that thread).
+    private static void Pump(Task task)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (!task.IsCompleted)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "timed out");
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+        task.GetAwaiter().GetResult();
+    }
+
+    [AvaloniaFact]
+    public void Quick_place_and_autoroute_finish_the_transistor_amp()
+    {
+        var schematic = new SchematicEditor(Example.All.Single(e => e.File == "class-a-transistor.cheeseboard").Load());
+        var layouts = new LayoutsViewModel(schematic);
+        layouts.AddLayout();
+        layouts.QuickPlace();
+        Pump(layouts.AutorouteAsync());
+        Assert.True(layouts.Editor!.Analysis!.IsDone);
+        Assert.StartsWith("Routed every net", layouts.AutoStatus, StringComparison.Ordinal);
+        Assert.All(layouts.Editor.Layout!.Wires, w => Assert.Equal(WireOrigin.Auto, w.Origin));
+        schematic.Undo();
+        Assert.Empty(layouts.Editor.Layout!.Wires);
+    }
+}

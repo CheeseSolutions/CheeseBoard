@@ -143,7 +143,17 @@ its renderer, and its 3D construction.
   picks one per built-in part. `BoardAnalysis` derives the holes' connectivity (leads, wires, touching diagonals),
   each net's status, the ratsnest and DRC001–DRC013 as `Diagnostic`s with holes; `LayoutEdits` are the edits.
 - **Perfboard (M3):** PerfCad's model. Bottom bare-wire traces and solder bridges, top jumpers, the grid A*
-  autorouter with rip-up, auto layout search, and a mirrored solder-side view with hole labels.
+  autorouter with rip-up, auto layout search, and a mirrored solder-side view with hole labels. `Autorouter.Route`
+  wires unrouted nets (orthogonal traces, straight jumpers, several net orderings; manual wires kept and joined) and
+  returns the auto wires for `LayoutEdits.ReplaceAutoWires`; `QuickPlacer.Place` puts tray parts near their
+  neighbours; `AutoLayout.Run` searches placements for the best score (unrouted nets, jumpers, wire length, area),
+  with progress and cancellation.
+- **Editor (App/Layouts):** `LayoutsViewModel` keeps the document tabs in step with `Project.Layouts` (undo closes a
+  tab) and holds the tray, board size, footprint choice and the automatic commands; a `LayoutEditor` per layout
+  shares the schematic editor's `History` (one undo for the project) and runs the select, place, trace and jumper
+  tools in board pitches; `LayoutCanvas` draws it in physical colours (board, copper, wire, part artwork through
+  `FootprintPainter`) with overlays in theme colours (selection, ratsnest, DRC rings, the hovered net). The Problems
+  panel shows the open tab's check: ERC on the schematic, DRC on a board.
 - **Stripboard (M8)**, **Breadboard (M9)**, **PCB (M11):** each brings its own connection model and router.
   Stripboard: fixed strips, track cuts and wire links. Breadboard: 5-hole rows and rails, ICs straddling the gap,
   jumper wires. PCB: layers, pads, tracks, vias, zones, clearance DRC; Freerouting through Specctra DSN/SES optional.

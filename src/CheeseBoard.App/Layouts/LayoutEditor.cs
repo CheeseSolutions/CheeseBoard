@@ -1,0 +1,419 @@
+using System.Collections.Immutable;
+using CheeseBoard.App.Schematic;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Geometry;
+using CheeseBoard.Core.Layouts;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace CheeseBoard.App.Layouts;
+
+/// <summary>The tools of the layout editor.</summary>
+public enum LayoutTool
+{
+    Select,
+
+    /// <summary>Put a part from the tray on the board.</summary>
+    Place,
+
+    /// <summary>Bare wire on the solder side, hole to hole.</summary>
+    Trace,
+
+    /// <summary>An insulated jumper on the component side.</summary>
+    Jumper,
+}
+
+/// <summary>
+/// One layout's editor without its pixels: the selection and the tools, over the schematic editor's history (one undo
+/// for the whole project). Positions are in hole pitches from the board's first hole (top view); the canvas mirrors
+/// them for the solder side.
+/// </summary>
+public sealed partial class LayoutEditor : ObservableObject
+{
+    private Project? _analysedFor;
+    private BoardAnalysis? _analysis;
+    private GridPoint _dragOrigin;
+    private GridPoint _dragApplied;
+    private bool _dragging;
+
+    public LayoutEditor(SchematicEditor schematic, ElementId layoutId)
+    {
+        Schematic = schematic;
+        LayoutId = layoutId;
+        schematic.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.History)) ProjectChanged();
+        };
+    }
+
+    public SchematicEditor Schematic { get; }
+
+    public ElementId LayoutId { get; }
+
+    public Project Project => Schematic.Project;
+
+    /// <summary>The layout, or null once it is gone (deleted, or undone).</summary>
+    public Layout? Layout => Project.FindLayout(LayoutId);
+
+    /// <summary>The layout's connectivity, ratsnest and DRC, computed when first asked for after a change.</summary>
+    public BoardAnalysis? Analysis
+    {
+        get
+        {
+            if (!ReferenceEquals(_analysedFor, Project))
+            {
+                _analysis = Layout is { } layout ? BoardAnalysis.Analyze(Project, layout) : null;
+                _analysedFor = Project;
+            }
+            return _analysis;
+        }
+    }
+
+    /// <summary>Raised whenever anything visible changed.</summary>
+    public event EventHandler? Invalidated;
+
+    /// <summary>Asks the view to bring a hole into sight (a problem chosen in the list).</summary>
+    public event EventHandler<GridPoint>? RevealRequested;
+
+    [ObservableProperty]
+    public partial LayoutTool Tool { get; private set; } = LayoutTool.Select;
+
+    public bool IsSelectTool => Tool == LayoutTool.Select;
+
+    public bool IsTraceTool => Tool == LayoutTool.Trace;
+
+    public bool IsJumperTool => Tool == LayoutTool.Jumper;
+
+    partial void OnToolChanged(LayoutTool value)
+    {
+        OnPropertyChanged(nameof(IsSelectTool));
+        OnPropertyChanged(nameof(IsTraceTool));
+        OnPropertyChanged(nameof(IsJumperTool));
+    }
+
+    public ImmutableHashSet<ComponentId> SelectedParts { get; private set; } = [];
+
+    public ImmutableHashSet<ElementId> SelectedWires { get; private set; } = [];
+
+    /// <summary>The one selected part, for the properties panel, or null.</summary>
+    public PlacedPart? SelectedPart => SelectedParts.Count == 1 && SelectedWires.IsEmpty
+        ? Analysis?.Placed.FirstOrDefault(p => p.Component.Id == SelectedParts.First())
+        : null;
+
+    /// <summary>The part the place tool is putting down.</summary>
+    public ComponentId? Placing { get; private set; }
+
+    public Rotation PlacingRotation { get; private set; }
+
+    /// <summary>The trace being drawn: its holes so far (the first is where it started).</summary>
+    public ImmutableArray<GridPoint> TracePath { get; private set; } = [];
+
+    /// <summary>Where the jumper being drawn starts.</summary>
+    public GridPoint? JumperStart { get; private set; }
+
+    /// <summary>The hole under the pointer.</summary>
+    public GridPoint Cursor { get; private set; }
+
+    /// <summary>The rubber band being dragged (board pitches), or null.</summary>
+    public (Vec2 A, Vec2 B)? RubberBand { get; private set; }
+
+    /// <summary>Whether the canvas shows the solder side (mirrored, traces in front).</summary>
+    [ObservableProperty]
+    public partial bool SolderSide { get; set; }
+
+    partial void OnSolderSideChanged(bool value) => Invalidate();
+
+    /// <summary>What the current tool does, for the status bar.</summary>
+    [ObservableProperty]
+    public partial string Hint { get; private set; } = "";
+
+    public void SelectTool(LayoutTool tool)
+    {
+        Cancel();
+        Tool = tool;
+        UpdateHint();
+        Invalidate();
+    }
+
+    /// <summary>Starts putting a part from the tray on the board: it follows the pointer until a click.</summary>
+    public void BeginPlace(ComponentId component)
+    {
+        Cancel();
+        Placing = component;
+        PlacingRotation = Rotation.R0;
+        Tool = LayoutTool.Place;
+        UpdateHint();
+        Invalidate();
+    }
+
+    /// <summary>Drops a tool's work in progress (a trace, a jumper, a part being placed); Select stays.</summary>
+    public void Cancel()
+    {
+        TracePath = [];
+        JumperStart = null;
+        Placing = null;
+        RubberBand = null;
+        _dragging = false;
+        if (Tool == LayoutTool.Place) Tool = LayoutTool.Select;
+        UpdateHint();
+        Invalidate();
+    }
+
+    /// <summary>A button press at a board position (pitches); <paramref name="clicks"/> counts double clicks.</summary>
+    public void PointerPressed(Vec2 at, EditorModifiers modifiers, int clicks = 1)
+    {
+        if (Layout is not { } layout) return;
+        Cursor = at.Round();
+        switch (Tool)
+        {
+            case LayoutTool.Select:
+                PressSelect(at, modifiers);
+                break;
+            case LayoutTool.Place when Placing is { } component:
+                Schematic.Do(LayoutEdits.Place(layout.Id, component, new BoardPlacement(Cursor, PlacingRotation)));
+                Placing = null;
+                Tool = LayoutTool.Select;
+                Select([component], [], add: false);
+                UpdateHint();
+                break;
+            case LayoutTool.Trace:
+                PressTrace(clicks);
+                break;
+            case LayoutTool.Jumper when JumperStart is { } start:
+                if (start != Cursor) Schematic.Do(LayoutEdits.AddWire(layout.Id, new Jumper(ElementId.New(), start, Cursor)));
+                JumperStart = null;
+                UpdateHint();
+                break;
+            case LayoutTool.Jumper:
+                JumperStart = Cursor;
+                UpdateHint();
+                break;
+        }
+        Invalidate();
+    }
+
+    public void PointerMoved(Vec2 at)
+    {
+        Cursor = at.Round();
+        if (_dragging && Layout is { } layout)
+        {
+            var delta = Cursor - _dragOrigin - _dragApplied;
+            if (delta != GridPoint.Zero && Schematic.Do(LayoutEdits.Move(layout.Id, SelectedParts, SelectedWires, delta))) _dragApplied += delta;
+        }
+        if (RubberBand is { } band) RubberBand = (band.A, at);
+        Invalidate();
+    }
+
+    public void PointerReleased(Vec2 at)
+    {
+        Cursor = at.Round();
+        if (_dragging)
+        {
+            _dragging = false;
+            Schematic.History.Seal();
+        }
+        if (RubberBand is { } band && Analysis is { } analysis && Layout is { } layout)
+        {
+            var area = Rect2.FromPoints(band.A, band.B);
+            var parts = analysis.Placed.Where(p => area.Contains(p.Body.Center)).Select(p => p.Component.Id);
+            var wires = layout.Wires.Where(w => w.Holes.All(h => area.Contains(h))).Select(w => w.Id);
+            Select(parts, wires, add: false);
+            RubberBand = null;
+        }
+        Invalidate();
+    }
+
+    /// <summary>Finishes the trace being drawn (Enter, or a double click).</summary>
+    public void FinishTrace()
+    {
+        if (Layout is { } layout && TracePath.Length >= 2)
+        {
+            Schematic.Do(LayoutEdits.AddWire(layout.Id, Trace.FromHoles(ElementId.New(), TracePath)));
+        }
+        TracePath = [];
+        UpdateHint();
+        Invalidate();
+    }
+
+    /// <summary>Turns the part being placed, or the selection, a quarter turn clockwise.</summary>
+    public void Rotate()
+    {
+        if (Placing is not null)
+        {
+            PlacingRotation = PlacingRotation.Clockwise();
+        }
+        else if (Layout is { } layout && (!SelectedParts.IsEmpty || !SelectedWires.IsEmpty))
+        {
+            Schematic.Do(LayoutEdits.Rotate(layout.Id, SelectedParts, SelectedWires));
+        }
+        Invalidate();
+    }
+
+    /// <summary>Takes the selected parts off the board (back to the tray) and deletes the selected wires.</summary>
+    public void DeleteSelection()
+    {
+        if (Layout is not { } layout || (SelectedParts.IsEmpty && SelectedWires.IsEmpty)) return;
+        Schematic.Do(LayoutEdits.Delete(layout.Id, SelectedParts, SelectedWires));
+        Select([], [], add: false);
+    }
+
+    /// <summary>Locks the selected parts, or unlocks them if they all are locked.</summary>
+    public void ToggleLock()
+    {
+        if (Layout is not { } layout || SelectedParts.IsEmpty) return;
+        var allLocked = SelectedParts.All(id => layout.Find(id)?.Locked == true);
+        Schematic.Do(LayoutEdits.SetLocked(layout.Id, SelectedParts, !allLocked));
+    }
+
+    /// <summary>Selects everything on the board.</summary>
+    public void SelectAll()
+    {
+        if (Layout is not { } layout || Analysis is not { } analysis) return;
+        Select(analysis.Placed.Select(p => p.Component.Id), layout.Wires.Select(w => w.Id), add: false);
+    }
+
+    /// <summary>Selects a problem's parts and wires and brings its first hole into view.</summary>
+    public void Reveal(Core.Checks.Diagnostic problem)
+    {
+        Select(problem.Components, problem.Elements, add: false);
+        if (!problem.Holes.IsEmpty)
+        {
+            RevealRequested?.Invoke(this, problem.Holes[0]);
+        }
+        else if (problem.Components.FirstOrDefault() is var id && Analysis?.Placed.FirstOrDefault(p => p.Component.Id == id) is { } part)
+        {
+            RevealRequested?.Invoke(this, part.Placement.Position);
+        }
+    }
+
+    /// <summary>What is under a board position: a wire, a part (pad or body), or nothing.</summary>
+    public object? HitTest(Vec2 at)
+    {
+        if (Layout is not { } layout || Analysis is not { } analysis) return null;
+        // On the solder side wires are in front; on the component side, jumpers and parts.
+        var wireHit = layout.Wires.LastOrDefault(w => DistanceTo(w, at) < 0.3);
+        var partHit = analysis.Placed.LastOrDefault(p => p.Pads.Any(pad => ((Vec2)pad.Hole - at).Length < 0.45))
+            ?? analysis.Placed.LastOrDefault(p => p.Body.Contains(at));
+        if (SolderSide) return (object?)wireHit ?? partHit;
+        if (wireHit is Jumper) return wireHit;
+        return (object?)partHit ?? wireHit;
+    }
+
+    private static double DistanceTo(BoardWire wire, Vec2 at)
+    {
+        var points = wire switch
+        {
+            Trace t => t.Path.Select(p => (Vec2)p).ToList(),
+            Jumper j => [j.A, j.B],
+            _ => [],
+        };
+        if (points.Count == 1) return (points[0] - at).Length;
+        var best = double.MaxValue;
+        for (var i = 1; i < points.Count; ++i)
+        {
+            var (a, b) = (points[i - 1], points[i]);
+            var ab = b - a;
+            var t = Math.Clamp(((at.X - a.X) * ab.X + (at.Y - a.Y) * ab.Y) / Math.Max(ab.X * ab.X + ab.Y * ab.Y, 1e-9), 0, 1);
+            best = Math.Min(best, (a + ab * t - at).Length);
+        }
+        return best;
+    }
+
+    private void PressSelect(Vec2 at, EditorModifiers modifiers)
+    {
+        var add = modifiers.HasFlag(EditorModifiers.Shift);
+        switch (HitTest(at))
+        {
+            case PlacedPart part:
+                if (!SelectedParts.Contains(part.Component.Id) || add) Select([part.Component.Id], [], add);
+                break;
+            case BoardWire wire:
+                if (!SelectedWires.Contains(wire.Id) || add) Select([], [wire.Id], add);
+                break;
+            default:
+                if (!add) Select([], [], add: false);
+                RubberBand = (at, at);
+                return;
+        }
+        _dragging = true;
+        _dragOrigin = Cursor;
+        _dragApplied = GridPoint.Zero;
+        Schematic.History.Seal();
+    }
+
+    // A click on an empty hole adds a bend; a click on a used hole (a lead, a wire) or a double click ends the trace.
+    private void PressTrace(int clicks)
+    {
+        if (TracePath.IsEmpty)
+        {
+            TracePath = [Cursor];
+            UpdateHint();
+            return;
+        }
+        if (Cursor == TracePath[^1])
+        {
+            if (clicks >= 2 || TracePath.Length >= 2) FinishTrace();
+            return;
+        }
+        TracePath = [.. TracePath, .. Route(TracePath[^1], Cursor).Skip(1)];
+        if (clicks >= 2 || Analysis?.IsUsed(Cursor) == true) FinishTrace();
+        UpdateHint();
+    }
+
+    /// <summary>
+    /// The holes from one hole to another along at most two straight segments: diagonal first, then straight (bare wire
+    /// on perfboard runs along the grid or at 45°).
+    /// </summary>
+    public static IReadOnlyList<GridPoint> Route(GridPoint from, GridPoint to)
+    {
+        var d = to - from;
+        var diagonal = Math.Min(Math.Abs(d.X), Math.Abs(d.Y));
+        var corner = from + new GridPoint(Math.Sign(d.X) * diagonal, Math.Sign(d.Y) * diagonal);
+        return corner == from || corner == to ? [from, to] : [from, corner, to];
+    }
+
+    private void Select(IEnumerable<ComponentId> parts, IEnumerable<ElementId> wires, bool add)
+    {
+        if (add)
+        {
+            SelectedParts = SelectedParts.SymmetricExcept(parts);
+            SelectedWires = SelectedWires.SymmetricExcept(wires);
+        }
+        else
+        {
+            SelectedParts = [.. parts];
+            SelectedWires = [.. wires];
+        }
+        OnPropertyChanged(nameof(SelectedPart));
+        Invalidate();
+    }
+
+    private void ProjectChanged()
+    {
+        // Undo can take parts and wires away: keep only what is still there.
+        if (Layout is { } layout)
+        {
+            var parts = SelectedParts.Where(id => layout.Find(id)?.Placement is not null).ToImmutableHashSet();
+            var wires = SelectedWires.Where(id => layout.Wires.Any(w => w.Id == id)).ToImmutableHashSet();
+            if (parts.Count != SelectedParts.Count || wires.Count != SelectedWires.Count)
+            {
+                (SelectedParts, SelectedWires) = (parts, wires);
+            }
+        }
+        OnPropertyChanged(nameof(Layout));
+        OnPropertyChanged(nameof(Analysis));
+        OnPropertyChanged(nameof(SelectedPart));
+        Invalidate();
+    }
+
+    private void UpdateHint() => Hint = Tool switch
+    {
+        LayoutTool.Place => "Click a hole to put the part there · R rotate · Esc cancel",
+        LayoutTool.Trace when TracePath.IsEmpty => "Click a hole to start bare wire (solder side)",
+        LayoutTool.Trace => "Click holes to bend; click a lead or wire (or double-click) to finish · Enter finish · Esc cancel",
+        LayoutTool.Jumper when JumperStart is null => "Click the hole where the jumper starts",
+        LayoutTool.Jumper => "Click the hole where it ends · Esc cancel",
+        _ => "Drag parts and wires · R rotate · Del back to the tray · L lock · T trace · J jumper · F flip to the solder side",
+    };
+
+    private void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);
+}

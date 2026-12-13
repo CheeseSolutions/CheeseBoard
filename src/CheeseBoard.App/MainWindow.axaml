@@ -6,6 +6,7 @@
         xmlns:sch="using:CheeseBoard.App.Schematic"
         xmlns:lib="using:CheeseBoard.Core.Library"
         xmlns:ui="using:CheeseBoard.App.Ui"
+        xmlns:lay="using:CheeseBoard.App.Layouts"
         x:Class="CheeseBoard.App.MainWindow"
         x:DataType="local:MainViewModel"
         Title="CheeseBoard" Width="1280" Height="800" MinWidth="720" MinHeight="480"
@@ -159,6 +160,74 @@
                 </ui:RibbonGroup>
               </StackPanel>
             </TabItem>
+            <TabItem Header="LAYOUT" Name="LayoutTab">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
+                  <ui:RibbonGroup Header="BOARD">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonButton Name="AddPerfboardButton" Glyph="perfboard" Label="New perfboard" Command="{Binding Document.Layouts.AddLayoutCommand}"
+                                       ToolTip.Tip="Lay the schematic out on a perfboard: a new tab with every part in the tray" />
+                      <StackPanel Spacing="3" Margin="6,2,4,0" IsVisible="{Binding Document.Layouts.IsLayout}" VerticalAlignment="Top">
+                        <StackPanel Orientation="Horizontal" Spacing="4">
+                          <NumericUpDown Value="{Binding Document.Layouts.BoardColumns}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="64" ShowButtonSpinner="False"
+                                         ToolTip.Tip="The board's width in holes" />
+                          <TextBlock Text="×" VerticalAlignment="Center" />
+                          <NumericUpDown Value="{Binding Document.Layouts.BoardRows}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="64" ShowButtonSpinner="False"
+                                         ToolTip.Tip="The board's height in holes" />
+                        </StackPanel>
+                        <TextBlock Classes="muted" FontSize="11" Text="{Binding Document.Layouts.BoardSize}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="TOOLS" IsVisible="{Binding Document.Layouts.IsLayout}">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonToggle Glyph="select" Label="Select" IsChecked="{Binding Document.Layouts.Editor.IsSelectTool, Mode=OneWay, FallbackValue=False}"
+                                       Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Select}"
+                                       ToolTip.Tip="Select and drag parts and wires (Esc). Drag on empty board to select an area." />
+                      <ui:RibbonToggle Name="TraceTool" Glyph="trace" Label="Wire" IsChecked="{Binding Document.Layouts.Editor.IsTraceTool, Mode=OneWay, FallbackValue=False}"
+                                       Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Trace}"
+                                       ToolTip.Tip="Bare wire on the solder side (T): click holes, it ends on a lead or another wire" />
+                      <ui:RibbonToggle Glyph="jumper" Label="Jumper" IsChecked="{Binding Document.Layouts.Editor.IsJumperTool, Mode=OneWay, FallbackValue=False}"
+                                       Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Jumper}"
+                                       ToolTip.Tip="Insulated jumper on the component side (J): click its two holes; it may cross other wires" />
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="AUTOMATIC" IsVisible="{Binding Document.Layouts.IsLayout}">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonButton Name="QuickPlaceButton" Glyph="quick-place" Label="Quick place" Command="{Binding Document.Layouts.QuickPlaceCommand}"
+                                       ToolTip.Tip="Put every part from the tray on the board, next to the parts it connects to" />
+                      <ui:RibbonButton Name="AutorouteButton" Glyph="autoroute" Label="Autoroute" Command="{Binding Document.Layouts.AutorouteCommand}"
+                                       ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must. Your own wires stay." />
+                      <ui:RibbonButton Glyph="auto-layout" Label="Auto layout" Command="{Binding Document.Layouts.AutoLayoutCommand}"
+                                       ToolTip.Tip="Try many placements (up to 15 s) and keep the one with the shortest wiring and fewest jumpers. Locked parts stay." />
+                      <StackPanel VerticalAlignment="Center" Margin="6,0,2,0" Spacing="4" MaxWidth="190">
+                        <TextBlock Classes="muted" FontSize="11" Text="{Binding Document.Layouts.AutoStatus}" TextWrapping="Wrap" />
+                        <Button Classes="status" FontSize="11" Content="Stop" Command="{Binding Document.Layouts.StopAutoCommand}" IsVisible="{Binding Document.Layouts.IsBusy}"
+                                ToolTip.Tip="Stop and keep the best layout so far" />
+                      </StackPanel>
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="MODIFY" IsVisible="{Binding Document.Layouts.IsLayout}">
+                    <StackPanel Spacing="1">
+                      <ui:RibbonSmallButton Glyph="rotate" Label="Rotate" Command="{Binding Document.Layouts.RotateCommand}" ToolTip.Tip="Turn the selection or the part being placed (R)" />
+                      <ui:RibbonSmallButton Glyph="delete" Label="To the tray" Command="{Binding Document.Layouts.DeleteCommand}" ToolTip.Tip="Parts back to the tray, wires deleted (Del)" />
+                      <ui:RibbonSmallButton Glyph="lock" Label="Lock" Command="{Binding Document.Layouts.LockCommand}" ToolTip.Tip="Lock or unlock the selected parts (L): automatic placing leaves locked parts alone" />
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="VIEW" IsVisible="{Binding Document.Layouts.IsLayout}">
+                    <ui:RibbonToggle Name="SolderSideToggle" Glyph="flip" Label="Solder side" IsChecked="{Binding Document.Layouts.Editor.SolderSide, FallbackValue=False}"
+                                     ToolTip.Tip="Look at the board from below, as you solder it (F)" />
+                  </ui:RibbonGroup>
+                  <ui:RibbonGroup Header="CHECK" IsVisible="{Binding Document.Layouts.IsLayout}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <ui:RibbonToggle Glyph="check" Label="Problems" IsChecked="{Binding Document.ProblemsOpen}"
+                                       ToolTip.Tip="The design rules check: unrouted nets, shorts, parts off the board, wires on leads" />
+                      <TextBlock Classes="muted" FontSize="12" Text="{Binding Document.Layouts.Progress}" VerticalAlignment="Center" MaxWidth="160" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </ui:RibbonGroup>
+                </StackPanel>
+              </ScrollViewer>
+            </TabItem>
             <TabItem Header="VIEW">
               <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
                 <ui:RibbonGroup Header="ZOOM">
@@ -184,7 +253,7 @@
         <Border DockPanel.Dock="Bottom" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}"
                 BorderThickness="0,1,0,0" Padding="10,3">
           <Grid ColumnDefinitions="*,Auto,Auto">
-            <TextBlock Classes="muted" FontSize="12" Text="{Binding Document.Editor.Hint}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Classes="muted" FontSize="12" Text="{Binding Document.Hint}" TextTrimming="CharacterEllipsis" />
             <TextBlock Grid.Column="1" Classes="muted" FontSize="12" Margin="12,0,0,0" Text="{Binding Status}" />
             <Button Grid.Column="2" Name="ProblemSummaryButton" Classes="status"
                     Margin="12,0,0,0" Command="{Binding Document.ToggleProblemsCommand}" ToolTip.Tip="The electrical rules check: click to show or hide the problems">
@@ -277,7 +346,33 @@
         </Border>
 
         <!-- Parts -->
-        <Border DockPanel.Dock="Left" Width="230" IsVisible="{Binding LibraryOpen}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
+        <!-- The tray: the parts still to put on the board -->
+        <Border DockPanel.Dock="Left" Width="200" IsVisible="{Binding Document.Layouts.IsLayout}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
+          <DockPanel Margin="8">
+            <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Tray" Margin="2,0,0,2" />
+            <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="2,0,0,6"
+                       Text="Click a part, then a hole to put it there. R turns it." />
+            <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="12" Margin="2,6" Text="Every part is on the board." IsVisible="{Binding Document.Layouts.TrayIsEmpty}" />
+            <ListBox Name="TrayList" ItemsSource="{Binding Document.Layouts.Tray}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="lay:TrayItem">
+                  <StackPanel Background="Transparent" Spacing="0">
+                    <TextBlock Text="{Binding Title}" />
+                    <TextBlock Classes="muted" FontSize="11" Text="{Binding Footprint}" />
+                  </StackPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </DockPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Left" Width="230" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
+          <Border.IsVisible>
+            <MultiBinding Converter="{x:Static BoolConverters.And}">
+              <Binding Path="LibraryOpen" />
+              <Binding Path="Document.Layouts.IsSchematic" />
+            </MultiBinding>
+          </Border.IsVisible>
           <DockPanel Margin="8">
             <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Parts" Margin="2,0,0,6" />
             <TextBox DockPanel.Dock="Top" Name="PartSearch" Text="{Binding Document.Library.Search}" PlaceholderText="Search parts" Margin="0,0,0,6" />
@@ -300,6 +395,23 @@
         <!-- Properties of the selected component -->
         <Border DockPanel.Dock="Right" Width="220" IsVisible="{Binding PropertiesOpen}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
           <StackPanel Margin="12" Spacing="6">
+            <!-- The open layout: its name, and the selected part's footprint -->
+            <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.IsLayout}">
+              <TextBlock Classes="heading" Text="Board" />
+              <TextBlock Classes="muted" FontSize="12" Text="Name" />
+              <TextBox Text="{Binding Document.Layouts.LayoutName}" />
+              <Button Classes="status" FontSize="11" Content="Delete this layout" Command="{Binding Document.Layouts.DeleteLayoutCommand}" ToolTip.Tip="Delete the layout (undo brings it back)" />
+              <StackPanel Spacing="6" Margin="0,12,0,0" IsVisible="{Binding Document.Layouts.HasPartSelection}">
+                <TextBlock Classes="heading" Text="Part" />
+                <TextBlock Text="{Binding Document.Layouts.SelectedPartTitle}" TextWrapping="Wrap" />
+                <TextBlock Classes="muted" FontSize="12" Text="Footprint" />
+                <ComboBox ItemsSource="{Binding Document.Layouts.FootprintChoices}" SelectedItem="{Binding Document.Layouts.SelectedFootprint}" HorizontalAlignment="Stretch" />
+                <CheckBox Content="Locked" IsChecked="{Binding Document.Layouts.SelectedPartLocked}" ToolTip.Tip="Automatic placing leaves a locked part where it is" />
+              </StackPanel>
+              <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,0" IsVisible="{Binding !Document.Layouts.HasPartSelection}"
+                         Text="Select a part to choose its footprint. Hover a hole to see what it connects to." />
+            </StackPanel>
+            <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.IsSchematic}">
             <!-- The running simulation's pots and switches -->
             <StackPanel Spacing="4" IsVisible="{Binding Document.Simulation.HasControls}" Margin="0,0,0,10">
               <DockPanel>
@@ -348,11 +460,34 @@
             </StackPanel>
             <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Text="Select a component to edit its designator and value, or a label or supply to rename it."
                        IsVisible="{Binding Document.HasNoSelection}" />
+            </StackPanel>
           </StackPanel>
         </Border>
 
-        <!-- The schematic -->
-        <sch:SchematicCanvas Name="Canvas" Editor="{Binding Document.Editor}" />
+        <!-- The document's tabs (the schematic, each layout) over the open one -->
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
+            <StackPanel Orientation="Horizontal" Margin="6,3,6,0" Spacing="2">
+              <ListBox Name="ViewTabs" Classes="doctabs" ItemsSource="{Binding Document.Layouts.Views}" SelectedItem="{Binding Document.Layouts.Selected}" Background="Transparent">
+                <ListBox.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="lay:DocumentView">
+                    <TextBlock Text="{Binding Name}" FontSize="12" />
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <Button Classes="quick" Command="{Binding Document.Layouts.AddLayoutCommand}" ToolTip.Tip="New perfboard layout" VerticalAlignment="Center">
+                <TextBlock Text="+" FontSize="14" HorizontalAlignment="Center" />
+              </Button>
+            </StackPanel>
+          </Border>
+          <Panel>
+            <sch:SchematicCanvas Name="Canvas" Editor="{Binding Document.Editor}" IsVisible="{Binding Document.Layouts.IsSchematic}" />
+            <lay:LayoutCanvas Name="Board" Editor="{Binding Document.Layouts.Editor}" IsVisible="{Binding Document.Layouts.IsLayout}" />
+          </Panel>
+        </DockPanel>
       </DockPanel>
     </Panel>
   </Border>

@@ -1,0 +1,353 @@
+using System.Collections.ObjectModel;
+using CheeseBoard.App.Schematic;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Layouts;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+
+namespace CheeseBoard.App.Layouts;
+
+/// <summary>A document tab: the schematic, or one layout with its editor.</summary>
+public sealed partial class DocumentView(string name, LayoutEditor? editor) : ObservableObject
+{
+    [ObservableProperty]
+    public partial string Name { get; set; } = name;
+
+    /// <summary>The layout's editor, or null for the schematic.</summary>
+    public LayoutEditor? Editor { get; } = editor;
+
+    public bool IsSchematic => Editor is null;
+}
+
+/// <summary>A part waiting in the tray to be put on the board.</summary>
+public sealed record TrayItem(ComponentId Component, string Designator, string Value, string Footprint)
+{
+    public string Title => Value.Length > 0 ? $"{Designator}  {Value}" : Designator;
+}
+
+/// <summary>A footprint a part can have, for the properties panel.</summary>
+public sealed record FootprintChoice(string? Id, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>
+/// The layouts of the document: the tabs (schematic first, then each layout), the current layout's editor, its tray,
+/// the board size and the selected part's footprint. Follows the project: undoing "Add perfboard" takes its tab away.
+/// </summary>
+public sealed partial class LayoutsViewModel : ObservableObject
+{
+    private readonly SchematicEditor _schematic;
+    private readonly DocumentView _schematicView = new("Schematic", null);
+
+    public LayoutsViewModel(SchematicEditor schematic)
+    {
+        _schematic = schematic;
+        Views.Add(_schematicView);
+        Selected = _schematicView;
+        schematic.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.History)) Sync(e.PropertyName == nameof(SchematicEditor.History));
+        };
+        Sync(reset: true);
+    }
+
+    public ObservableCollection<DocumentView> Views { get; } = [];
+
+    [ObservableProperty]
+    public partial DocumentView Selected { get; set; }
+
+    partial void OnSelectedChanged(DocumentView oldValue, DocumentView newValue)
+    {
+        if (oldValue?.Editor is { } old) old.PropertyChanged -= OnEditorChanged;
+        if (newValue?.Editor is { } editor) editor.PropertyChanged += OnEditorChanged;
+        OnPropertyChanged(nameof(Editor));
+        OnPropertyChanged(nameof(IsSchematic));
+        OnPropertyChanged(nameof(IsLayout));
+        OnPropertyChanged(nameof(EditorHint));
+        Refresh();
+    }
+
+    /// <summary>The current layout's editor, or null on the schematic tab.</summary>
+    public LayoutEditor? Editor => Selected?.Editor;
+
+    public bool IsSchematic => Editor is null;
+
+    public bool IsLayout => Editor is not null;
+
+    /// <summary>The open layout's tool hint.</summary>
+    public string EditorHint => Editor?.Hint ?? "";
+
+    /// <summary>The current layout's unplaced parts.</summary>
+    public ObservableCollection<TrayItem> Tray { get; } = [];
+
+    public bool TrayIsEmpty => Tray.Count == 0;
+
+    /// <summary>Adds a perfboard layout and opens it.</summary>
+    [RelayCommand]
+    public void AddLayout()
+    {
+        var names = _schematic.Project.Layouts.Select(l => l.Name).ToHashSet();
+        var n = 1;
+        while (names.Contains($"Perfboard {n}")) ++n;
+        var layout = Layout.Create($"Perfboard {n}");
+        _schematic.Do(LayoutEdits.AddLayout(layout));
+        Selected = Views.First(v => v.Editor?.LayoutId == layout.Id);
+    }
+
+    /// <summary>Deletes the current layout (undoable).</summary>
+    [RelayCommand]
+    public void DeleteLayout()
+    {
+        if (Editor is { } editor) _schematic.Do(LayoutEdits.RemoveLayout(editor.LayoutId));
+    }
+
+    [RelayCommand]
+    private void Tool(LayoutTool tool) => Editor?.SelectTool(tool);
+
+    [RelayCommand]
+    private void Rotate() => Editor?.Rotate();
+
+    [RelayCommand]
+    private void Delete() => Editor?.DeleteSelection();
+
+    [RelayCommand]
+    private void Lock() => Editor?.ToggleLock();
+
+    [RelayCommand]
+    private void Place(TrayItem? item)
+    {
+        if (item is not null) Editor?.BeginPlace(item.Component);
+    }
+
+    /// <summary>What the last automatic step did ("Routed 7 of 7 nets, 1 jumper"), or its progress.</summary>
+    [ObservableProperty]
+    public partial string AutoStatus { get; private set; } = "";
+
+    /// <summary>Whether auto layout is running (the ribbon offers Stop).</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(QuickPlaceCommand), nameof(AutorouteCommand), nameof(AutoLayoutCommand))]
+    public partial bool IsBusy { get; private set; }
+
+    private CancellationTokenSource? _autoLayout;
+
+    private bool CanAuto() => !IsBusy;
+
+    /// <summary>Puts every part from the tray on the board, near the parts it connects to.</summary>
+    [RelayCommand(CanExecute = nameof(CanAuto))]
+    public void QuickPlace()
+    {
+        if (Editor?.Layout is not { } layout) return;
+        var placements = QuickPlacer.Place(_schematic.Project, layout.Id);
+        if (placements.Count > 0) _schematic.Do(LayoutEdits.SetPlacements(layout.Id, placements, "Quick place"));
+        var left = Editor.Analysis?.Unplaced.Length ?? 0;
+        AutoStatus = $"Placed {placements.Count} part(s)" + (left > 0 ? $"; {left} did not fit: make the board bigger" : "");
+    }
+
+    /// <summary>Wires the unrouted nets: bare wire where it can, jumpers where it must. Manual wires stay.</summary>
+    [RelayCommand(CanExecute = nameof(CanAuto))]
+    public async Task AutorouteAsync()
+    {
+        if (Editor?.Layout is not { } layout) return;
+        var project = _schematic.Project;
+        IsBusy = true;
+        AutoStatus = "Routing…";
+        try
+        {
+            var result = await Task.Run(() => Autorouter.Route(project, layout.Id, new AutorouteOptions { RipUpAutoWires = true }));
+            if (!ReferenceEquals(project, _schematic.Project)) return; // edited meanwhile
+            _schematic.Do(LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires));
+            AutoStatus = result.IsComplete
+                ? $"Routed every net ({result.Jumpers} jumper{(result.Jumpers == 1 ? "" : "s")})"
+                : $"Could not route {string.Join(", ", result.FailedNets)}: move parts apart or make the board bigger";
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Searches for a placement that routes with short wires and few jumpers, then places and routes it.</summary>
+    [RelayCommand(CanExecute = nameof(CanAuto))]
+    public async Task AutoLayoutAsync()
+    {
+        if (Editor?.Layout is not { } layout) return;
+        var project = _schematic.Project;
+        IsBusy = true;
+        using var cancel = new CancellationTokenSource();
+        _autoLayout = cancel;
+        var progress = new Progress<AutoLayoutProgress>(p => AutoStatus = $"Round {p.Round}: {p.BestScore.Summary}");
+        AutoStatus = "Arranging…";
+        try
+        {
+            var options = new AutoLayoutOptions { TimeLimit = TimeSpan.FromSeconds(15) };
+            var result = await Task.Run(() => AutoLayout.Run(project, layout.Id, options, progress, cancel.Token));
+            if (!ReferenceEquals(project, _schematic.Project)) return;
+            _schematic.Do(SchematicEditor.Combine("Auto layout",
+                LayoutEdits.SetPlacements(layout.Id, result.Placements, "Auto layout"),
+                LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires)));
+            AutoStatus = $"{result.Score.Summary} (was {result.InitialScore.Summary})";
+        }
+        finally
+        {
+            _autoLayout = null;
+            IsBusy = false;
+        }
+    }
+
+    /// <summary>Stops auto layout early; it keeps the best layout so far.</summary>
+    [RelayCommand]
+    private void StopAuto() => _autoLayout?.Cancel();
+
+    /// <summary>The layout's name; typing renames it.</summary>
+    public string LayoutName
+    {
+        get => Editor?.Layout?.Name ?? "";
+        set
+        {
+            if (Editor?.Layout is { } layout && value.Trim().Length > 0 && value != layout.Name) _schematic.Do(LayoutEdits.RenameLayout(layout.Id, value.Trim()));
+        }
+    }
+
+    /// <summary>The board's width in holes.</summary>
+    public decimal BoardColumns
+    {
+        get => Editor?.Layout?.Board.Columns ?? 0;
+        set
+        {
+            if (Editor?.Layout is { } layout && value is >= 2 and <= 200 && (int)value != layout.Board.Columns)
+            {
+                _schematic.Do(LayoutEdits.SetBoard(layout.Id, layout.Board with { Columns = (int)value }));
+            }
+        }
+    }
+
+    /// <summary>The board's height in holes.</summary>
+    public decimal BoardRows
+    {
+        get => Editor?.Layout?.Board.Rows ?? 0;
+        set
+        {
+            if (Editor?.Layout is { } layout && value is >= 2 and <= 200 && (int)value != layout.Board.Rows)
+            {
+                _schematic.Do(LayoutEdits.SetBoard(layout.Id, layout.Board with { Rows = (int)value }));
+            }
+        }
+    }
+
+    /// <summary>The board's size in millimetres, for the ribbon.</summary>
+    public string BoardSize => Editor?.Layout?.Board is { } b
+        ? FormattableString.Invariant($"{b.Columns * b.Pitch / 1e6:0.#} × {b.Rows * b.Pitch / 1e6:0.#} mm")
+        : "";
+
+    /// <summary>The selected part, for the properties panel.</summary>
+    public bool HasPartSelection => Editor?.SelectedPart is not null;
+
+    public string SelectedPartTitle => Editor?.SelectedPart is { } p ? $"{p.Component.Designator}  {p.Component.Value}  ({p.Part.Name})" : "";
+
+    /// <summary>The footprints the selected part can have: those with a pad for every pin, the default first.</summary>
+    public IReadOnlyList<FootprintChoice> FootprintChoices
+    {
+        get
+        {
+            if (Editor?.SelectedPart is not { } selected) return [];
+            var fallback = Footprints.Find(Footprints.DefaultFor(selected.Part, selected.Component));
+            var choices = new List<FootprintChoice> { new(null, $"Default: {fallback?.Name ?? "none"}") };
+            foreach (var f in Footprints.Presets.Where(f => selected.Part.Symbol.Pins.All(pin => f.PadsFor(pin.Number, pin.Name).Count > 0)))
+            {
+                choices.Add(new(f.Id, f.Name));
+            }
+            if (Editor.Layout?.Find(selected.Component.Id)?.Footprint is { } chosen && choices.All(c => c.Id != chosen))
+            {
+                choices.Add(new(chosen, Footprints.Find(chosen)?.Name ?? chosen));
+            }
+            return choices;
+        }
+    }
+
+    public FootprintChoice? SelectedFootprint
+    {
+        get
+        {
+            var chosen = Editor?.SelectedPart is { } p ? Editor.Layout?.Find(p.Component.Id)?.Footprint : null;
+            return FootprintChoices.FirstOrDefault(c => c.Id == chosen);
+        }
+        set
+        {
+            if (value is null || Editor?.SelectedPart is not { } p || Editor.Layout is not { } layout) return;
+            if (layout.Find(p.Component.Id)?.Footprint != value.Id) _schematic.Do(LayoutEdits.SetFootprint(layout.Id, p.Component.Id, value.Id));
+        }
+    }
+
+    public bool SelectedPartLocked
+    {
+        get => Editor?.SelectedPart is { } p && Editor.Layout?.Find(p.Component.Id)?.Locked == true;
+        set
+        {
+            if (Editor?.SelectedPart is { } p && Editor.Layout is { } layout) _schematic.Do(LayoutEdits.SetLocked(layout.Id, [p.Component.Id], value));
+        }
+    }
+
+    /// <summary>"12 of 14 nets connected", for the ribbon.</summary>
+    public string Progress => Editor?.Analysis is { } a
+        ? $"{a.Nets.Count(n => n.IsComplete)} of {a.Nets.Length} nets done" + (a.Unplaced.IsEmpty ? "" : $", {a.Unplaced.Length} to place")
+        : "";
+
+    private void OnEditorChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(LayoutEditor.SelectedPart) or nameof(LayoutEditor.Analysis)) Refresh();
+        if (e.PropertyName == nameof(LayoutEditor.Hint)) OnPropertyChanged(nameof(EditorHint));
+    }
+
+    // The tabs follow the project's layouts (new, deleted, renamed, undone); a new document starts on the schematic.
+    private void Sync(bool reset)
+    {
+        var project = _schematic.Project;
+        if (reset)
+        {
+            foreach (var view in Views.Where(v => !v.IsSchematic).ToList()) Views.Remove(view);
+        }
+        foreach (var view in Views.Where(v => v.Editor is { } e && project.FindLayout(e.LayoutId) is null).ToList())
+        {
+            if (Selected == view) Selected = _schematicView;
+            Views.Remove(view);
+        }
+        for (var i = 0; i < project.Layouts.Length; ++i)
+        {
+            var layout = project.Layouts[i];
+            var view = Views.FirstOrDefault(v => v.Editor?.LayoutId == layout.Id);
+            if (view is null)
+            {
+                view = new DocumentView(layout.Name, new LayoutEditor(_schematic, layout.Id));
+                Views.Insert(Math.Min(i + 1, Views.Count), view);
+            }
+            view.Name = layout.Name;
+        }
+        if (reset) Selected = _schematicView;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        Tray.Clear();
+        if (Editor is { Analysis: { } analysis, Layout: { } layout })
+        {
+            foreach (var id in analysis.Unplaced)
+            {
+                if (_schematic.Project.Schematic.Find(id) is not { } c) continue;
+                Tray.Add(new TrayItem(id, c.Designator, c.Value, BoardAnalysis.FootprintOf(_schematic.Project, layout, c)?.Name ?? "?"));
+            }
+        }
+        OnPropertyChanged(nameof(TrayIsEmpty));
+        OnPropertyChanged(nameof(LayoutName));
+        OnPropertyChanged(nameof(BoardColumns));
+        OnPropertyChanged(nameof(BoardRows));
+        OnPropertyChanged(nameof(BoardSize));
+        OnPropertyChanged(nameof(HasPartSelection));
+        OnPropertyChanged(nameof(SelectedPartTitle));
+        OnPropertyChanged(nameof(FootprintChoices));
+        OnPropertyChanged(nameof(SelectedFootprint));
+        OnPropertyChanged(nameof(SelectedPartLocked));
+        OnPropertyChanged(nameof(Progress));
+    }
+}
