@@ -44,6 +44,15 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 - [ ] Replace the reference waveforms with ngspice output (M10, or when ngspice is at hand)
 - **M2 exit met** (with the ngspice caveat above): all three goal circuits run live and match their references
 
+## M3: perfboard layout
+- [x] Model: layouts in the project (file format v2), footprints by id (PerfCad's generators + tube sockets,
+      transformer, wire pads), default footprints for every built-in part, board analysis (connectivity, net status,
+      ratsnest, DRC001–DRC013), layout edits
+- [ ] Layout editor: tabs, board canvas, tray, place/drag/rotate, traces and jumpers, ratsnest, nets and DRC panels
+- [ ] Autorouter (rip-up, keeps manual wires), quick place and auto layout (from PerfCad)
+- [ ] Artwork on the board (colour bands, polarity, pin 1), printable top and mirrored solder side (SVG/PDF 1:1)
+- [ ] The three goal circuits laid out and routed with zero DRC errors (in the samples)
+
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,
       net renaming in properties, DC voltage source part, sample circuits in `samples/` and the Examples menu

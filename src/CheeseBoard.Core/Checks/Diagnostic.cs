@@ -23,8 +23,11 @@ public sealed record Diagnostic(Severity Severity, string Code, string Message, 
     /// <summary>The components involved (to select them).</summary>
     public ImmutableArray<ComponentId> Components { get; init; } = [];
 
-    /// <summary>The wires, labels and ports involved.</summary>
+    /// <summary>The wires, labels and ports involved (on a layout: its wires).</summary>
     public ImmutableArray<ElementId> Elements { get; init; } = [];
+
+    /// <summary>On a layout, the holes to mark.</summary>
+    public ImmutableArray<GridPoint> Holes { get; init; } = [];
 }
 
 /// <summary>A check over a project: ERC now, layout DRC and simulation sanity later.</summary>

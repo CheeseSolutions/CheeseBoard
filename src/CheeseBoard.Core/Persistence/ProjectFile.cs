@@ -8,7 +8,8 @@ namespace CheeseBoard.Core.Persistence;
 
 /// <summary>
 /// The native file format, <c>.cheeseboard</c>: a zip of JSON. <c>manifest.json</c> (format, schema version, app
-/// version, name), <c>library.json</c> (every part the project uses) and <c>schematic.json</c>. Older schema versions
+/// version, name, layout order), <c>library.json</c> (every part the project uses), <c>schematic.json</c> and
+/// <c>layouts/&lt;id&gt;.json</c> per layout. Older schema versions
 /// are migrated on load (<see cref="Migrations"/>); a newer one is refused rather than half-read.
 /// </summary>
 public static class ProjectFile
@@ -20,25 +21,39 @@ public static class ProjectFile
     public const string Extension = ".cheeseboard";
 
     /// <summary>The schema version this build writes.</summary>
-    public const int CurrentVersion = 1;
+    public const int CurrentVersion = 2;
 
     private const string ManifestEntry = "manifest.json";
     private const string LibraryEntry = "library.json";
     private const string SchematicEntry = "schematic.json";
 
+    private const string LayoutFolder = "layouts/";
+
     /// <summary>
     /// The migrations: entry <c>i</c> turns a version <c>i + 1</c> file into version <c>i + 2</c>, on the parsed JSON of
     /// its entries (by entry name). Each version bump adds one, with sample files of the old version in the tests.
     /// </summary>
-    internal static IReadOnlyList<Action<Dictionary<string, JsonNode?>>> Migrations { get; } = [];
+    internal static IReadOnlyList<Action<Dictionary<string, JsonNode?>>> Migrations { get; } =
+    [
+        // 1 → 2: layouts arrived; a version 1 file has none, so nothing changes.
+        _ => { },
+    ];
 
     /// <summary>Writes a project to a stream.</summary>
     public static void Save(Project project, Stream stream, string appVersion)
     {
         using var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true);
-        Write(zip, ManifestEntry, new Manifest(FormatName, CurrentVersion, appVersion, project.Name), ProjectJsonContext.Default.Manifest);
+        Write(zip, ManifestEntry, new Manifest(FormatName, CurrentVersion, appVersion, project.Name) { Layouts = [.. project.Layouts.Select(l => l.Id)] },
+            ProjectJsonContext.Default.Manifest);
         Write(zip, LibraryEntry, project.Library, ProjectJsonContext.Default.ImmutableArrayPart);
         Write(zip, SchematicEntry, project.Schematic, ProjectJsonContext.Default.Schematic);
+        var components = project.Schematic.Components.Select(c => c.Id).ToHashSet();
+        foreach (var layout in project.Layouts)
+        {
+            // Parts whose component left the schematic leave the layout too.
+            Write(zip, LayoutFolder + layout.Id.Value.ToString("N") + ".json", layout with { Parts = layout.Parts.RemoveAll(p => !components.Contains(p.Component)) },
+                ProjectJsonContext.Default.Layout);
+        }
     }
 
     /// <summary>
@@ -104,7 +119,8 @@ public static class ProjectFile
             var manifest = Read(entries, ManifestEntry, ProjectJsonContext.Default.Manifest);
             var library = Read(entries, LibraryEntry, ProjectJsonContext.Default.ImmutableArrayPart);
             var schematic = Read(entries, SchematicEntry, ProjectJsonContext.Default.Schematic);
-            return Validate(new Project(manifest.Name, library, schematic));
+            var layouts = manifest.Layouts.Select(id => Read(entries, LayoutFolder + id.Value.ToString("N") + ".json", ProjectJsonContext.Default.Layout));
+            return Validate(new Project(manifest.Name, library, schematic) { Layouts = [.. layouts] });
         }
         catch (Exception e) when (e is InvalidDataException or JsonException or InvalidOperationException or FormatException)
         {
@@ -140,9 +156,17 @@ public static class ProjectFile
             if (!parts.Contains(c.PartId)) throw new ProjectFileException($"{c.Designator} uses the part '{c.PartId}', which the file does not contain.");
             if (!ids.Add(c.Id.Value)) throw new ProjectFileException($"The project file has the id {c.Id} twice.");
         }
-        foreach (var id in s.Wires.Select(w => w.Id).Concat(s.Labels.Select(l => l.Id)).Concat(s.Ports.Select(p => p.Id)))
+        foreach (var id in s.Wires.Select(w => w.Id).Concat(s.Labels.Select(l => l.Id)).Concat(s.Ports.Select(p => p.Id))
+            .Concat(project.Layouts.Select(l => l.Id)).Concat(project.Layouts.SelectMany(l => l.Wires.Select(w => w.Id))))
         {
             if (!ids.Add(id.Value)) throw new ProjectFileException($"The project file has the id {id} twice.");
+        }
+        foreach (var layout in project.Layouts)
+        {
+            if (layout.Parts.Select(p => p.Component).Distinct().Count() != layout.Parts.Length)
+            {
+                throw new ProjectFileException($"The layout {layout.Name} lists a part twice.");
+            }
         }
         return project;
     }

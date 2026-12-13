@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.Library;
 
 namespace CheeseBoard.Core.Documents;
@@ -13,6 +14,29 @@ namespace CheeseBoard.Core.Documents;
 public sealed record Project(string Name, ImmutableArray<Part> Library, Schematic Schematic)
 {
     public static Project Empty { get; } = new("Untitled", [], Schematic.Empty);
+
+    /// <summary>The physical layouts (perfboards), in tab order.</summary>
+    public ImmutableArray<Layout> Layouts { get; init; } = [];
+
+    /// <summary>A layout by id, or null.</summary>
+    public Layout? FindLayout(ElementId id)
+    {
+        foreach (var layout in Layouts)
+        {
+            if (layout.Id == id) return layout;
+        }
+        return null;
+    }
+
+    /// <summary>The project with a layout replaced (by id) or added.</summary>
+    public Project WithLayout(Layout layout)
+    {
+        for (var i = 0; i < Layouts.Length; ++i)
+        {
+            if (Layouts[i].Id == layout.Id) return this with { Layouts = Layouts.SetItem(i, layout) };
+        }
+        return this with { Layouts = Layouts.Add(layout) };
+    }
 
     /// <summary>A part by id, or null.</summary>
     public Part? FindPart(string id)

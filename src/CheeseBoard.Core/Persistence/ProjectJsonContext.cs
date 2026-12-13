@@ -10,7 +10,11 @@ namespace CheeseBoard.Core.Persistence;
 /// <param name="Version">The schema version the file was written with.</param>
 /// <param name="App">The version of the app that wrote it, for diagnostics.</param>
 /// <param name="Name">The project name.</param>
-internal sealed record Manifest(string Format, int Version, string App, string Name);
+internal sealed record Manifest(string Format, int Version, string App, string Name)
+{
+    /// <summary>The layouts' ids in tab order: each is in <c>layouts/&lt;id&gt;.json</c>.</summary>
+    public ImmutableArray<ElementId> Layouts { get; init; } = [];
+}
 
 /// <summary>The source-generated JSON contract of the native file format (no reflection).</summary>
 [JsonSourceGenerationOptions(
@@ -24,4 +28,5 @@ internal sealed record Manifest(string Format, int Version, string App, string N
 [JsonSerializable(typeof(Editing.ClipboardData))]
 [JsonSerializable(typeof(Schematic))]
 [JsonSerializable(typeof(ImmutableArray<Part>))]
+[JsonSerializable(typeof(Layouts.Layout))]
 internal sealed partial class ProjectJsonContext : JsonSerializerContext;
