@@ -1,16 +1,173 @@
 # Architecture
 
-The generated template's shape. The domain architecture (schematic model, layouts, simulation, 3D, formats) is
-being planned from `work/initial-brief.md` and is written here once agreed.
+CheeseBoard is a hobbyist electronics CAD: one schematic, several physical layouts (perfboard, stripboard, breadboard,
+PCB), live simulation, checks and a 3D view. This page is the agreed design (2026-12-13); milestones are in
+[milestones.md](milestones.md), file formats in [formats.md](formats.md). Progress is tracked in `work/status.md`;
+update this page when the code diverges from it.
 
-```
-CheeseBoard.App ──► CheeseBoard.Core
-CheeseBoard.Cli ──► CheeseBoard.Core
-```
+## Principles
+- **Domain first.** Everything except drawing lives in headless projects that the CLI and tests drive.
+- **One source of truth.** The schematic owns parts and connectivity; layouts own only physical facts and refer to
+  schematic parts by stable IDs. Nets, ratsnest, diagnostics and the simulation netlist are derived, never stored.
+- **Immutable documents.** Every edit makes a new snapshot; undo, background analysis and automation (placer,
+  router) work on snapshots safely.
+- **Self-contained files.** A project embeds every part it uses and opens identically everywhere.
+- **Untrusted input.** Importers parse into a separate model with per-item warnings and never half-apply; scripts in
+  someone else's project run only after the user trusts the file.
 
-- **CheeseBoard.Core**: the domain. No UI references; AOT-compatible; this is the app's API.
-- **CheeseBoard.App**: `Program` runs the updater's startup hooks, then `AppMain` composes the app from the CheeseHub
-  runtime packages: `AppPaths` (folders), `AppLog` (rolling log), `JsonSettingsStore<Settings>` (settings),
-  `UpdateFlow` (updates); then Avalonia starts `App` (CheeseTheme: the suite palette and accent) and `MainWindow`
-  (CheeseSolutions.Avalonia window chrome, `WindowPlacement`, update banner and What's new) on `MainViewModel`.
-- **CheeseBoard.Cli**: a command line over the Core.
+## Projects
+```
+CheeseBoard.App ───┬──► CheeseBoard.Simulation ──► CheeseBoard.Core
+CheeseBoard.Cli ───┤──► CheeseBoard.Formats ─────► CheeseBoard.Core
+                   └──► CheeseBoard.Scripting ───► CheeseBoard.Core   (M5)
+```
+| Project | Contents | Dependencies |
+|---|---|---|
+| `CheeseBoard.Core` | Document model, edits and history, library and part definitions, connectivity and netlist derivation, schematic ↔ layout sync, checks (ERC/DRC), layout kinds, placers and routers, 3D model generation (meshes), the native file format | none beyond the BCL |
+| `CheeseBoard.Formats` | Importers and exporters behind `IImporter`/`IExporter`: SPICE netlist, KiCad netlist, glTF/STL/3MF, BOM, printable layout (SVG/PDF); later STEP, Gerber, KiCad libraries, LTspice, DIYLC, Falstad | Core |
+| `CheeseBoard.Simulation` | `ISimulationEngine`, the SpiceSharp adapter, device models (incl. Koren tubes as behavioural sources), the live simulation loop, probes and scopes | Core, SpiceSharp (MIT), SpiceSharpBehavioral |
+| `CheeseBoard.Scripting` (M5) | The Roslyn host and the public scripting API (part behaviours, parametric footprints and 3D, macros) | Core, Simulation, Roslyn |
+| `CheeseBoard.App` | Avalonia UI: shell, canvas framework, schematic and layout editors, simulation overlays, 3D view | everything above |
+| `CheeseBoard.Cli` | `cheeseboard check / netlist / export / simulate` over the same API (also the end-to-end test of the goal) | Core, Formats, Simulation |
+
+Each project with logic gets a test project (`tests/`). Dependencies point inward; the Core never knows about the
+UI or a file format other than its own.
+
+## Units and geometry
+- Internal length unit: integer **nanometres** (`long`), as KiCad does. This makes it exact for both 0.1" and metric
+  grids, with no float drift in comparisons.
+- Grid layouts (perfboard, stripboard, breadboard) also use integer hole coordinates (PerfCad's `GridPoint`). The
+  grid pitch per board (2.54 mm default) converts between the two.
+- Schematic grid: 1.27 mm (50 mil), with pins snapped to it.
+
+## Document model
+```
+Project
+├── Library            embedded copies of every part used (self-contained file)
+├── Schematic          single sheet now; hierarchical sheets later
+│   ├── Components     Id (GUID), PartRef, Designator, Values, Position, Rotation, Mirror
+│   ├── Wires, Junctions, NetLabels, PowerSymbols, Texts
+│   └── (Nets)         derived, never stored
+├── Layouts[]          Id, Name, Kind (Perfboard | Stripboard | Breadboard | Pcb), BoardSpec
+│   ├── Placements     ComponentId → footprint variant, position, rotation, side, locked
+│   ├── Connections    kind-specific: traces, solder bridges, jumpers, track cuts, wire links, pcb tracks/vias
+│   └── Annotations    texts, dimensions
+└── SimulationSetup    probes, scopes, interactive controls (switch states, pot positions), sources
+```
+- **Immutable records** with immutable collections (structural sharing), as in PerfCad. An edit is a pure function
+  `Project → Project`, described by an `IEdit` with a name for the undo menu. `History` keeps the snapshots and merges
+  drags into one step.
+- **Stable IDs everywhere.** Layouts and simulation refer to `ComponentId` and `PinRef(ComponentId, PinNumber)`,
+  never to designators. Designators are annotation, and renaming R3 breaks nothing.
+- **Derived data is cached per snapshot** (connectivity, nets, ratsnest, diagnostics). Because snapshots are
+  immutable, the cache key is the snapshot reference.
+
+## Schematic ↔ layout sync
+- After every schematic edit, each layout computes a `SchematicDiff`: components added, removed, part or footprint
+  changed, and pins re-netted.
+- Rules: added parts go to the layout's "unplaced" tray. Removed parts leave the board, and their now-dangling wires
+  are flagged, not deleted. Re-netted pins make the affected connections show up as errors in the layout's DRC
+  and ratsnest.
+- Layouts never change the schematic. Pin and gate swaps and back-annotation (designator renumbering by board
+  position) are explicit commands.
+
+## Library and parts
+- A **part** = metadata (name, category, keywords), parameters (value with E-series and tolerance, power rating,
+  pinout variant), a **symbol**, **footprints** keyed by layout kind, **artwork** for each footprint, a **3D model**
+  and a **simulation model** (ideal, or a SPICE model/subcircuit).
+- Most symbols, footprints, artwork and 3D models come from **parametric generators** in code. They are ported and
+  extended from PerfCad: axial standing/flat at different spans, radial, DIP-n, TO-92 with pinout variants, TO-220,
+  pots, jacks, tube sockets (noval/octal), transformers, headers and terminals. Data parts are JSON that names a
+  generator plus parameters, or gives explicit geometry.
+- Three sources: built in, user library (`AppPaths` data folder), and embedded in the project. The project copy
+  always wins, so a file opens identically everywhere.
+- **Real-world parts** carry a SPICE model (2N3904, BC549, J201, 2N5457, TL072, 12AX7, EL84, ...). **Ideal parts**
+  carry an ideal model. One symbol can offer both ("ideal op-amp" or "TL072").
+
+## Checks
+`ICheck` produces `Diagnostic(severity, code, message, refs)`. Diagnostics are shown in a panel, on the canvas, and
+from `cheeseboard check`. Severity can be overridden per project.
+- **ERC (M1):** floating or unconnected pins, single-pin nets, a net with several outputs or power sources shorted,
+  power pins not connected, a missing value or model, duplicate designators, components with no footprint for a
+  layout kind.
+- **Layout DRC (M3):** unrouted nets, shorts, hole conflicts, overlapping parts, off-board parts, lead-span
+  violations, and the layout's netlist differing from the schematic.
+- **Simulation sanity (M2):** nodes with no DC path to ground, a voltage-source loop, overdriven parts (power
+  dissipation against the rating, shown live).
+
+## Simulation
+- `ISimulationEngine` takes a **simulation netlist**: the derived nets plus each part's model, compiled into the
+  engine's circuit. It exposes `Step(dt)`, `SetParameter(componentId, name, value)` (a pot, a switch) and reading of
+  node voltages and branch currents.
+- **SpiceSharp** is the first engine. Tubes use Koren triode/pentode equations as behavioural sources, and output
+  transformers use coupled inductors.
+- **Live loop** on a background thread. It advances the transient in chunks paced to wall-clock time with a speed
+  factor (Falstad-style), publishes an immutable frame (voltages, currents, time) about 60 times a second, and takes
+  parameter changes between chunks. The UI draws voltage colours on wires, animated current dots and live readouts,
+  and **scopes** (ring buffers per probe) in a dockable panel.
+- Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes.
+- An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, ngspice output stored in test data
+  validates SpiceSharp.
+- **Risk:** SpiceSharp's transient analysis expects a fixed stop time, so an endless, interruptible, parameter-changing
+  loop has to be proven first (spike in M0). The fallback is our own stepping loop over SpiceSharp's device
+  behaviours.
+
+## Layout kinds
+`ILayoutKind` defines a board's spec (grid or free), connection types, rules (DRC), the placer and router it offers,
+its renderer, and its 3D construction.
+- **Perfboard (M3):** PerfCad's model. Bottom bare-wire traces and solder bridges, top jumpers, the grid A*
+  autorouter with rip-up, auto layout search, and a mirrored solder-side view with hole labels.
+- **Stripboard (M8)**, **Breadboard (M9)**, **PCB (M11):** each brings its own connection model and router.
+  Stripboard: fixed strips, track cuts and wire links. Breadboard: 5-hole rows and rails, ICs straddling the gap,
+  jumper wires. PCB: layers, pads, tracks, vias, zones, clearance DRC; Freerouting through Specctra DSN/SES optional.
+
+## Rendering and UI
+- The **shell** is the suite template's `MainWindow` with documents as tabs (Schematic, "Perfboard 1", "3D", ...)
+  and dockable panels: library, properties, checks, nets, scopes.
+- A **canvas framework** shared by every 2D editor: a custom Avalonia control drawing straight to `DrawingContext`
+  (Skia underneath), with pan and zoom, grids, hit testing, selection, and tools as state machines (place, wire, move,
+  route). Scene items are built from the immutable snapshot, so redraws are cheap and the code has no view-model
+  per wire. Colours come from the theme, as the rules require. Part artwork is generated, not stored as bitmaps.
+- **3D view:** OpenGL through Avalonia's `OpenGlControlBase` with Silk.NET (CheeseCAD's choice, so we can share
+  experience). It shows orbit, pan and zoom over the mesh that the Core generates.
+- View-models with compiled bindings wrap panels and dialogs. The canvases are not MVVM-per-item.
+
+## Native file format (`.cheeseboard`)
+- A zip containing `manifest.json` (format, schema version, app version, project name), `library.json` (every part
+  used), `schematic.json`; later `layouts/<id>.json` (M3), `simulation.json` (M2) and `scripts/` (M5).
+- System.Text.Json with source generation (kept even without AOT: fast and explicit). Each schema version has a
+  migration step, and stored sample files from every version are tested to open.
+- Atomic save, autosave to the cache folder every few minutes, and an offer to recover on the next start after a
+  crash.
+
+## Scripting *(planned, M5)*
+- Roslyn C# scripts against a small, versioned public API (`CheeseBoard.Scripting.Api`). Uses:
+  - **part behaviours** for the simulator, such as a custom device, a digital block or an LFO chip;
+  - **parametric generators** for symbols, footprints, artwork and 3D;
+  - **macros** for automation, like CheeseCAD's API.
+- Scripts are compiled once and cached by content hash. Scripts in someone else's project file run only after the
+  user trusts that file, because a script is code with full user rights.
+- The API is LGPL or MIT with a GPLv3 §7 exception in the host (hub ADR 0002), so scripts and part packs can be
+  under any licence.
+
+## Publishing: no Native AOT
+Roslyn scripting (a user decision, 2026-12-13) needs the JIT, so CheeseBoard publishes like CheeseCAD: self-contained,
+untrimmed. This is a recorded exception to the suite standard (`cheese.json` → `exceptions`, the hub's app profile).
+Compiled bindings and source-generated JSON stay the rule.
+
+## Alternatives considered
+- **Simulation engines:** SpiceSharp (MIT, managed, steppable from C#) is first; ngspice as a shared library (BSD-3:
+  reference accuracy, AC/`.op`, XSPICE) is an optional second engine (M10); a home-grown Falstad-style MNA engine was
+  rejected as the main engine because device-model accuracy (BJT, JFET, tubes) would be ours to own.
+- **Programmable parts:** an expression mini-language, Lua or WASM plugins were considered for an AOT app; Roslyn won
+  once AOT was dropped.
+- **3D:** bundling OCCT (as CheeseCAD does) is too heavy for what is boxes, cylinders and extrusions; meshes are
+  generated in the Core, STEP is written by our own small B-rep writer (M7).
+- **PerfCad** (the author's earlier perfboard CAD) is the source of the ported domain pieces (geometry, connectivity,
+  footprint generators, netlist I/O, router, auto layout); its UI is not reused.
+
+## Defaults agreed with the plan
+- A single schematic sheet until after the maturity goal; hierarchical sheets later.
+- Documents as tabs with dockable panels (a docking library such as Dock.Avalonia is evaluated in M1).
+- Built-in parts are generated in code; no KiCad libraries ship (until M6 import, which avoids CC-BY-SA notices).
+- Sample projects for the three goal circuits live in `samples/` and double as end-to-end tests.

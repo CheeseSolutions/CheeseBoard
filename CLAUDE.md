@@ -7,13 +7,11 @@ breadboard or PCB (several layouts per schematic), simulate it interactively, ch
 export the finished board in 3D (e.g. for enclosure design in CheeseCAD). Stack: .NET 11, C#, Native AOT, Avalonia
 with CheeseSolutions.Avalonia (suite theme, icons, window chrome, update banner).
 
-## Status: planning
-The app is a freshly generated template; nothing domain-specific exists yet. **Start with `work/initial-brief.md`**:
-the user's brief and the initial task (research on reliability and extensibility, import/export formats,
-architecture, milestones, questions for the user). Write the results as `work/` plans first; ask the user about
-anything vague before deciding it; move agreed conclusions into `docs/` (`architecture.md`, and e.g. `formats.md`,
-`milestones.md`). Maturity goal: design a class-A amp or a vibrato pedal, simulate it, lay it out on a perfboard and
-export a 3D model and a standard netlist.
+## Status: M0 (foundations)
+The design is in `docs/architecture.md`, the milestones in `docs/milestones.md`, the formats in `docs/formats.md`;
+progress in `work/status.md`. Maturity goal (end of M4): design a class-A amp (transistor and tube) and a JFET/BJT
+vibrato, simulate them live, lay them out on a perfboard and export a 3D model and a SPICE and KiCad netlist.
+Domain pieces are ported from PerfCad (`~/Development/PerfCad`, the author's earlier perfboard CAD); its UI is not.
 
 The suite's rules for working here (git, checks, CI, releases) are in `.claude/suite.md`, imported above; the
 `cheesehub` Claude Code plugin (`.claude/settings.json`) brings the suite's skills.
