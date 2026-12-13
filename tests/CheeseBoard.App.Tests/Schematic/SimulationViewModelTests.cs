@@ -51,6 +51,34 @@ public sealed class SimulationViewModelTests
     }
 
     [Fact]
+    public void The_probe_tool_puts_nets_on_the_scope_and_samples_arrive()
+    {
+        var editor = new SchematicEditor(Example.All.Single(e => e.File == "class-a-transistor.cheeseboard").Load());
+        using var sim = new SimulationViewModel(editor);
+        editor.SelectTool(SchematicTool.Probe);
+        var label = editor.Project.Schematic.Labels.Single(l => l.Name == "OUT");
+        editor.PointerPressed(label.Position, CheeseBoard.Core.Geometry.Units.FromMm(0.5), EditorModifiers.None);
+        Assert.Equal(["OUT"], sim.Probes.Select(p => p.Net));
+        Assert.True(sim.ScopeOpen);
+        sim.ToggleProbe("+9V");
+        Assert.Equal([("OUT", 0), ("+9V", 1)], editor.ProbedNets);
+
+        sim.Timebase = sim.Timebases[0];
+        sim.Speed = sim.Speeds[1];
+        sim.IsRunning = true;
+        PollUntil(sim, () => sim.Trace.Times.Length > 50);
+        Assert.Equal(["OUT", "+9V"], sim.Trace.Probes);
+        Assert.All(sim.Trace.Values[1], v => Assert.Equal(9, v, 3));
+
+        // Clicking a probed net again takes it off, and the colour is free for the next.
+        editor.PointerPressed(label.Position, CheeseBoard.Core.Geometry.Units.FromMm(0.5), EditorModifiers.None);
+        sim.ToggleProbe("GND");
+        Assert.Equal([("+9V", 1), ("GND", 0)], editor.ProbedNets);
+        sim.RemoveProbeCommand.Execute(sim.Probes[0]);
+        Assert.Equal(["GND"], sim.Probes.Select(p => p.Net));
+    }
+
+    [Fact]
     public void A_circuit_that_cannot_run_stops_with_the_reason()
     {
         var editor = new SchematicEditor(CheeseBoard.Core.Documents.Project.Empty);

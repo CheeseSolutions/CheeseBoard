@@ -30,7 +30,11 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
       canvas: SIMULATE tab and title-bar Run (F5), pause, speed, voltage-coloured wires, hover readouts, Controls panel,
       wheel over a pot; edits restart it keeping the knobs. Publish +11 MB (Roslyn via SpiceSharp-Parser): budgets +10
 - [ ] Click a switch on the canvas to flip it; drag on a pot's symbol
-- [ ] Scopes panel and probes; current dots; signal generator settings
+- [x] Scope: Probe tool (click nets on and off), a bottom panel with a lane per probe in the theme's series colours,
+      timebase 1 ms to 2 s; the live loop samples the probed nets evenly (`ScopeBuffer`)
+- [ ] Current dots; signal generator settings beyond the value text
+- [ ] The vibrato example's LFO reaches the JFETs as only about 50 mV, distorted (seen on the scope): rework its depth
+      and the oscillator's level with the reference waveforms
 - [ ] Reference waveforms (ngspice) for the three goal circuits
 
 ## UI pass (after the first human test, 2026-12-13)

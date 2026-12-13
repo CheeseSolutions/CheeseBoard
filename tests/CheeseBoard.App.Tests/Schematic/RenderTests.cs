@@ -65,9 +65,13 @@ public sealed class RenderTests : IDisposable
     {
         var sim = viewModel.Document.Simulation;
         sim.Speed = sim.Speeds[0];
+        sim.Timebase = sim.Timebases[4];
+        sim.ToggleProbe("LFO");
+        sim.ToggleProbe("OUT");
         sim.IsRunning = true;
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while (viewModel.Document.Editor.Frame is not { WarmingUp: false } || sim.Controls.Count == 0)
+        while (viewModel.Document.Editor.Frame is not { WarmingUp: false } || sim.Controls.Count == 0 || sim.Trace.Times.Length == 0
+            || sim.Trace.Times[^1] - sim.Trace.Times[0] < 0.45)
         {
             Assert.True(DateTime.UtcNow < deadline, sim.Status);
             Thread.Sleep(20);

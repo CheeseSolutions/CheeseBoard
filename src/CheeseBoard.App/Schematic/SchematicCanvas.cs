@@ -289,6 +289,7 @@ public sealed class SchematicCanvas : Control
             DrawDocument(context, editor, project, palette);
             DrawToolOverlay(context, editor, palette);
             if (editor.ShowDiagnostics) DrawDiagnostics(context, editor, palette);
+            DrawProbes(context, editor, project);
         }
         if (editor.Frame is { } frame && _hover is { } hover) DrawReadout(context, project, frame, hover, palette);
         if (editor.RubberBand is { } band)
@@ -475,6 +476,21 @@ public sealed class SchematicCanvas : Control
         var box = new Rect(at.X - 6, at.Y - formatted.Height - 3, formatted.Width + 12, formatted.Height + 6);
         dc.DrawRectangle(palette.Body, new Pen(palette.Grid, 1), box, 4, 4);
         dc.DrawText(formatted, new Point(at.X, at.Y - formatted.Height));
+    }
+
+    // A dot in its trace colour on the middle of the longest wire of each probed net (or on its label).
+    private void DrawProbes(DrawingContext dc, SchematicEditor editor, Project project)
+    {
+        foreach (var (net, colour) in editor.ProbedNets)
+        {
+            var brush = this.TryFindResource(ScopeView.ColourKey(colour), ActualThemeVariant, out var v) && v is IBrush b ? b : Brushes.Gray;
+            var wire = project.Schematic.Wires.Where(w => _netlist.ElementNets.GetValueOrDefault(w.Id) == net)
+                .OrderByDescending(w => Math.Abs(w.B.X - w.A.X) + Math.Abs(w.B.Y - w.A.Y)).FirstOrDefault();
+            var at = wire is not null ? new CorePoint((wire.A.X + wire.B.X) / 2, (wire.A.Y + wire.B.Y) / 2)
+                : project.Schematic.Labels.FirstOrDefault(l => l.Name == net)?.Position;
+            if (at is null) continue;
+            dc.DrawEllipse(brush, new Pen(Palette.Resolve(this).Background, 0.25), Mm(at.Value), 0.8, 0.8);
+        }
     }
 
     // A ring at each problem, coloured by severity, with the worst on top.
