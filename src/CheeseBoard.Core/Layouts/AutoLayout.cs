@@ -1,0 +1,551 @@
+using System.Collections.Immutable;
+using System.Diagnostics;
+using System.Globalization;
+using CheeseBoard.Core.Connectivity;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Geometry;
+
+namespace CheeseBoard.Core.Layouts;
+
+/// <summary>Options of <see cref="AutoLayout"/>.</summary>
+public sealed record AutoLayoutOptions
+{
+    /// <summary>How long to search. The cancellation token can also stop it early.</summary>
+    public TimeSpan TimeLimit { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>The most place-and-route rounds (mainly for tests).</summary>
+    public int MaxRounds { get; init; } = int.MaxValue;
+
+    /// <summary>Placement moves tried per round before the result is routed.</summary>
+    public int MovesPerRound { get; init; } = 4000;
+
+    /// <summary>Parallel workers; 0 picks one per core (at most 8).</summary>
+    public int Workers { get; init; }
+
+    /// <summary>The random seed. With one worker and a round limit the search is reproducible.</summary>
+    public int Seed { get; init; } = 2026;
+
+    /// <summary>Allow jumpers when routing.</summary>
+    public bool AllowJumpers { get; init; } = true;
+
+    /// <summary>Net orderings the router tries per round.</summary>
+    public int RouteAttempts { get; init; } = 6;
+
+    /// <summary>The score of one unrouted net, in holes of wire.</summary>
+    public double UnroutedPenalty { get; init; } = 250;
+
+    /// <summary>The score of one jumper, in holes of wire.</summary>
+    public double JumperPenalty { get; init; } = 20;
+
+    /// <summary>The score per square hole of the area the parts span. Higher means more compact layouts.</summary>
+    public double Compactness { get; init; } = 0.05;
+}
+
+/// <summary>How good a routed layout is. Lower <see cref="Total"/> is better.</summary>
+/// <param name="UnroutedNets">Nets that are not complete (including nets of parts that did not fit).</param>
+/// <param name="Jumpers">Jumpers (manual ones too).</param>
+/// <param name="WireLength">The total length of traces and jumpers, in holes.</param>
+/// <param name="Area">The area of the bounding box of all parts, in square holes.</param>
+/// <param name="Total">The weighted total.</param>
+public sealed record LayoutScore(int UnroutedNets, int Jumpers, double WireLength, double Area, double Total)
+{
+    /// <summary>A short summary for people.</summary>
+    public string Summary =>
+        (UnroutedNets == 0 ? "all nets routed" : string.Create(CultureInfo.InvariantCulture, $"{UnroutedNets} net(s) unrouted"))
+        + string.Create(CultureInfo.InvariantCulture, $", {Jumpers} jumper(s), {WireLength:0} holes of wire");
+
+    public override string ToString() => Summary;
+}
+
+/// <summary>A progress report of a running <see cref="AutoLayout"/> search.</summary>
+/// <param name="Round">Rounds finished so far.</param>
+/// <param name="Elapsed">The time since the start.</param>
+/// <param name="Best">The best layout so far, placed and routed.</param>
+/// <param name="BestScore">Its score.</param>
+/// <param name="Improved">True if this report carries a new best layout.</param>
+public sealed record AutoLayoutProgress(int Round, TimeSpan Elapsed, Layout Best, LayoutScore BestScore, bool Improved);
+
+/// <summary>The outcome of an <see cref="AutoLayout"/> search.</summary>
+/// <param name="Layout">The best layout, placed and routed (the input layout with the placements and wires below).</param>
+/// <param name="Placements">
+/// The placements of the parts the search moved or placed; apply them with <see cref="LayoutEdits.SetPlacements"/>.
+/// </param>
+/// <param name="Wires">Every autorouted wire of the best layout; apply them with <see cref="LayoutEdits.ReplaceAutoWires"/>.</param>
+/// <param name="Score">Its score.</param>
+/// <param name="InitialScore">The score of the starting layout (unplaced parts quick placed, then routed).</param>
+/// <param name="Rounds">Place-and-route rounds made.</param>
+/// <param name="Elapsed">How long the search took.</param>
+public sealed record AutoLayoutResult(Layout Layout, IReadOnlyDictionary<ComponentId, BoardPlacement> Placements, ImmutableArray<BoardWire> Wires,
+    LayoutScore Score, LayoutScore InitialScore, int Rounds, TimeSpan Elapsed);
+
+/// <summary>
+/// Auto everything: searches for a placement that routes well. Each round perturbs the best layout so far by simulated
+/// annealing on a fast estimate (air wire length and crossings, spacing, compactness), routes it with the
+/// <see cref="Autorouter"/> and scores the real result (unrouted nets, jumpers, wire length, area). The search runs on
+/// several cores until the time limit or cancellation. Locked parts and parts with manual wiring stay where they are;
+/// manual wires are kept, autorouted ones redone.
+/// </summary>
+public static class AutoLayout
+{
+    /// <summary>Runs the search. Cancelling stops it and returns the best layout so far (it does not throw).</summary>
+    /// <exception cref="ArgumentException">The project has no such layout.</exception>
+    public static AutoLayoutResult Run(Project project, ElementId layout, AutoLayoutOptions? options = null, IProgress<AutoLayoutProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        options ??= new AutoLayoutOptions();
+        var clock = Stopwatch.StartNew();
+        var netlist = SchematicNetlist.Compute(project);
+        var start = Autorouter.RipUp(project, PlaceableParts.LayoutOf(project, layout), netlist, null);
+        var model = new Model(project, start, netlist, options);
+        var placed = QuickPlacer.Place(project, start, netlist, model.MovableComponents);
+        var initialPlacements = model.Placements(placed);
+        model.SetMovable(initialPlacements);
+
+        Candidate initial;
+        try
+        {
+            initial = model.RouteAndScore(initialPlacements, options.Seed, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            // Not even the first routing finished: the quick placement, unrouted.
+            var unrouted = model.Apply(initialPlacements, []);
+            initial = new(initialPlacements, unrouted, [], model.Score(unrouted));
+        }
+        var best = initial;
+        var gate = new object();
+        var rounds = 0;
+        var workers = options.Workers > 0 ? options.Workers : Math.Clamp(Environment.ProcessorCount, 1, 8);
+        if (model.MovableCount == 0) workers = 0;
+        progress?.Report(new(0, clock.Elapsed, best.Layout, best.Score, Improved: true));
+
+        bool KeepGoing() => !cancellationToken.IsCancellationRequested && clock.Elapsed < options.TimeLimit && Volatile.Read(ref rounds) < options.MaxRounds;
+
+        void Work(int worker)
+        {
+            var rng = new Random(unchecked(options.Seed + worker * 7919));
+            var annealer = new Annealer(model, rng);
+            while (KeepGoing())
+            {
+                Candidate from;
+                lock (gate) from = best;
+                // Mostly refine the best layout gently; sometimes shake it up to escape local minima.
+                var temperature = rng.NextDouble() switch
+                {
+                    < 0.45 => 0.4,
+                    < 0.75 => 1.5,
+                    < 0.92 => 4,
+                    _ => 12,
+                };
+                var placements = annealer.Anneal(from.Placements, temperature, options.MovesPerRound, cancellationToken);
+                if (cancellationToken.IsCancellationRequested) break;
+                Candidate candidate;
+                try
+                {
+                    candidate = model.RouteAndScore(placements, rng.Next(), cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                var round = Interlocked.Increment(ref rounds);
+                var improved = false;
+                lock (gate)
+                {
+                    if (candidate.Score.Total < best.Score.Total - 1e-9)
+                    {
+                        best = candidate;
+                        improved = true;
+                    }
+                }
+                if (improved || round % 4 == 0)
+                {
+                    Candidate snapshot;
+                    lock (gate) snapshot = best;
+                    progress?.Report(new(round, clock.Elapsed, snapshot.Layout, snapshot.Score, improved));
+                }
+            }
+        }
+
+        if (workers == 1) Work(0);
+        else if (workers > 1) Task.WaitAll([.. Enumerable.Range(0, workers).Select(w => Task.Factory.StartNew(() => Work(w), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))]);
+
+        return new(best.Layout, model.MovedPlacements(best.Placements), best.Wires, best.Score, initial.Score, rounds, clock.Elapsed);
+    }
+
+    private sealed record Candidate(BoardPlacement?[] Placements, Layout Layout, ImmutableArray<BoardWire> Wires, LayoutScore Score);
+
+    /// <summary>The fixed data of a search: parts, their footprints and nets, and which parts may move.</summary>
+    private sealed class Model
+    {
+        private readonly Project _project;
+        private readonly Layout _start;
+        private readonly Netlist _netlist;
+        private readonly AutoLayoutOptions _options;
+        private readonly List<PlaceablePart> _parts;
+
+        public Model(Project project, Layout start, Netlist netlist, AutoLayoutOptions options)
+        {
+            _project = project;
+            _start = start;
+            _netlist = netlist;
+            _options = options;
+            Board = start.Board;
+            _parts = PlaceableParts.Collect(project, start, netlist);
+            var manualHoles = start.Wires.Where(w => w.Origin == WireOrigin.Manual).SelectMany(w => w.Holes).ToHashSet();
+            ManualHoles = manualHoles;
+            var netIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+            Pads = new GridPoint[_parts.Count][];
+            PadNets = new int[_parts.Count][];
+            Bounds = new Rect2[_parts.Count];
+            Movable = new bool[_parts.Count];
+            var movable = new HashSet<ComponentId>();
+            for (var i = 0; i < _parts.Count; ++i)
+            {
+                var part = _parts[i];
+                Pads[i] = [.. part.Footprint.Pads.Select(p => p.Offset)];
+                PadNets[i] = [.. part.PadNets.Select(net => net is null ? -1 : netIndex.TryGetValue(net, out var ni) ? ni : netIndex[net] = netIndex.Count)];
+                Bounds[i] = part.Footprint.Bounds;
+                var wired = part.Placement is { } pl && Pads[i].Any(o => manualHoles.Contains(pl.Apply(o)));
+                if (!part.Locked && !wired)
+                {
+                    Movable[i] = true;
+                    movable.Add(part.Component);
+                }
+            }
+            NetCount = netIndex.Count;
+            MovableComponents = movable;
+        }
+
+        public BoardSpec Board { get; }
+
+        /// <summary>Holes of manual wires: a lead there would join whatever the wire carries.</summary>
+        public HashSet<GridPoint> ManualHoles { get; }
+
+        public GridPoint[][] Pads { get; }
+
+        public int[][] PadNets { get; }
+
+        public Rect2[] Bounds { get; }
+
+        public bool[] Movable { get; }
+
+        public int NetCount { get; }
+
+        public double Compactness => _options.Compactness;
+
+        public IReadOnlySet<ComponentId> MovableComponents { get; }
+
+        public int[] MovableIndices { get; private set; } = [];
+
+        public int MovableCount => MovableIndices.Length;
+
+        public int PartCount => _parts.Count;
+
+        /// <summary>Every part's placement: as it was, or as the quick placer put it.</summary>
+        public BoardPlacement?[] Placements(Dictionary<ComponentId, BoardPlacement> placed) =>
+            [.. _parts.Select(p => placed.TryGetValue(p.Component, out var at) ? at : p.Placement)];
+
+        /// <summary>After the unplaced parts got a first spot; parts that still did not fit stay out of the search.</summary>
+        public void SetMovable(BoardPlacement?[] placements) =>
+            MovableIndices = [.. Enumerable.Range(0, PartCount).Where(i => Movable[i] && placements[i] is not null)];
+
+        /// <summary>The placements of the movable parts.</summary>
+        public Dictionary<ComponentId, BoardPlacement> MovedPlacements(BoardPlacement?[] placements)
+        {
+            var result = new Dictionary<ComponentId, BoardPlacement>();
+            foreach (var i in MovableIndices)
+            {
+                if (placements[i] is { } p) result[_parts[i].Component] = p;
+            }
+            return result;
+        }
+
+        public Rect2 BoundsAt(int part, BoardPlacement placement) => placement.Apply(Bounds[part]);
+
+        public bool InsideBoard(Rect2 r) => PlaceableParts.InsideBoard(r, Board);
+
+        /// <summary>The start layout with the placements and the manual wires plus the given auto wires.</summary>
+        public Layout Apply(BoardPlacement?[] placements, ImmutableArray<BoardWire> autoWires)
+        {
+            var layout = _start;
+            for (var i = 0; i < _parts.Count; ++i)
+            {
+                if (!Movable[i] || placements[i] is not { } p) continue;
+                var part = layout.Find(_parts[i].Component) ?? new(_parts[i].Component, null, null);
+                layout = layout.WithPart(part with { Placement = p });
+            }
+            return layout with { Wires = [.. _start.Wires.Where(w => w.Origin == WireOrigin.Manual), .. autoWires] };
+        }
+
+        public Candidate RouteAndScore(BoardPlacement?[] placements, int seed, CancellationToken ct)
+        {
+            var placed = Apply(placements, []);
+            var routing = Autorouter.Route(_project, placed, _netlist, new AutorouteOptions
+            {
+                AllowJumpers = _options.AllowJumpers,
+                Attempts = _options.RouteAttempts,
+                Seed = seed,
+            }, ct);
+            var routed = placed with { Wires = [.. placed.Wires, .. routing.Wires] };
+            return new(placements, routed, routing.Wires, Score(routed));
+        }
+
+        public LayoutScore Score(Layout layout)
+        {
+            var analysis = BoardAnalysis.Analyze(_project, layout, _netlist);
+            var unrouted = analysis.Nets.Count(n => !n.IsComplete);
+            var jumpers = 0;
+            var length = 0.0;
+            foreach (var wire in layout.Wires)
+            {
+                switch (wire)
+                {
+                    case Trace t:
+                        length += t.Length;
+                        break;
+                    case Jumper j:
+                        length += j.Length;
+                        ++jumpers;
+                        break;
+                }
+            }
+            Rect2? span = null;
+            foreach (var part in analysis.Placed)
+            {
+                var b = part.Placement.Apply(part.Footprint.Bounds);
+                span = span is { } s ? s.Union(b) : b;
+            }
+            var area = span is { } a ? a.Width * a.Height : 0;
+            var total = unrouted * _options.UnroutedPenalty + jumpers * _options.JumperPenalty + length + area * _options.Compactness;
+            return new(unrouted, jumpers, length, area, total);
+        }
+    }
+
+    /// <summary>Simulated annealing on a fast placement estimate. Not thread-safe: one per worker.</summary>
+    private sealed class Annealer(Model model, Random rng)
+    {
+        private const double CrossingCost = 4;
+        private const double CrowdingCost = 1.5;
+
+        private readonly List<GridPoint>[] _netHoles = [.. Enumerable.Range(0, model.NetCount).Select(_ => new List<GridPoint>())];
+        private readonly List<(GridPoint A, GridPoint B, int Net)> _edges = [];
+        private BoardPlacement?[] _current = [];
+        private Rect2[] _bounds = [];
+
+        public BoardPlacement?[] Anneal(BoardPlacement?[] start, double temperature, int moves, CancellationToken ct)
+        {
+            _current = (BoardPlacement?[])start.Clone();
+            _bounds = new Rect2[_current.Length];
+            for (var i = 0; i < _current.Length; ++i)
+            {
+                if (_current[i] is { } p) _bounds[i] = model.BoundsAt(i, p);
+            }
+            if (model.MovableCount == 0) return _current;
+
+            var cost = Cost();
+            var bestCost = cost;
+            var best = (BoardPlacement?[])_current.Clone();
+            var span = Math.Max(model.Board.Columns, model.Board.Rows);
+            for (var step = 0; step < moves; ++step)
+            {
+                if ((step & 255) == 0 && ct.IsCancellationRequested) break;
+                var progress = (double)step / moves;
+                var t = temperature * Math.Pow(0.02, progress);
+                var radius = Math.Max(1, (int)Math.Round(span * 0.35 * Math.Min(1, t / 4) * (1 - progress) + 1));
+
+                var a = model.MovableIndices[rng.Next(model.MovableCount)];
+                var oldA = _current[a]!.Value;
+                var b = -1;
+                BoardPlacement oldB = default;
+                BoardPlacement newA;
+                BoardPlacement newB = default;
+                var kind = rng.NextDouble();
+                if (kind < 0.6)
+                {
+                    newA = oldA with { Position = oldA.Position + new GridPoint(rng.Next(-radius, radius + 1), rng.Next(-radius, radius + 1)) };
+                }
+                else if (kind < 0.8 || model.MovableCount < 2)
+                {
+                    newA = RotateAroundCentre(a, oldA, rng.Next(2) == 0);
+                }
+                else
+                {
+                    do b = model.MovableIndices[rng.Next(model.MovableCount)]; while (b == a);
+                    oldB = _current[b]!.Value;
+                    newA = MoveCentreTo(a, oldA, _bounds[b].Center);
+                    newB = MoveCentreTo(b, oldB, _bounds[a].Center);
+                }
+                if (newA == oldA && b < 0) continue;
+
+                var oldBoundsA = _bounds[a];
+                var oldBoundsB = b >= 0 ? _bounds[b] : default;
+                Set(a, newA);
+                if (b >= 0) Set(b, newB);
+                if (IsValid(a) && (b < 0 || IsValid(b)))
+                {
+                    var next = Cost();
+                    var delta = next - cost;
+                    if (delta <= 0 || rng.NextDouble() < Math.Exp(-delta / Math.Max(t, 1e-6)))
+                    {
+                        cost = next;
+                        if (cost < bestCost - 1e-9)
+                        {
+                            bestCost = cost;
+                            best = (BoardPlacement?[])_current.Clone();
+                        }
+                        continue;
+                    }
+                }
+                _current[a] = oldA;
+                _bounds[a] = oldBoundsA;
+                if (b >= 0)
+                {
+                    _current[b] = oldB;
+                    _bounds[b] = oldBoundsB;
+                }
+            }
+            // At a low temperature the end state is good; at a high one, return the best seen.
+            return temperature < 1 ? best : (BoardPlacement?[])_current.Clone();
+        }
+
+        private void Set(int part, BoardPlacement placement)
+        {
+            _current[part] = placement;
+            _bounds[part] = model.BoundsAt(part, placement);
+        }
+
+        private BoardPlacement RotateAroundCentre(int part, BoardPlacement placement, bool clockwise)
+        {
+            var rotated = placement with { Rotation = clockwise ? placement.Rotation.Clockwise() : placement.Rotation.CounterClockwise() };
+            return MoveCentreTo(part, rotated, _bounds[part].Center);
+        }
+
+        private BoardPlacement MoveCentreTo(int part, BoardPlacement placement, Vec2 centre)
+        {
+            var c = model.BoundsAt(part, placement).Center;
+            return placement with { Position = placement.Position + (centre - c).Round() };
+        }
+
+        private bool IsValid(int part)
+        {
+            var r = _bounds[part];
+            if (!model.InsideBoard(r)) return false;
+            if (model.ManualHoles.Count > 0 && _current[part] is { } at)
+            {
+                foreach (var pad in model.Pads[part])
+                {
+                    if (model.ManualHoles.Contains(at.Apply(pad))) return false;
+                }
+            }
+            for (var i = 0; i < _current.Length; ++i)
+            {
+                if (i != part && _current[i] is not null && _bounds[i].Overlaps(r)) return false;
+            }
+            return true;
+        }
+
+        // Air wire length (a Manhattan spanning tree per net), crossings between air wires of different nets, crowding
+        // (parts closer than one free row of holes) and the spanned area.
+        private double Cost()
+        {
+            foreach (var list in _netHoles) list.Clear();
+            _edges.Clear();
+            Rect2? span = null;
+            for (var i = 0; i < _current.Length; ++i)
+            {
+                if (_current[i] is not { } p) continue;
+                span = span is { } s ? s.Union(_bounds[i]) : _bounds[i];
+                var pads = model.Pads[i];
+                var nets = model.PadNets[i];
+                for (var k = 0; k < pads.Length; ++k)
+                {
+                    if (nets[k] >= 0) _netHoles[nets[k]].Add(p.Apply(pads[k]));
+                }
+            }
+
+            var cost = 0.0;
+            for (var n = 0; n < _netHoles.Length; ++n) cost += Mst(n);
+
+            var crossings = 0;
+            for (var i = 0; i < _edges.Count; ++i)
+            {
+                for (var j = i + 1; j < _edges.Count; ++j)
+                {
+                    if (_edges[i].Net != _edges[j].Net && Cross(_edges[i].A, _edges[i].B, _edges[j].A, _edges[j].B)) ++crossings;
+                }
+            }
+            cost += crossings * CrossingCost;
+
+            for (var i = 0; i < _current.Length; ++i)
+            {
+                if (_current[i] is null) continue;
+                var a = _bounds[i].Inflate(0.5);
+                for (var j = i + 1; j < _current.Length; ++j)
+                {
+                    if (_current[j] is null) continue;
+                    var b = _bounds[j].Inflate(0.5);
+                    var w = Math.Min(a.Max.X, b.Max.X) - Math.Max(a.Min.X, b.Min.X);
+                    var h = Math.Min(a.Max.Y, b.Max.Y) - Math.Max(a.Min.Y, b.Min.Y);
+                    if (w > 1e-6 && h > 1e-6) cost += CrowdingCost * Math.Max(w, h);
+                }
+            }
+
+            if (span is { } area) cost += area.Width * area.Height * model.Compactness;
+            return cost;
+        }
+
+        private double Mst(int net)
+        {
+            var holes = _netHoles[net];
+            var n = holes.Count;
+            if (n < 2) return 0;
+            var dist = n <= 256 ? stackalloc int[n] : new int[n];
+            var from = n <= 256 ? stackalloc int[n] : new int[n];
+            var done = n <= 256 ? stackalloc bool[n] : new bool[n];
+            for (var i = 1; i < n; ++i)
+            {
+                dist[i] = GridPoint.Manhattan(holes[0], holes[i]);
+                from[i] = 0;
+            }
+            done[0] = true;
+            var total = 0;
+            for (var added = 1; added < n; ++added)
+            {
+                var best = -1;
+                for (var i = 0; i < n; ++i)
+                {
+                    if (!done[i] && (best < 0 || dist[i] < dist[best])) best = i;
+                }
+                done[best] = true;
+                total += dist[best];
+                if (holes[from[best]] != holes[best]) _edges.Add((holes[from[best]], holes[best], net));
+                for (var i = 0; i < n; ++i)
+                {
+                    if (done[i]) continue;
+                    var d = GridPoint.Manhattan(holes[best], holes[i]);
+                    if (d < dist[i])
+                    {
+                        dist[i] = d;
+                        from[i] = best;
+                    }
+                }
+            }
+            return total;
+        }
+
+        // True if the open segments ab and cd properly cross (shared ends do not count).
+        private static bool Cross(GridPoint a, GridPoint b, GridPoint c, GridPoint d)
+        {
+            if (a == c || a == d || b == c || b == d) return false;
+            var d1 = Orient(c, d, a);
+            var d2 = Orient(c, d, b);
+            var d3 = Orient(a, b, c);
+            var d4 = Orient(a, b, d);
+            return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+        }
+
+        private static long Orient(GridPoint a, GridPoint b, GridPoint c) =>
+            (long)(b.X - a.X) * (c.Y - a.Y) - (long)(b.Y - a.Y) * (c.X - a.X);
+    }
+}
