@@ -22,4 +22,5 @@ public enum PinType
 /// <param name="Position">The connection point (the outer end of the pin), symbol-local, on the schematic grid.</param>
 /// <param name="Inner">Where the pin line meets the body, symbol-local.</param>
 /// <param name="Type">The electrical type.</param>
-public sealed record SymbolPin(string Number, string Name, Point Position, Point Inner, PinType Type = PinType.Passive);
+/// <param name="NameVisible">True to draw the name inside the body (IC boxes).</param>
+public sealed record SymbolPin(string Number, string Name, Point Position, Point Inner, PinType Type = PinType.Passive, bool NameVisible = false);

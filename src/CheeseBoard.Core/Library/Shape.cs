@@ -26,7 +26,8 @@ public enum Fill
 public abstract record Shape;
 
 /// <summary>An open polyline (a closed one repeats its first point).</summary>
-public sealed record PolylineShape(ImmutableArray<Point> Points, Fill Fill = Fill.None) : Shape;
+/// <param name="Width">The line width, or 0 for the standard symbol line.</param>
+public sealed record PolylineShape(ImmutableArray<Point> Points, Fill Fill = Fill.None, long Width = 0) : Shape;
 
 /// <summary>An axis-aligned rectangle.</summary>
 public sealed record RectShape(Rect Rect, Fill Fill = Fill.None) : Shape;
