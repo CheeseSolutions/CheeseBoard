@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The simulator: the schematic compiled (through the SPICE netlist) into a SpiceSharp circuit, run live. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="CheeseBoard.Simulation.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- SpiceSharp, SpiceSharpBehavioral and the netlist reader (all MIT). -->
+    <PackageReference Include="SpiceSharp-Parser" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
+    <ProjectReference Include="..\CheeseBoard.Formats\CheeseBoard.Formats.csproj" />
+  </ItemGroup>
+</Project>

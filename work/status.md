@@ -5,7 +5,7 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 ## Now: M0, foundations
 - [x] Native AOT exception (CheeseBoard #4, CheeseHub #2)
 - [x] Projects: Formats and its tests
-- [ ] Projects: Simulation (with M2)
+- [x] Projects: Simulation (M2)
 - [x] Port from PerfCad: geometry, union-find, value parsing (#5); symbol generators (#8)
 - [ ] Port from PerfCad: s-expressions, KiCad netlist I/O (with Formats); footprint generators (M3)
 - [x] Document model, `Edit`/`History`, derived nets (#6); native file format v1, atomic save (#7)
@@ -22,6 +22,14 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
       the samples pass
 - [x] Autosave and recovery, recent files, copy and paste (Ctrl+C/X/V)
 - [ ] Check the samples' netlists in real ngspice (not installed here; SpiceSharp stands in for now)
+
+## M2: live simulation
+- [x] Engine: `CircuitSimulation` (SPICE export into SpiceSharp, endless transient, pots and switches while running,
+      operating-point or power-on start); `cheeseboard-cli simulate`; tests against hand calculations
+- [ ] Live loop thread and the canvas: run/pause/speed, voltage colours, hover readouts, draggable pots, clickable
+      switches
+- [ ] Scopes panel and probes; current dots; signal generator settings
+- [ ] Reference waveforms (ngspice) for the three goal circuits
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

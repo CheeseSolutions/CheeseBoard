@@ -21,9 +21,19 @@ public sealed class SpiceNetlistExporter : IExporter
 
     public string Extension => ".cir";
 
-    public ExportResult Export(Project project) => new Writer(project).Write();
+    public ExportResult Export(Project project)
+    {
+        var netlist = Write(project);
+        return new(netlist.Text, netlist.Warnings);
+    }
 
-    private sealed class Writer(Project project)
+    /// <summary>
+    /// The netlist with another analysis than <c>.op</c> (the simulator uses <c>.tran</c>), and the SPICE node each net
+    /// became.
+    /// </summary>
+    public static SpiceNetlist Write(Project project, string analysis = ".op") => new Writer(project, analysis).Write();
+
+    private sealed class Writer(Project project, string analysis)
     {
         private readonly StringBuilder _elements = new();
         private readonly List<string> _models = [];
@@ -32,7 +42,7 @@ public sealed class SpiceNetlistExporter : IExporter
         private readonly Dictionary<PinRef, string> _nodes = [];
         private readonly Netlist _netlist = SchematicNetlist.Compute(project);
 
-        public ExportResult Write()
+        public SpiceNetlist Write()
         {
             var netNodes = NameNodes();
             foreach (var c in project.Schematic.Components.OrderBy(c => c.Designator, DesignatorComparer.Instance))
@@ -46,8 +56,9 @@ public sealed class SpiceNetlistExporter : IExporter
             sb.Append(_elements);
             if (rails.Length > 0) sb.Append("* Supplies\n").Append(rails);
             if (_models.Count > 0) sb.Append("* Models\n").Append(string.Join('\n', _models)).Append('\n');
-            sb.Append("* Analysis: the operating point; for a time run use e.g. .tran 10u 50m\n.op\n.end\n");
-            return new(sb.ToString(), _warnings.ToImmutable());
+            sb.Append(analysis == ".op" ? "* Analysis: the operating point; for a time run use e.g. .tran 10u 50m\n" : "* Analysis\n");
+            sb.Append(analysis).Append("\n.end\n");
+            return new(sb.ToString(), _warnings.ToImmutable(), netNodes.ToImmutableDictionary());
         }
 
         /// <summary>A SPICE node per net (GND is 0), and one per unconnected pin.</summary>
@@ -240,11 +251,9 @@ public sealed class SpiceNetlistExporter : IExporter
         private void Potentiometer(SchematicComponent c, Part part, string[] n)
         {
             var total = ValueText.Parse(c.Value, Unit.Ohm) ?? ValueText.Parse(part.DefaultValue, Unit.Ohm) ?? 10e3;
-            var position = Position(c, 0.5);
-            // The ends of the track keep a little resistance so neither half is a short.
-            var min = Math.Max(total * 1e-4, 1e-3);
-            Line(Prefixed('R', c.Designator) + "_A", [n[0], n[1]], ValueText.FormatSpice(Math.Max(total * position, min)));
-            Line(Prefixed('R', c.Designator) + "_B", [n[1], n[2]], ValueText.FormatSpice(Math.Max(total * (1 - position), min)));
+            var (a, b) = PotHalves(total, Position(c, 0.5));
+            Line(Prefixed('R', c.Designator) + "_A", [n[0], n[1]], ValueText.FormatSpice(a));
+            Line(Prefixed('R', c.Designator) + "_B", [n[1], n[2]], ValueText.FormatSpice(b));
         }
 
         private double Position(SchematicComponent c, double fallback)
@@ -327,15 +336,30 @@ public sealed class SpiceNetlistExporter : IExporter
         }
     }
 
+    /// <summary>
+    /// The two halves of a pot (pin 1 to the wiper, the wiper to pin 3) at a position from 0 to 1. The ends of the track
+    /// keep a little resistance so neither half is a short.
+    /// </summary>
+    public static (double A, double B) PotHalves(double total, double position)
+    {
+        var min = Math.Max(total * 1e-4, 1e-3);
+        return (Math.Max(total * position, min), Math.Max(total * (1 - position), min));
+    }
+
+    /// <summary>A closed switch's resistance; an open one is <see cref="SwitchOpen"/> (never infinite: no floating nodes).</summary>
+    public const double SwitchClosed = 1e-3;
+
+    public const double SwitchOpen = 1e9;
+
     /// <summary>A SPICE element name: the designator, with the element letter in front unless it already starts with it.</summary>
-    internal static string Prefixed(char letter, string designator)
+    public static string Prefixed(char letter, string designator)
     {
         var name = Sanitize(designator);
         return name.Length > 0 && char.ToUpperInvariant(name[0]) == letter ? name : letter + name;
     }
 
     /// <summary>A name with only letters, digits and _ (+ becomes P and - N at the start: +9V is P9V).</summary>
-    internal static string Sanitize(string name)
+    public static string Sanitize(string name)
     {
         var sb = new StringBuilder();
         for (var i = 0; i < name.Length; ++i)
@@ -360,3 +384,9 @@ public sealed class SpiceNetlistExporter : IExporter
 
     private static string F(double v) => v.ToString("0.#########", CultureInfo.InvariantCulture);
 }
+
+/// <summary>A SPICE netlist and how the schematic maps onto it.</summary>
+/// <param name="Text">The netlist.</param>
+/// <param name="Warnings">What was guessed or left out.</param>
+/// <param name="Nodes">The SPICE node of each net, by net name (GND is 0).</param>
+public sealed record SpiceNetlist(string Text, ImmutableArray<string> Warnings, ImmutableDictionary<string, string> Nodes);

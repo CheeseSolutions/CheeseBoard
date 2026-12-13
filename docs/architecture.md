@@ -17,7 +17,7 @@ update this page when the code diverges from it.
 
 ## Projects
 ```
-CheeseBoard.App ───┬──► CheeseBoard.Simulation ──► CheeseBoard.Core
+CheeseBoard.App ───┬──► CheeseBoard.Simulation ──► CheeseBoard.Formats ──► CheeseBoard.Core
 CheeseBoard.Cli ───┤──► CheeseBoard.Formats ─────► CheeseBoard.Core
                    └──► CheeseBoard.Scripting ───► CheeseBoard.Core   (M5)
 ```
@@ -25,7 +25,7 @@ CheeseBoard.Cli ───┤──► CheeseBoard.Formats ─────► Che
 |---|---|---|
 | `CheeseBoard.Core` | Document model, edits and history, library and part definitions, connectivity and netlist derivation, schematic ↔ layout sync, checks (ERC/DRC), layout kinds, placers and routers, 3D model generation (meshes), the native file format | none beyond the BCL |
 | `CheeseBoard.Formats` | Importers and exporters behind `IImporter`/`IExporter`: SPICE netlist, KiCad netlist, glTF/STL/3MF, BOM, printable layout (SVG/PDF); later STEP, Gerber, KiCad libraries, LTspice, DIYLC, Falstad | Core |
-| `CheeseBoard.Simulation` | `ISimulationEngine`, the SpiceSharp adapter, device models (incl. Koren tubes as behavioural sources), the live simulation loop, probes and scopes | Core, SpiceSharp (MIT), SpiceSharpBehavioral |
+| `CheeseBoard.Simulation` | The simulator: the schematic compiled through the SPICE export into SpiceSharp (`CircuitSimulation`), the live simulation loop, probes and scopes | Core, Formats (its SPICE netlist and models), SpiceSharp, SpiceSharpBehavioral and SpiceSharp-Parser (all MIT) |
 | `CheeseBoard.Scripting` (M5) | The Roslyn host and the public scripting API (part behaviours, parametric footprints and 3D, macros) | Core, Simulation, Roslyn |
 | `CheeseBoard.App` | Avalonia UI: shell, canvas framework, schematic and layout editors, simulation overlays, 3D view | everything above |
 | `CheeseBoard.Cli` | `cheeseboard check / netlist / export / simulate` over the same API (also the end-to-end test of the goal) | Core, Formats, Simulation |
@@ -100,9 +100,13 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   dissipation against the rating, shown live).
 
 ## Simulation
-- `ISimulationEngine` takes a **simulation netlist**: the derived nets plus each part's model, compiled into the
-  engine's circuit. It exposes `Step(dt)`, `SetParameter(componentId, name, value)` (a pot, a switch) and reading of
-  node voltages and branch currents.
+- `CircuitSimulation` compiles a project through the **SPICE export** (`SpiceNetlistExporter.Write` with an endless
+  `.tran`), read by SpiceSharp-Parser into a SpiceSharp circuit, so the simulator and exported netlists share one
+  model library that the tests check. It exposes `AdvanceTo(t)`, `Voltage(net)` (by net name) and
+  `SetPosition(component, 0..1)` for pots and switches while it runs (set on the running behaviours, whose
+  parameters the reader cloned, then `Temperature()`). Branch currents come with current dots.
+- It starts at the operating point, or **power-on** (every capacitor empty, `uic`): oscillators need that, since
+  from an exact operating point nothing disturbs them.
 - **SpiceSharp** is the first engine. Tubes use Koren triode/pentode equations as behavioural sources, and output
   transformers use coupled inductors.
 - **Live loop** on a background thread. It advances the transient in chunks paced to wall-clock time with a speed
