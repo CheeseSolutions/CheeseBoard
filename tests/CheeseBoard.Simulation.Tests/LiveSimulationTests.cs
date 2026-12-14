@@ -41,6 +41,20 @@ public sealed class LiveSimulationTests
     }
 
     [Fact]
+    public void A_frame_carries_the_current_at_each_pin()
+    {
+        var project = Samples.Load("class-a-transistor.cheeseboard");
+        var q1 = project.Schematic.FindByDesignator("Q1")!.Id;
+        using var live = new LiveSimulation(project, speed: 0.05, warmUp: 0.2);
+        var frame = WaitFor(live, f => !f.WarmingUp);
+        // The stage idles near 1 mA: collector and emitter carry it, the base a hundredth.
+        var pins = frame.PinCurrents.Where(p => p.Key.Component == q1).Select(p => Math.Abs(p.Value)).Order().ToArray();
+        Assert.Equal(3, pins.Length);
+        Assert.InRange(pins[0], 1e-7, 1e-4);
+        Assert.InRange(pins[2], 3e-4, 3e-3);
+    }
+
+    [Fact]
     public void A_pot_turned_while_running_moves_the_circuit()
     {
         var project = Samples.Load("vibrato.cheeseboard");

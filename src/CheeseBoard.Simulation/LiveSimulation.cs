@@ -20,6 +20,9 @@ public sealed record SimulationFrame(double Time, ImmutableDictionary<string, do
 
     /// <summary>The current along each of <see cref="Segments"/>, in amperes, positive from A to B.</summary>
     public ImmutableArray<double> Currents { get; init; } = [];
+
+    /// <summary>The current into each part at each pin, in amperes (a tube's pins are not listed: its model hides them).</summary>
+    public IReadOnlyDictionary<PinRef, double> PinCurrents { get; init; } = ImmutableDictionary<PinRef, double>.Empty;
 }
 
 /// <summary>
@@ -172,12 +175,16 @@ public sealed class LiveSimulation : IDisposable
 
     private WireCurrentModel? _wires;
 
-    private void Publish(CircuitSimulation sim, double rate, bool warmingUp) =>
+    private void Publish(CircuitSimulation sim, double rate, bool warmingUp)
+    {
+        var pins = sim.PinCurrents();
         _latest = new SimulationFrame(sim.Time, sim.Voltages(), rate, warmingUp)
         {
             Segments = _wires?.Segments ?? [],
-            Currents = _wires is null ? [] : [.. _wires.Solve(sim.PinCurrents())],
+            Currents = _wires is null ? [] : [.. _wires.Solve(pins)],
+            PinCurrents = pins,
         };
+    }
 
     /// <summary>Stops the thread and waits for it.</summary>
     public void Dispose()

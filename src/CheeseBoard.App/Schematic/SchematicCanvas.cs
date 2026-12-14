@@ -364,7 +364,8 @@ public sealed class SchematicCanvas : Control
             // While it runs, pins and two-pin bodies show their voltages like the wires do (a selected part its selection).
             Func<Core.Library.SymbolPin, Color?>? pinColour = voltages is null || selected ? null
                 : pin => _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name is { } net ? voltages(net) : null;
-            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted, pinColour: pinColour);
+            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted, pinColour: pinColour,
+                conduction: pinColour is null || editor.Frame is not { } now ? null : Conduction(now, c, part));
             DrawComponentTexts(dc, c, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c),
                 [.. SchematicGeometry.PinEnds(project, c).Select(e => e.At)], palette);
         }
@@ -457,6 +458,27 @@ public sealed class SchematicCanvas : Control
             dc.DrawLine(pen, p + new Point(-1.3, -1.27), p + new Point(1.3, -1.27));
             DrawText(dc, net, p + new Point(0, -1.6), TextSize, brush, TextAnchor.Bottom);
         }
+    }
+
+    // How open a transistor is, for its symbol: from the resistance it presents between collector and emitter (drain
+    // and source) right now, on a scale of decades: 30 Ω or less is fully open, 1 MΩ or more is shut. A class-A stage
+    // sits about half way; a switch jumps between the ends. Null for anything but a transistor.
+    private (string First, string Second, double Open)? Conduction(SimulationFrame frame, SchematicComponent c, Core.Library.Part part)
+    {
+        if (part.Spice is not { Kind: Core.Library.SpiceKind.Bjt or Core.Library.SpiceKind.Jfet or Core.Library.SpiceKind.Mosfet, Pins.Length: >= 3 } spice) return null;
+        var (first, second) = (spice.Pins[0], spice.Pins[2]);
+        double? Voltage(string name) => part.Symbol.Pins.FirstOrDefault(p => p.Name == name) is { } pin
+            && _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name is { } net && double.IsFinite(frame.Voltage(net)) ? frame.Voltage(net) : null;
+        if (Voltage(first) is not { } v1 || Voltage(second) is not { } v2
+            || part.Symbol.Pins.FirstOrDefault(p => p.Name == first) is not { } through
+            || !frame.PinCurrents.TryGetValue(new PinRef(c.Id, through.Number), out var current))
+        {
+            return null;
+        }
+        var amps = Math.Abs(current);
+        if (amps < 1e-9) return (first, second, 0);
+        var ohms = Math.Max(Math.Abs(v1 - v2), 1e-6) / amps;
+        return (first, second, Math.Clamp((6 - Math.Log10(ohms)) / (6 - Math.Log10(30)), 0, 1));
     }
 
     // Each net's recent lowest and highest voltage, followed from frame to frame: what its signal swings between.

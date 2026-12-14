@@ -33,8 +33,11 @@ internal static class SymbolPainter
     /// <param name="pinColour">While simulating: the colour of a pin's voltage (null where it is unknown). Each pin is
     /// drawn in its own; a two-pin part's shapes take the colour of the pin they are nearer to (a capacitor's plates
     /// show which is positive), or the mix where they span both (a resistor's body).</param>
+    /// <param name="conduction">While simulating a transistor: its two main pins (collector and emitter, drain and
+    /// source) by name, and how open the path between them is, 0 to 1. The lines that belong to those pins are drawn
+    /// in their voltage colours, hair-thin and faint while it is shut and heavy while it conducts.</param>
     public static void DrawSymbol(DrawingContext dc, Symbol symbol, Transform placement, IBrush line, IBrush body, IBrush muted, bool showPinNumbers = true, double lineWidth = LineWidth,
-        Func<SymbolPin, Color?>? pinColour = null)
+        Func<SymbolPin, Color?>? pinColour = null, (string First, string Second, double Open)? conduction = null)
     {
         var pen = new Pen(line, lineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
         var ends = pinColour is not null && symbol.Pins.Length == 2 && pinColour(symbol.Pins[0]) is { } first && pinColour(symbol.Pins[1]) is { } second
@@ -42,6 +45,19 @@ internal static class SymbolPainter
             : ((CorePoint A, CorePoint B, Color First, Color Second)?)null;
         foreach (var shape in symbol.Shapes)
         {
+            if (conduction is { } path && pinColour is not null && shape is not CircleShape && Centre(shape) is { } middle)
+            {
+                // Each line belongs to the pin it lies nearest: the base's or gate's keep their weight, the main path's show the opening.
+                var pin = symbol.Pins.MinBy(p => Math.Pow(p.Inner.X - middle.X, 2) + Math.Pow(p.Inner.Y - middle.Y, 2));
+                if (pin is not null && pinColour(pin) is { } own)
+                {
+                    var main = pin.Name == path.First || pin.Name == path.Second;
+                    var brush = new ImmutableSolidColorBrush(own, main ? 0.4 + 0.6 * path.Open : 1);
+                    var width = main ? lineWidth * (0.55 + 2.2 * path.Open) : lineWidth;
+                    DrawShape(dc, shape, placement, new Pen(brush, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), brush, body);
+                    continue;
+                }
+            }
             if (ends is { } e && Centre(shape) is { } centre)
             {
                 // Where the shape lies between the two pins: near one, near the other, or across the middle.
