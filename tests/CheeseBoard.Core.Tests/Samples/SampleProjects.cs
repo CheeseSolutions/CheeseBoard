@@ -1,6 +1,7 @@
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Geometry;
+using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.Library;
 
 namespace CheeseBoard.Core.Tests.Samples;
@@ -36,6 +37,26 @@ internal static class SampleProjects
     }
 
     /// <summary>A 9 V source, a divider and an LED with its resistor: the smallest thing to look at.</summary>
+    /// <summary>
+    /// The sample with its perfboard: auto layout from scratch (one worker and a fixed number of rounds, so the result is
+    /// the same every time), on a board big enough for it.
+    /// </summary>
+    public static Project WithPerfboard(string file, Project project)
+    {
+        var board = file switch
+        {
+            "starter.cheeseboard" => new BoardSpec(20, 14),
+            "vibrato.cheeseboard" => new BoardSpec(48, 32),
+            _ => new BoardSpec(30, 20),
+        };
+        var layout = Layout.Create("Perfboard", board);
+        project = project.WithLayout(layout);
+        var options = new AutoLayoutOptions { Workers = 1, MaxRounds = 4, TimeLimit = TimeSpan.FromMinutes(5) };
+        var result = AutoLayout.Run(project, layout.Id, options);
+        project = LayoutEdits.SetPlacements(layout.Id, result.Placements).Apply(project);
+        return LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires).Apply(project);
+    }
+
     public static Project Starter()
     {
         var s = new Sketch("Starter");

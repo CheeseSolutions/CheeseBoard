@@ -3,6 +3,7 @@ using System.Reflection;
 using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.Persistence;
 using CheeseBoard.Core.Values;
 using CheeseBoard.Formats;
@@ -20,6 +21,10 @@ const string Usage = """
                                 a time simulation as CSV: time and the probed nets' voltages (default: the named nets)
       bom <file.cheeseboard> [-o <out>]
                                 the bill of materials as CSV
+      drc <file.cheeseboard> [--layout <name>]
+                                the design rules check of each layout (or one); exit code 1 on errors
+      board <file.cheeseboard> [--layout <name>] [-o <out.svg>]
+                                a layout's printable build sheet: both sides at 1:1 as SVG
       --version                 the version
     """;
 
@@ -67,6 +72,32 @@ switch (args)
         return Simulate(path, options);
     case ["bom", var path, .. var options]:
         return Export(path, "bom", Option(options, "-o"), ["bom"]);
+    case ["drc", var path, .. var options]:
+        {
+            var errors = 0;
+            var code = Run(path, project =>
+            {
+                var layouts = Layouts(project, Option(options, "--layout"));
+                foreach (var layout in layouts)
+                {
+                    var analysis = BoardAnalysis.Analyze(project, layout);
+                    Console.WriteLine($"{layout.Name}: {analysis.Nets.Count(n => n.IsComplete)} of {analysis.Nets.Length} nets done, {analysis.Placed.Length} parts placed");
+                    foreach (var d in analysis.Problems) Console.WriteLine($"  {d.Severity.ToString().ToLowerInvariant()} {d.Code}: {d.Message}");
+                    errors += analysis.Problems.Count(d => d.Severity == Severity.Error);
+                }
+                if (layouts.Count == 0) Console.WriteLine("No layouts");
+            });
+            return code != 0 ? code : errors > 0 ? 1 : 0;
+        }
+    case ["board", var path, .. var options]:
+        return Run(path, project =>
+        {
+            var layout = Layouts(project, Option(options, "--layout")).FirstOrDefault() ?? throw new ArgumentException("the project has no layout");
+            var result = new BoardSheetExporter(layout.Id).Export(project);
+            foreach (var warning in result.Warnings) Console.Error.WriteLine($"warning: {warning}");
+            if (Option(options, "-o") is { } output) File.WriteAllText(output, result.Text);
+            else Console.Write(result.Text);
+        });
     default:
         Console.Error.WriteLine(Usage);
         return 2;
@@ -115,6 +146,15 @@ int Simulate(string path, string[] options)
     }
 }
 
+// The project's layouts, or the one named (case ignored).
+static List<Layout> Layouts(Project project, string? name)
+{
+    if (name is null) return [.. project.Layouts];
+    return project.Layouts.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)) is { } layout
+        ? [layout]
+        : throw new ArgumentException($"no layout called {name}; the layouts are {string.Join(", ", project.Layouts.Select(l => l.Name))}");
+}
+
 static string? Option(string[] options, string name)
 {
     var i = Array.IndexOf(options, name);
@@ -149,5 +189,10 @@ static int Run(string path, Action<Project> action)
     {
         Console.Error.WriteLine($"{path}: {e.Message}");
         return 1;
+    }
+    catch (ArgumentException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 2;
     }
 }

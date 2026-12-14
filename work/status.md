@@ -53,8 +53,10 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 - [x] Autorouter (rip-up, keeps manual wires), quick place and auto layout (from PerfCad, #21): the four samples
       route completely (the vibrato needs 48×32)
 - [x] Artwork on the board (colour bands, polarity, pin 1, LED colour)
-- [ ] Printable top and mirrored solder side (SVG/PDF 1:1)
-- [ ] The three goal circuits laid out and routed with zero DRC errors (in the samples)
+- [x] Printable build sheet: component side and mirrored solder side at 1:1 as SVG (`BoardPrint`, LAYOUT > Build
+      sheet, `cheeseboard-cli board`); PDF left to the browser or Inkscape
+- [x] The three goal circuits (and the starter) laid out and routed with zero DRC errors or warnings, in the samples
+      (auto layout, written with `CHEESEBOARD_WRITE_SAMPLES=1`); `cheeseboard-cli drc`
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,
