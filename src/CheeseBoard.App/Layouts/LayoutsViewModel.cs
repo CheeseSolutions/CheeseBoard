@@ -67,11 +67,19 @@ public sealed partial class LayoutsViewModel : ObservableObject
 
     partial void OnSelectedChanged(DocumentView oldValue, DocumentView newValue)
     {
+        // A list box can take its selection away (Ctrl+click on the open tab): some tab is always open.
+        if (newValue is null)
+        {
+            Selected = oldValue is not null && Views.Contains(oldValue) ? oldValue : _schematicView;
+            return;
+        }
         if (oldValue?.Editor is { } old) old.PropertyChanged -= OnEditorChanged;
+        AutoStatus = "";
         if (newValue?.Editor is { } editor) editor.PropertyChanged += OnEditorChanged;
         OnPropertyChanged(nameof(Editor));
         OnPropertyChanged(nameof(IsSchematic));
         OnPropertyChanged(nameof(IsLayout));
+        OnPropertyChanged(nameof(IsBoard));
         OnPropertyChanged(nameof(EditorHint));
         OnPropertyChanged(nameof(SheetExporter));
         Refresh();
@@ -84,8 +92,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
 
     public bool IsLayout => Editor is not null;
 
-    /// <summary>The open layout's tool hint.</summary>
-    public string EditorHint => Editor?.Hint ?? "";
+    /// <summary>Whether the board editor shows: a layout is open, and not in 3D.</summary>
+    public bool IsBoard => IsLayout && !Show3D;
+
+    /// <summary>The open layout's tool hint, or how to move the 3D view.</summary>
+    public string EditorHint => Editor is null ? ""
+        : Show3D ? "Drag to turn the board · right-drag to move it · wheel to zoom · Home or double-click for the whole board · arrow keys turn"
+        : Editor.Hint;
 
     /// <summary>The current layout's unplaced parts.</summary>
     public ObservableCollection<TrayItem> Tray { get; } = [];
@@ -138,7 +151,9 @@ public sealed partial class LayoutsViewModel : ObservableObject
     [RelayCommand]
     private void Place(TrayItem? item)
     {
-        if (item is not null) Editor?.BeginPlace(item.Component);
+        if (item is null || Editor is null) return;
+        Show3D = false; // a part is put down on the board, not in the 3D view
+        Editor.BeginPlace(item.Component);
     }
 
     /// <summary>What the last automatic step did ("Routed 7 of 7 nets, 1 jumper"), or its progress.</summary>
@@ -176,7 +191,11 @@ public sealed partial class LayoutsViewModel : ObservableObject
         try
         {
             var result = await Task.Run(() => Autorouter.Route(project, layout.Id, new AutorouteOptions { RipUpAutoWires = true }));
-            if (!ReferenceEquals(project, _schematic.Project)) return; // edited meanwhile
+            if (!ReferenceEquals(project, _schematic.Project))
+            {
+                AutoStatus = "Routing dropped: the project changed meanwhile. Run it again.";
+                return;
+            }
             _schematic.Do(LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires));
             AutoStatus = result.IsComplete
                 ? $"Routed every net ({result.Jumpers} jumper{(result.Jumpers == 1 ? "" : "s")})"
@@ -203,7 +222,11 @@ public sealed partial class LayoutsViewModel : ObservableObject
         {
             var options = new AutoLayoutOptions { TimeLimit = TimeSpan.FromSeconds(15) };
             var result = await Task.Run(() => AutoLayout.Run(project, layout.Id, options, progress, cancel.Token));
-            if (!ReferenceEquals(project, _schematic.Project)) return;
+            if (!ReferenceEquals(project, _schematic.Project))
+            {
+                AutoStatus = "Auto layout dropped: the project changed meanwhile. Run it again.";
+                return;
+            }
             _schematic.Do(SchematicEditor.Combine("Auto layout",
                 LayoutEdits.SetPlacements(layout.Id, result.Placements, "Auto layout"),
                 LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires)));
@@ -220,7 +243,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool Show3D { get; set; }
 
-    partial void OnShow3DChanged(bool value) => OnPropertyChanged(nameof(Scene));
+    partial void OnShow3DChanged(bool value)
+    {
+        if (value) Editor?.Cancel();
+        OnPropertyChanged(nameof(Scene));
+        OnPropertyChanged(nameof(IsBoard));
+        OnPropertyChanged(nameof(EditorHint));
+    }
 
     private (Project Project, ElementId Layout, Scene3 Scene)? _scene;
 
@@ -241,12 +270,15 @@ public sealed partial class LayoutsViewModel : ObservableObject
     /// <summary>Asks where to save a 3D model (the window's file dialog); null means cancelled.</summary>
     public Func<string, IModelExporter, Task<string?>>? PickModelPath { get; set; }
 
+    /// <summary>The document's name for suggested file names (the file's, once saved); the project's own if unset.</summary>
+    public Func<string>? DocumentName { get; set; }
+
     /// <summary>Exports the open layout's 3D model in a format the user picks a file for.</summary>
     [RelayCommand]
     public async Task Export3DAsync(IModelExporter? exporter)
     {
         if (exporter is null || Editor?.Layout is not { } layout || PickModelPath is null) return;
-        if (await PickModelPath($"{_schematic.Project.Name} {layout.Name}", exporter) is not { } path) return;
+        if (await PickModelPath($"{DocumentName?.Invoke() ?? _schematic.Project.Name} {layout.Name}", exporter) is not { } path) return;
         Export3D(exporter, path);
     }
 

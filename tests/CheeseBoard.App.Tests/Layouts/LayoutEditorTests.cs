@@ -215,4 +215,42 @@ public sealed class LayoutEditorTests
     [Fact]
     public void Route_goes_diagonal_first() =>
         Assert.Equal([new(0, 0), new(3, 3), new(7, 3)], LayoutEditor.Route(new(0, 0), new(7, 3)));
+
+    [Fact]
+    public void Shift_dragging_an_area_adds_to_the_selection()
+    {
+        var first = PlaceFirst(3, 3);
+        var second = PlaceFirst(12, 9);
+        Click(3, 3);
+        Assert.Equal([first], Editor.SelectedParts);
+        // An area round the second part, starting on empty board.
+        Editor.PointerPressed(new Vec2(9.4, 6.4), EditorModifiers.Shift);
+        Editor.PointerMoved(new Vec2(17.6, 12.6));
+        Editor.PointerReleased(new Vec2(17.6, 12.6), EditorModifiers.Shift);
+        Assert.Equal(new[] { first, second }.ToHashSet(), Editor.SelectedParts.ToHashSet());
+        Editor.ClearSelection();
+        Assert.Empty(Editor.SelectedParts);
+    }
+
+    [Fact]
+    public void The_3d_view_takes_the_board_away_and_placing_a_part_brings_it_back()
+    {
+        Assert.True(_layouts.IsBoard);
+        Assert.Contains("Drag parts", _layouts.EditorHint, StringComparison.Ordinal);
+        _layouts.Show3D = true;
+        Assert.False(_layouts.IsBoard);
+        Assert.NotNull(_layouts.Scene);
+        Assert.Contains("turn the board", _layouts.EditorHint, StringComparison.Ordinal);
+        _layouts.PlaceCommand.Execute(_layouts.Tray[0]);
+        Assert.False(_layouts.Show3D);
+        Assert.Equal(LayoutTool.Place, Editor.Tool);
+    }
+
+    [Fact]
+    public void A_tab_is_always_open()
+    {
+        var layout = _layouts.Selected;
+        _layouts.Selected = null!;
+        Assert.Same(layout, _layouts.Selected);
+    }
 }

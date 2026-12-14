@@ -40,7 +40,11 @@ public sealed partial class LayoutEditor : ObservableObject
         Schematic = schematic;
         LayoutId = layoutId;
         schematic.PropertyChanged += OnSchematicChanged;
+        UpdateHint();
     }
+
+    /// <summary>The canvas's zoom and scroll for this layout, kept while another tab is open (null until first shown).</summary>
+    public (double Zoom, double X, double Y)? View { get; set; }
 
     /// <summary>Stops following the project (its tab is gone).</summary>
     public void Detach() => Schematic.PropertyChanged -= OnSchematicChanged;
@@ -208,7 +212,7 @@ public sealed partial class LayoutEditor : ObservableObject
         Invalidate();
     }
 
-    public void PointerReleased(Vec2 at)
+    public void PointerReleased(Vec2 at, EditorModifiers modifiers = EditorModifiers.None)
     {
         Cursor = at.Round();
         if (_dragging)
@@ -221,7 +225,9 @@ public sealed partial class LayoutEditor : ObservableObject
             var area = Rect2.FromPoints(band.A, band.B);
             var parts = analysis.Placed.Where(p => area.Contains(p.Body.Center)).Select(p => p.Component.Id);
             var wires = layout.Wires.Where(w => w.Holes.All(h => area.Contains(h))).Select(w => w.Id);
-            Select(parts, wires, add: false);
+            // With Shift the area adds to the selection.
+            if (modifiers.HasFlag(EditorModifiers.Shift)) Select(parts.Except(SelectedParts), wires.Except(SelectedWires), add: true);
+            else Select(parts, wires, add: false);
             RubberBand = null;
         }
         Invalidate();
@@ -268,6 +274,9 @@ public sealed partial class LayoutEditor : ObservableObject
         var allLocked = SelectedParts.All(id => layout.Find(id)?.Locked == true);
         Schematic.Do(LayoutEdits.SetLocked(layout.Id, SelectedParts, !allLocked));
     }
+
+    /// <summary>Selects nothing.</summary>
+    public void ClearSelection() => Select([], [], add: false);
 
     /// <summary>Selects everything on the board.</summary>
     public void SelectAll()
@@ -414,10 +423,10 @@ public sealed partial class LayoutEditor : ObservableObject
     {
         LayoutTool.Place => "Click a hole to put the part there · R rotate · Esc cancel",
         LayoutTool.Trace when TracePath.IsEmpty => "Click a hole to start bare wire (solder side)",
-        LayoutTool.Trace => "Click holes to bend; click a lead or wire (or double-click) to finish · Enter finish · Esc cancel",
+        LayoutTool.Trace => "Click holes to bend; click a lead or wire (or double-click) to finish · Enter finish · Esc drop it",
         LayoutTool.Jumper when JumperStart is null => "Click the hole where the jumper starts",
         LayoutTool.Jumper => "Click the hole where it ends · Esc cancel",
-        _ => "Drag parts and wires · R rotate · Del back to the tray · L lock · T trace · J jumper · F flip to the solder side",
+        _ => "Drag parts and wires · R rotate · Del back to the tray · L lock · T wire · J jumper · F flip to the solder side",
     };
 
     private void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);

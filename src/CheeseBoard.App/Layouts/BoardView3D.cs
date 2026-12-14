@@ -14,7 +14,7 @@ namespace CheeseBoard.App.Layouts;
 /// <summary>
 /// Shows a board's 3D model through the software <see cref="Rasterizer"/> (depth buffer, smooth light, supersampled;
 /// one sample a pixel while dragging, so turning stays quick) into a bitmap: no GPU context, so it renders in headless
-/// tests too. Left drag orbits, middle or right drag pans, the wheel zooms; Home resets the view.
+/// tests too. Left drag orbits, middle or right drag pans, the wheel zooms; Home or a double click resets the view.
 /// </summary>
 [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "A control is never disposed: the bitmap is freed when the view leaves the visual tree.")]
 public sealed class BoardView3D : Control
@@ -23,12 +23,15 @@ public sealed class BoardView3D : Control
 
     private const double DefaultYaw = -0.55;
     private const double DefaultPitch = 0.75;
+    private const double FieldOfView = 0.35;
 
     private Rasterizer? _rasterizer;
     private WriteableBitmap? _bitmap;
     private int[] _pixels = [];
     private Vec3 _target;
-    private double _radius = 50;
+    private double _distance = 125;
+    private (Vec3 Min, Vec3 Max) _bounds;
+    private bool _fit = true;
     private double _yaw = DefaultYaw;
     private double _pitch = DefaultPitch;
     private double _zoom = 1;
@@ -70,12 +73,34 @@ public sealed class BoardView3D : Control
     public void ResetView()
     {
         (_yaw, _pitch, _zoom) = (DefaultYaw, DefaultPitch, 1);
-        if (Scene is { } scene)
-        {
-            var (min, max) = scene.Bounds;
-            _target = (min + max) / 2;
-        }
+        _fit = true;
         InvalidateVisual();
+    }
+
+    /// <summary>Zooms in (above 1) or out, for the ribbon.</summary>
+    public void ZoomBy(double factor)
+    {
+        _zoom = Math.Clamp(_zoom * factor, 0.2, 20);
+        InvalidateVisual();
+    }
+
+    // Looks at the middle of the model from just far enough to see all of it, whatever the view's shape.
+    private void Fit()
+    {
+        var (min, max) = _bounds;
+        _target = (min + max) / 2;
+        var (right, up, back) = Axes();
+        var focal = Bounds.Height / 2 / Math.Tan(FieldOfView);
+        var (halfWidth, halfHeight) = (Bounds.Width / 2 * 0.9, Bounds.Height / 2 * 0.9);
+        var distance = 10.0;
+        for (var i = 0; i < 8; ++i)
+        {
+            var d = new Vec3((i & 1) == 0 ? min.X : max.X, (i & 2) == 0 ? min.Y : max.Y, (i & 4) == 0 ? min.Z : max.Z) - _target;
+            var toward = Vec3.Dot(d, back);
+            distance = Math.Max(distance, toward + Math.Abs(Vec3.Dot(d, right)) * focal / halfWidth);
+            distance = Math.Max(distance, toward + Math.Abs(Vec3.Dot(d, up)) * focal / halfHeight);
+        }
+        _distance = distance;
     }
 
     /// <summary>Turns the view (radians), for tests and the keyboard.</summary>
@@ -90,15 +115,13 @@ public sealed class BoardView3D : Control
     {
         base.OnPropertyChanged(change);
         if (change.Property != SceneProperty) return;
-        var first = change.OldValue is null;
         var scene = change.NewValue as Scene3;
         _rasterizer = scene is null ? null : new Rasterizer(scene);
-        if (scene is not null)
-        {
-            var (min, max) = scene.Bounds;
-            _radius = Math.Max((max - min).Length / 2, 10);
-            if (first) _target = (min + max) / 2;
-        }
+        if (scene is null) return;
+        // An edit keeps the view; a first model, or one of another size (another board), is looked at afresh.
+        var bounds = scene.Bounds;
+        if (change.OldValue is null || (bounds.Max - bounds.Min - (_bounds.Max - _bounds.Min)).Length > 20) _fit = true;
+        _bounds = bounds;
     }
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
@@ -106,6 +129,11 @@ public sealed class BoardView3D : Control
         base.OnPointerPressed(e);
         Focus();
         var point = e.GetCurrentPoint(this);
+        if (e.ClickCount == 2 && point.Properties.IsLeftButtonPressed)
+        {
+            ResetView();
+            return;
+        }
         if (point.Properties.IsLeftButtonPressed) _orbitFrom = point.Position;
         else _panFrom = point.Position;
         e.Pointer.Capture(this);
@@ -123,7 +151,7 @@ public sealed class BoardView3D : Control
         else if (_panFrom is { } start)
         {
             var (right, up, _) = Axes();
-            var scale = 2 * _radius / _zoom / Math.Max(Bounds.Height, 1);
+            var scale = 2 * Math.Tan(FieldOfView) * _distance / _zoom / Math.Max(Bounds.Height, 1);
             _target -= right * ((position.X - start.X) * scale) - up * ((position.Y - start.Y) * scale);
             _panFrom = position;
             InvalidateVisual();
@@ -155,6 +183,12 @@ public sealed class BoardView3D : Control
         {
             case Key.Home:
                 ResetView();
+                break;
+            case Key.Add or Key.OemPlus:
+                ZoomBy(1.25);
+                break;
+            case Key.Subtract or Key.OemMinus:
+                ZoomBy(1 / 1.25);
                 break;
             case Key.Left:
                 Orbit(0.15, 0);
@@ -202,11 +236,16 @@ public sealed class BoardView3D : Control
         var (width, height) = ((int)Math.Ceiling(Bounds.Width * scale), (int)Math.Ceiling(Bounds.Height * scale));
         var dragging = _orbitFrom is not null || _panFrom is not null || _settle.IsEnabled;
         var supersample = dragging || width * height > 4_000_000 ? 1 : 2;
+        if (_fit)
+        {
+            Fit();
+            _fit = false;
+        }
         var (right, up, back) = Axes();
-        var camera = new Camera(_target + back * (_radius * 2.5 / _zoom), right, up, back, height / 2.0 / Math.Tan(0.35));
+        var camera = new Camera(_target + back * (_distance / _zoom), right, up, back, height / 2.0 / Math.Tan(FieldOfView));
         var background = palette.Background is ISolidColorBrush solid ? solid.Color : Colors.Black;
         if (_pixels.Length != width * height) _pixels = new int[width * height];
-        _rasterizer.Render(camera, width, height, supersample, new Rgba(background.R, background.G, background.B), _pixels);
+        _rasterizer.Render(camera, width, height, supersample, new Rgba(background.R, background.G, background.B), _pixels, contactShade: dragging ? 0 : 2.5);
 
         if (_bitmap is null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
         {

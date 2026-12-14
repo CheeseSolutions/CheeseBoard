@@ -146,4 +146,36 @@ public sealed class SchematicEditorTests
         Assert.NotNull(editor.CutSelection());
         Assert.Empty(editor.Project.Schematic.Components);
     }
+
+    [Fact]
+    public void R_turns_a_label_being_placed_and_a_selected_one()
+    {
+        Assert.Contains("Drag to move", _editor.Hint, StringComparison.Ordinal);
+        _editor.SelectTool(SchematicTool.Label);
+        _editor.KeyPressed("R", EditorModifiers.None);
+        Click(At(4, 4));
+        var label = _editor.Project.Schematic.Labels.Single();
+        Assert.Equal(Rotation.R90, label.Rotation);
+        _editor.Cancel();
+        _editor.SelectTool(SchematicTool.Select);
+        Click(At(4, 4));
+        Assert.True(_editor.Selection.Contains(label.Id));
+        _editor.RotateOrMirror(mirror: false);
+        Assert.Equal(Rotation.R180, _editor.Project.Schematic.Labels.Single().Rotation);
+    }
+
+    [Fact]
+    public void Shift_dragging_an_area_adds_to_the_selection()
+    {
+        var r1 = Place(BuiltInParts.Resistor(), At(0, 0));
+        var r2 = Place(BuiltInParts.Resistor(), At(30, 0));
+        _editor.SelectTool(SchematicTool.Select);
+        Click(At(0, 0));
+        Assert.True(_editor.Selection.Contains(r1));
+        _editor.PointerPressed(At(20, -10), Tolerance, EditorModifiers.Shift);
+        _editor.PointerMoved(At(40, 10));
+        _editor.PointerReleased(At(40, 10), EditorModifiers.Shift);
+        Assert.True(_editor.Selection.Contains(r1));
+        Assert.True(_editor.Selection.Contains(r2));
+    }
 }

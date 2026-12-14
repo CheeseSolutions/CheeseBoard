@@ -8,7 +8,7 @@ public readonly record struct Camera(Vec3 Eye, Vec3 Right, Vec3 Up, Vec3 Back, d
 /// A small software renderer for a <see cref="Scene3"/>: a depth buffer (so leads, bands and marks a hair off a face
 /// come out in the right order whatever the angle), normals smoothed across the facets of round shapes but not across
 /// edges, per-pixel light (a key light, a fill and a highlight), see-through meshes blended after the solid ones, and
-/// supersampling against jagged edges. It needs no GPU, so it runs anywhere, headless tests included.
+/// supersampling against jagged edges, and on request a soft shade where one thing stands close in front of another. It needs no GPU, so it runs anywhere, headless tests included.
 /// </summary>
 public sealed class Rasterizer
 {
@@ -39,6 +39,10 @@ public sealed class Rasterizer
     private static IEnumerable<Triangle> Smooth(Mesh3 mesh)
     {
         var faces = Enumerable.Range(0, mesh.TriangleCount).Select(mesh.Normal).ToArray();
+        // Weighted by area, so a big flat face keeps its direction where a narrow bevel meets it (and the bevel, between
+        // two big faces, turns from one to the other: a rounded edge).
+        var areas = Enumerable.Range(0, mesh.TriangleCount)
+            .Select(t => Vec3.Cross(mesh.Corners[3 * t + 1] - mesh.Corners[3 * t], mesh.Corners[3 * t + 2] - mesh.Corners[3 * t]).Length).ToArray();
         static (long, long, long) Key(Vec3 v) => ((long)Math.Round(v.X * 1e4), (long)Math.Round(v.Y * 1e4), (long)Math.Round(v.Z * 1e4));
         var shared = new Dictionary<(long, long, long), List<int>>();
         for (var i = 0; i < mesh.Corners.Length; ++i)
@@ -53,7 +57,7 @@ public sealed class Rasterizer
             var sum = Vec3.Zero;
             foreach (var t in shared[Key(mesh.Corners[corner])])
             {
-                if (Vec3.Dot(faces[t], own) > SmoothCosine) sum += faces[t];
+                if (Vec3.Dot(faces[t], own) > SmoothCosine) sum += faces[t] * areas[t];
             }
             return sum.Normalized;
         }
@@ -69,7 +73,9 @@ public sealed class Rasterizer
     /// pixel, opaque), drawing <paramref name="supersample"/>² samples per pixel. The camera's focal length is in output
     /// pixels.
     /// </summary>
-    public void Render(Camera camera, int width, int height, int supersample, Rgba background, int[] pixels)
+    /// <param name="contactShade">Above 0, surfaces close behind something nearer are darkened: parts get a soft shadow
+    /// where they meet the board. It is the reach of that shadow in millimetres.</param>
+    public void Render(Camera camera, int width, int height, int supersample, Rgba background, int[] pixels, double contactShade = 0)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pixels.Length, width * height);
         var ss = Math.Max(1, supersample);
@@ -114,6 +120,8 @@ public sealed class Rasterizer
             }
         });
 
+        if (contactShade > 0) Shade(w, h, contactShade * camera.Focal * ss);
+
         // Each output pixel is the mean of its samples.
         var n = ss * ss;
         Parallel.For(0, height, y =>
@@ -133,6 +141,77 @@ public sealed class Rasterizer
                     }
                 }
                 pixels[y * width + x] = Pack(r / n, g / n, b / n);
+            }
+        });
+    }
+
+    private float[] _blurRow = [];
+    private float[] _blur = [];
+
+    // Darkens what lies just behind something nearer (unsharp masking of the depth buffer): each sample is compared with
+    // the mean depth around it, and the farther behind that it is, the darker. reach is millimetres × focal length, so
+    // the neighbourhood is that many millimetres wide at each sample's own depth, on average.
+    private void Shade(int w, int h, double reach)
+    {
+        if (_blur.Length != w * h) (_blurRow, _blur) = (new float[2 * w * h], new float[2 * w * h]);
+        double sum = 0;
+        long count = 0;
+        for (var i = 0; i < _depth.Length; i += 7)
+        {
+            if (_depth[i] <= 0) continue;
+            sum += 1 / _depth[i];
+            ++count;
+        }
+        if (count == 0) return;
+        var mean = sum / count;
+        var radius = Math.Clamp((int)(reach / mean), 2, 48);
+
+        // Sum and count of the depths within the radius: along the rows, then down the columns.
+        Parallel.For(0, h, y =>
+        {
+            var row = y * w;
+            float total = 0, n = 0;
+            for (var x = 0; x < Math.Min(radius, w); ++x)
+            {
+                if (_depth[row + x] > 0) (total, n) = (total + 1 / _depth[row + x], n + 1);
+            }
+            for (var x = 0; x < w; ++x)
+            {
+                var (enter, leave) = (x + radius, x - radius - 1);
+                if (enter < w && _depth[row + enter] > 0) (total, n) = (total + 1 / _depth[row + enter], n + 1);
+                if (leave >= 0 && _depth[row + leave] > 0) (total, n) = (total - 1 / _depth[row + leave], n - 1);
+                _blurRow[2 * (row + x)] = total;
+                _blurRow[2 * (row + x) + 1] = n;
+            }
+        });
+        var strips = Math.Clamp(Environment.ProcessorCount, 1, Math.Max(1, w / 16));
+        Parallel.For(0, strips, strip =>
+        {
+            var (x0, x1) = (strip * w / strips, (strip + 1) * w / strips);
+            for (var x = x0; x < x1; ++x)
+            {
+                float total = 0, n = 0;
+                for (var y = 0; y < Math.Min(radius, h); ++y) (total, n) = (total + _blurRow[2 * (y * w + x)], n + _blurRow[2 * (y * w + x) + 1]);
+                for (var y = 0; y < h; ++y)
+                {
+                    var (enter, leave) = (y + radius, y - radius - 1);
+                    if (enter < h) (total, n) = (total + _blurRow[2 * (enter * w + x)], n + _blurRow[2 * (enter * w + x) + 1]);
+                    if (leave >= 0) (total, n) = (total - _blurRow[2 * (leave * w + x)], n - _blurRow[2 * (leave * w + x) + 1]);
+                    _blur[2 * (y * w + x)] = total;
+                    _blur[2 * (y * w + x) + 1] = n;
+                }
+            }
+        });
+        Parallel.For(0, h, y =>
+        {
+            for (var i = y * w; i < (y + 1) * w; ++i)
+            {
+                if (_depth[i] <= 0 || _blur[2 * i + 1] < 1) continue;
+                var behind = 1 / _depth[i] - _blur[2 * i] / _blur[2 * i + 1];
+                if (behind <= 0.05) continue;
+                var keep = 1 - 0.38 * Math.Min(1, behind / 7);
+                var c = _colour[i];
+                _colour[i] = Pack((int)(((c >> 16) & 0xff) * keep), (int)(((c >> 8) & 0xff) * keep), (int)((c & 0xff) * keep));
             }
         });
     }

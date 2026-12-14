@@ -10,9 +10,10 @@ namespace CheeseBoard.Core.ThreeD;
 /// <summary>
 /// The 3D model of a laid-out board, in millimetres: X along the columns, Y up the board (row A at the top, so the
 /// model looks like the top view), Z up from the component side (the board's top is z = 0, its bottom −1.6). The board
-/// with its holes on both faces, a copper pad under each and solder on the used ones, bare wire underneath, jumpers lying on top, and every part from
-/// its footprint: axial, radial, LED, TO-92, TO-220, DIP, trimmer, tube with socket, transformer and wire pads; anything
-/// else a box of the footprint's size and height.
+/// with its holes, a copper pad under each and solder on the used ones, bare wire underneath, jumpers lying on top, and every part from
+/// its footprint: axial (lying or standing), radial, LED, TO-92, TO-220, DIP, trimmer, pin header and socket, terminal
+/// block, push button, crystal, tube with socket, transformer and wire pads; anything else a box of the footprint's size
+/// and height. The holes go through the board, and plastic bodies have rounded edges.
 /// </summary>
 public static partial class BoardModel
 {
@@ -20,11 +21,13 @@ public static partial class BoardModel
     public const double Thickness = 1.6;
 
     private static readonly Rgba BoardColour = Rgba.Parse("#c9a466");
-    private static readonly Rgba HoleColour = Rgba.Parse("#6e5130");
     private static readonly Rgba CopperColour = Rgba.Parse("#c98a4f");
     private static readonly Rgba SolderColour = Rgba.Parse("#c4c8ce");
     private static readonly Rgba LeadColour = Rgba.Parse(ArtColors.Lead);
     private static readonly string[] JumperColours = ["#d8423a", "#2f6fd6", "#2e9e4f", "#e0a12a", "#8a49c9", "#222222"];
+
+    private const double HoleRadius = 0.5;
+    private const int HoleSegments = 12;
 
     public static Scene3 Build(Project project, Layout layout)
     {
@@ -34,31 +37,19 @@ public static partial class BoardModel
         var meshes = new List<Mesh3>();
         Vec3 Hole(GridPoint h, double z = 0) => new(h.X * p, -h.Y * p, z);
 
-        var substrate = new MeshBuilder("Board", BoardColour);
-        substrate.Box(new(-0.5 * p, 0.5 * p, -Thickness), new((board.Columns - 0.5) * p, -(board.Rows - 0.5) * p, 0));
-        meshes.Add(substrate.Build());
+        meshes.Add(Substrate(board, p));
 
-        // Every hole shows on both faces; underneath, each sits in a copper pad (a single-sided perfboard), and a used one
-        // is filled with solder around its lead. The marks lie a hair off the faces so the depth test keeps them on top.
-        var marks = new MeshBuilder("Holes", HoleColour);
+        // Underneath, each hole sits in a copper pad (a single-sided perfboard), and a used one is filled with solder
+        // around its lead. The pads lie a hair off the face so the depth test keeps them on top.
         var copper = new MeshBuilder("Copper", CopperColour);
         var solder = new MeshBuilder("Solder", SolderColour);
-        var (top, bottom) = (new Vec3(0, 0, 1), new Vec3(0, 0, -1));
         for (var y = 0; y < board.Rows; ++y)
         {
             for (var x = 0; x < board.Columns; ++x)
             {
                 var hole = new GridPoint(x, y);
-                marks.Disc(Hole(hole, 0.03), 0.5, top, 10);
-                copper.Disc(Hole(hole, -Thickness - 0.03), 0.95, bottom, 12);
-                if (analysis.IsUsed(hole))
-                {
-                    solder.Lathe(Hole(hole, -Thickness - 0.02), Hole(hole, -Thickness - 0.75), SolderFillet, 12);
-                }
-                else
-                {
-                    marks.Disc(Hole(hole, -Thickness - 0.06), 0.5, bottom, 10);
-                }
+                copper.Ring(Hole(hole, -Thickness - 0.03), HoleRadius, 0.95, up: false, HoleSegments);
+                if (analysis.IsUsed(hole)) solder.Lathe(Hole(hole, -Thickness - 0.02), Hole(hole, -Thickness - 0.75), SolderFillet, 12);
             }
         }
 
@@ -95,7 +86,7 @@ public static partial class BoardModel
                     break;
             }
         }
-        meshes.AddRange(new[] { marks, copper, solder, wire }.Where(b => !b.IsEmpty).Select(b => b.Build()));
+        meshes.AddRange(new[] { copper, solder, wire }.Where(b => !b.IsEmpty).Select(b => b.Build()));
 
         var flying = new List<FlyingLead>();
         var parts = analysis.Placed.Select(part => (part.Component.Designator, Meshes: Part(part, p, board, flying).ToList())).ToList();
@@ -103,6 +94,80 @@ public static partial class BoardModel
         var obstacles = parts.SelectMany(x => x.Meshes.Select(m => (x.Designator, Bounds: new Scene3([m]).Bounds))).ToList();
         foreach (var group in flying.GroupBy(l => l.Designator)) meshes.AddRange(Flying([.. group], obstacles));
         return new([.. meshes]);
+    }
+
+    // The board itself, one closed mesh: a tile per hole (the top and bottom faces round the hole, and the hole's wall),
+    // the four corner tiles rounded, and the edge all the way round. The holes go through: one sees the bench, or the
+    // light, through every hole that has no lead in it.
+    private static Mesh3 Substrate(BoardSpec board, double p)
+    {
+        var mesh = new MeshBuilder("Board", BoardColour);
+        var h = p / 2;
+        var (top, bottom) = (0.0, -Thickness);
+        var inner = new (double X, double Y)[HoleSegments];
+        for (var i = 0; i < HoleSegments; ++i) inner[i] = (HoleRadius * Math.Cos(2 * Math.PI * i / HoleSegments), HoleRadius * Math.Sin(2 * Math.PI * i / HoleSegments));
+        var outer = new List<(double X, double Y, double Angle, bool Edge)>();
+        for (var y = 0; y < board.Rows; ++y)
+        {
+            for (var x = 0; x < board.Columns; ++x)
+            {
+                var (cx, cy) = (x * p, -y * p);
+                // The tile's outline, counter-clockwise from the middle of its right side; Edge says whether the stretch
+                // from a point to the next is the board's edge. Side k is right, top (row A), left, bottom.
+                bool[] side = [x == board.Columns - 1, y == 0, x == 0, y == board.Rows - 1];
+                outer.Clear();
+                for (var k = 0; k < 4; ++k)
+                {
+                    var a = Math.PI / 2 * k;
+                    var (here, next) = (side[k], side[(k + 1) % 4]);
+                    if (here && next)
+                    {
+                        for (var i = 0; i < 4; ++i) outer.Add((h * Math.Cos(a + Math.PI / 8 * i), h * Math.Sin(a + Math.PI / 8 * i), a + Math.PI / 8 * i, true));
+                    }
+                    else
+                    {
+                        outer.Add((h * Math.Cos(a), h * Math.Sin(a), a, here));
+                        outer.Add((h * Math.Sqrt(2) * Math.Cos(a + Math.PI / 4), h * Math.Sqrt(2) * Math.Sin(a + Math.PI / 4), a + Math.PI / 4, next));
+                    }
+                }
+                Vec3 I(int i, double z) => new(cx + inner[i % HoleSegments].X, cy + inner[i % HoleSegments].Y, z);
+                Vec3 O(int j, double z) => new(cx + outer[j % outer.Count].X, cy + outer[j % outer.Count].Y, z);
+
+                // Both faces: the band between the hole and the outline, walking both round by angle.
+                var (ii, jj) = (0, 0);
+                while (ii < HoleSegments || jj < outer.Count)
+                {
+                    var nextInner = ii < HoleSegments ? 2 * Math.PI * (ii + 1) / HoleSegments : double.MaxValue;
+                    var nextOuter = jj < outer.Count ? (jj + 1 < outer.Count ? outer[jj + 1].Angle : 2 * Math.PI) : double.MaxValue;
+                    if (nextInner <= nextOuter)
+                    {
+                        mesh.Triangle(I(ii, top), O(jj, top), I(ii + 1, top));
+                        mesh.Triangle(I(ii, bottom), I(ii + 1, bottom), O(jj, bottom));
+                        ++ii;
+                    }
+                    else
+                    {
+                        mesh.Triangle(I(ii, top), O(jj, top), O(jj + 1, top));
+                        mesh.Triangle(I(ii, bottom), O(jj + 1, bottom), O(jj, bottom));
+                        ++jj;
+                    }
+                }
+                // The hole's wall, facing its axis.
+                for (var i = 0; i < HoleSegments; ++i)
+                {
+                    mesh.Triangle(I(i, top), I(i + 1, top), I(i, bottom));
+                    mesh.Triangle(I(i + 1, top), I(i + 1, bottom), I(i, bottom));
+                }
+                // The board's edge, facing out.
+                for (var j = 0; j < outer.Count; ++j)
+                {
+                    if (!outer[j].Edge) continue;
+                    mesh.Triangle(O(j, top), O(j, bottom), O(j + 1, top));
+                    mesh.Triangle(O(j + 1, top), O(j, bottom), O(j + 1, bottom));
+                }
+            }
+        }
+        return mesh.Build();
     }
 
     // An off-board wire: from its hole, Distance to the board's edge along Direction.
@@ -201,31 +266,26 @@ public static partial class BoardModel
         // Leads go through the board and stick out a little underneath.
         void Lead(Vec3 pad, double top, double radius = 0.3) => B(ArtColors.Lead, "leads").Cylinder(pad with { Z = -Thickness - 0.9 }, pad with { Z = top }, radius, 8);
 
-        if (AxialId().Match(id) is { Success: true } axial && pads.Count == 2)
+        // A stamped lead (an IC's, a TO-220's): a flat strip instead of a round wire.
+        void Strip(Vec3 pad, double top, double halfX, double halfY) =>
+            B(ArtColors.Lead, "leads").Box(new(pad.X - halfX, pad.Y - halfY, -Thickness - 0.9), new(pad.X + halfX, pad.Y + halfY, top));
+
+        // An axial part's body between two points, with a resistor's colour bands or a diode's cathode band.
+        void AxialBody(string kind, Vec3 from, Vec3 to, double r)
         {
-            var kind = axial.Groups[1].Value;
-            var (length, diameter) = axial.Groups[2].Success
-                ? (Num(axial.Groups[2].Value), Num(axial.Groups[3].Value))
-                : (6.3, 2.5);
-            var span = pads[1].X - pads[0].X;
-            length = Math.Min(length, Math.Max(span - 1.5, 1.5));
-            var r = diameter / 2;
-            var z = r + 0.4;
-            var c = (pads[0] + pads[1]) / 2;
-            var (left, right) = (c with { X = c.X - length / 2, Z = z }, c with { X = c.X + length / 2, Z = z });
             var colour = kind switch { "r" => ArtColors.ResistorBody, "dg" => ArtColors.GlassDiodeBody, _ => ArtColors.DiodeBody };
             var profile = kind == "r" ? ResistorProfile : DiodeProfile;
-            B(colour, "body").Lathe(left, right, [.. profile.Select(q => (q.Item1, q.Item2 * r))], 18);
+            B(colour, "body").Lathe(from, to, [.. profile.Select(q => (q.Item1, q.Item2 * r))], 18);
             // A band: a short ring just proud of the body where it sits.
-            void Band(string hex, string what, double from, double to)
+            void Band(string hex, string what, double start, double end)
             {
-                var ring = profile.Where(q => q.Item1 > from && q.Item1 < to).Select(q => q.Item1).Prepend(from).Append(to)
-                    .Select(at => ((at - from) / (to - from), RadiusAt(profile, at) * r + 0.04)).ToList();
-                B(hex, what).Lathe(left with { X = left.X + length * from }, left with { X = left.X + length * to }, ring, 18);
+                var ring = profile.Where(q => q.Item1 > start && q.Item1 < end).Select(q => q.Item1).Prepend(start).Append(end)
+                    .Select(at => ((at - start) / (end - start), RadiusAt(profile, at) * r + 0.04)).ToList();
+                B(hex, what).Lathe(from + (to - from) * start, from + (to - from) * end, ring, 18);
             }
             if (kind == "r" && ValueText.Parse(value, Unit.Ohm) is { } ohms)
             {
-                // The first band on the left cap, the tolerance band on the right one, the rest spread over the waist.
+                // The first band on the first cap, the tolerance band on the other one, the rest spread over the waist.
                 var bands = ColorBands.For(ohms).Bands.ToList();
                 var middle = bands.Count - 2;
                 for (var i = 0; i < bands.Count; ++i)
@@ -239,40 +299,79 @@ public static partial class BoardModel
                 // The cathode band on pad 1's end.
                 Band(kind == "dg" ? ArtColors.DiodeBody : ArtColors.CathodeBand, "band", 0.12, 0.26);
             }
+        }
+
+        if (AxialId().Match(id) is { Success: true } axial && pads.Count == 2)
+        {
+            var (length, diameter) = axial.Groups[2].Success
+                ? (Num(axial.Groups[2].Value), Num(axial.Groups[3].Value))
+                : (6.3, 2.5);
+            var span = pads[1].X - pads[0].X;
+            length = Math.Min(length, Math.Max(span - 1.5, 1.5));
+            var r = diameter / 2;
+            var z = r + 0.4;
+            var c = (pads[0] + pads[1]) / 2;
+            var (left, right) = (c with { X = c.X - length / 2, Z = z }, c with { X = c.X + length / 2, Z = z });
+            AxialBody(axial.Groups[1].Value, left, right, r);
             foreach (var pad in pads)
             {
-                Lead(pad, z);
+                // Up through the board, a bend, and along into the body's end.
                 var end = pad.X < c.X ? left : right;
-                B(ArtColors.Lead, "leads").Sphere(pad with { Z = z }, 0.3, 8).Cylinder(pad with { Z = z }, end, 0.3, 8);
+                B(ArtColors.Lead, "leads").Tube([pad with { Z = -Thickness - 0.9 }, pad with { Z = z }, end + (c with { Z = z } - end).Normalized * 0.3], 0.3);
             }
+        }
+        else if (AxialStandingId().Match(id) is { Success: true } standing && pads.Count == 2)
+        {
+            // Upright on pad 1; the other lead comes out of the top and bends back down to pad 2.
+            const double r = 1.25;
+            var (foot, head) = (pads[0] with { Z = 0.8 }, pads[0] with { Z = 7.1 });
+            AxialBody(standing.Groups[1].Value, foot, head, r);
+            var over = head.Z + 1.3;
+            var along = (pads[1] - pads[0]).Normalized;
+            B(ArtColors.Lead, "leads").Tube(
+            [
+                pads[0] with { Z = -Thickness - 0.9 }, pads[0] with { Z = over - 0.5 }, pads[0] + along * 0.5 + new Vec3(0, 0, over),
+                pads[1] - along * 0.5 + new Vec3(0, 0, over), pads[1] with { Z = over - 0.5 }, pads[1] with { Z = -Thickness - 0.9 },
+            ], 0.3);
         }
         else if (RadialId().Match(id) is { Success: true } radial && pads.Count == 2)
         {
             var c = (pads[0] + pads[1]) / 2;
             var (w, d) = (bx1 - bx0, by1 - by0);
-            foreach (var pad in pads) Lead(pad, 1);
             switch (radial.Groups[1].Value)
             {
                 case "cp":
                     {
+                        // An aluminium can in its sleeve: the crimp near the foot, a rolled top edge, the bare top, and
+                        // the minus stripe down the side of pad 2.
                         var r = Num(radial.Groups[3].Value) / 2;
                         var height = Math.Max(7, 2 * r * 1.6 + 3);
-                        B(ArtColors.ElcoBody, "body").Cylinder(c with { Z = 0.6 }, c with { Z = height }, r, 18);
-                        // The minus stripe and the vented top.
-                        B(ArtColors.ElcoStripe, "stripe").Box(c + new Vec3(r * 0.55, -r * 0.35, 0.8), c + new Vec3(r * 1.02, r * 0.35, height - 0.4));
-                        B(ArtColors.MetalTab, "top").Cylinder(c with { Z = height }, c with { Z = height + 0.05 }, r * 0.85, 18);
+                        const double foot = 0.5;
+                        var h = height - foot;
+                        B(ArtColors.ElcoBody, "body").Lathe(c with { Z = foot }, c with { Z = height },
+                        [
+                            (0, r * 0.86), (0.25 / h, r), (1.0 / h, r), (1.25 / h, r * 0.93), (1.6 / h, r * 0.93), (1.85 / h, r),
+                            (1 - 0.4 / h, r), (1 - 0.12 / h, r * 0.96), (1, r * 0.88),
+                        ], 24);
+                        B(ArtColors.ElcoStripe, "stripe").Sector(c, r * 0.97, r + 0.05, 2.3, height - 0.7, 0, 0.9);
+                        B(ArtColors.MetalTab, "top").Cylinder(c with { Z = height - 0.05 }, c with { Z = height + 0.04 }, r * 0.82, 24);
+                        foreach (var pad in pads) Lead(pad, 1);
                         break;
                     }
                 case "c":
                     {
+                        // A dipped disc standing on its leads, which run up into it.
                         var r = w / 2;
                         var t = Math.Max(d, 1.5);
-                        B(ArtColors.CeramicBody, "body").Cylinder(c with { Y = c.Y - t / 2, Z = r + 2 }, c with { Y = c.Y + t / 2, Z = r + 2 }, r, 16);
-                        foreach (var pad in pads) Lead(pad, r + 1);
+                        var z = r + 2;
+                        B(ArtColors.CeramicBody, "body").Lathe(c with { Y = c.Y - t / 2, Z = z }, c with { Y = c.Y + t / 2, Z = z },
+                            [(0, r * 0.55), (0.12, r * 0.86), (0.3, r), (0.7, r), (0.88, r * 0.86), (1, r * 0.55)], 20);
+                        foreach (var pad in pads) Lead(pad, z);
                         break;
                     }
                 default:
-                    B(ArtColors.FilmBody, "body").Box(new(bx0, by0, 0.6), new(bx1, by1, 0.6 + Math.Max(w * 0.8, 6)));
+                    B(ArtColors.FilmBody, "body").RoundedBox(new(bx0, by0, 0.6), new(bx1, by1, 0.6 + Math.Max(w * 0.8, 6)), 0.5, 0.45);
+                    foreach (var pad in pads) Lead(pad, 1);
                     break;
             }
         }
@@ -282,58 +381,138 @@ public static partial class BoardModel
             var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
             var colour = Rgba.Parse(LedHex(value));
             var lens = B((colour with { A = 215 }).Hex, "lens");
-            lens.Cylinder(c with { Z = 1.5 }, c with { Z = 2.5 }, r + 0.5, 18);
-            lens.Cylinder(c with { Z = 2.5 }, c with { Z = 2.5 + r * 1.6 }, r, 18);
-            lens.Dome(c with { Z = 2.5 + r * 1.6 }, r, r, 18);
-            foreach (var pad in pads) Lead(pad, 1.5);
+            lens.Cylinder(c with { Z = 1.5 }, c with { Z = 2.5 }, r + 0.5, 24);
+            lens.Cylinder(c with { Z = 2.5 }, c with { Z = 2.5 + r * 1.6 }, r, 24);
+            lens.Dome(c with { Z = 2.5 + r * 1.6 }, r, r, 24, 6);
+            foreach (var pad in pads) Lead(pad, 2.2);
         }
         else if (id == "to92")
         {
-            // The flat face toward +Y, the round back toward −Y, like the footprint's drawing.
-            var outline = Enumerable.Range(0, 17).Select(i =>
+            // A D-shaped body over the middle lead (the flat face toward +Y, like the footprint's drawing); the outer
+            // leads are spread to the holes and come together under the body, as the real part's are bent.
+            const double radius = 2.3;
+            const double flat = 1.25;
+            var centre = (X: pads[1].X, Y: pads[1].Y - 0.2);
+            var open = Math.Asin((flat - (-0.2)) / radius);
+            var outline = Enumerable.Range(0, 21).Select(i =>
             {
-                var a = Math.PI * (1.12 + 0.76 * i / 16.0);
-                return (X: (1 + 0.95 * Math.Cos(a)) * p, Y: (0.3 + 0.95 * Math.Sin(a)) * p);
+                var a = Math.PI - open + (Math.PI + 2 * open) * i / 20.0;
+                return (X: centre.X + radius * Math.Cos(a), Y: centre.Y + radius * Math.Sin(a));
             }).ToList();
-            B(ArtColors.TransistorBody, "body").Prism(outline, 3, 8);
-            foreach (var pad in pads) Lead(pad, 3, 0.25);
+            const double under = 4.0;
+            B(ArtColors.TransistorBody, "body").Prism(outline, under, under + 4.6, 0.3, bevelBottom: true);
+            for (var i = 0; i < pads.Count; ++i)
+            {
+                var into = pads[1] + (pads[i] - pads[1]) * 0.5 + new Vec3(0, 0, under + 0.6);
+                B(ArtColors.Lead, "leads").Tube([pads[i] with { Z = -Thickness - 0.9 }, pads[i] with { Z = 1.6 }, into with { Z = under - 0.9 }, into], 0.25);
+            }
         }
         else if (id == "to220")
         {
-            B(ArtColors.TransistorBody, "body").Box(new(-1 * p, -0.45 * p, 4), new(3 * p, 0.35 * p, 13));
-            B(ArtColors.MetalTab, "tab").Box(new(-1 * p, -0.65 * p, 4), new(3 * p, -0.45 * p, 19.5));
-            foreach (var pad in pads) Lead(pad, 4, 0.4);
+            // Upright: the metal tab at the back (−Y) with its mounting hole's end above the plastic, flat leads below.
+            var (x0, x1) = (pads[0].X - 2.5, pads[^1].X + 2.5);
+            B(ArtColors.TransistorBody, "body").RoundedBox(new(x0, -1.0, 4), new(x1, 1.7, 13.2), 0.3, 0.5);
+            B(ArtColors.MetalTab, "tab").RoundedBox(new(x0, -2.3, 4.2), new(x1, -1.0, 19.6), 0.2, 0.9);
+            foreach (var pad in pads)
+            {
+                Strip(pad, 4.2, 0.4, 0.25);
+                B(ArtColors.Lead, "leads").Box(new(pad.X - 0.65, pad.Y - 0.25, 2.2), new(pad.X + 0.65, pad.Y + 0.25, 4.2));
+            }
         }
         else if (id.StartsWith("dip-", StringComparison.Ordinal))
         {
-            B(ArtColors.IcBody, "body").Box(new(bx0, by0, 0.6), new(bx1, by1, 3.9));
-            foreach (var pad in pads) Lead(pad, 1.2, 0.25);
+            // The body stands on the shoulders of its legs: each leg comes out of the side, bends down and narrows.
+            const double top = 4.2;
+            var middle = (bx0 + bx1) / 2;
+            B(ArtColors.IcBody, "body").RoundedBox(new(bx0, by0, 0.9), new(bx1, by1, top), 0.25, 0.3, bevelBottom: true);
+            B("#141416", "notch").Cylinder(new(middle, by0 + 0.75, top - 0.05), new(middle, by0 + 0.75, top + 0.02), 0.55, 16);
+            B(ArtColors.IcMarking, "pin 1").Cylinder(new(bx0 + 0.9, by0 + 1.9, top - 0.05), new(bx0 + 0.9, by0 + 1.9, top + 0.02), 0.32, 12);
+            foreach (var pad in pads)
+            {
+                var inward = pad.X < middle ? 1 : -1;
+                Strip(pad, 2.9, 0.13, 0.25);
+                B(ArtColors.Lead, "leads").Box(new(pad.X - 0.13, pad.Y - 0.6, 1.3), new(pad.X + 0.13, pad.Y + 0.6, 2.9));
+                B(ArtColors.Lead, "leads").Box(new(pad.X - 0.13 * inward, pad.Y - 0.6, 2.64), new((pad.X < middle ? bx0 : bx1) + 0.3 * inward, pad.Y + 0.6, 2.9));
+            }
         }
         else if (id.StartsWith("trimpot", StringComparison.Ordinal))
         {
-            B(ArtColors.PotBody, "body").Box(new(bx0, by0, 0.5), new(bx1, by1, 5));
-            var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 5);
-            B(ArtColors.PotKnob, "knob").Cylinder(c, c with { Z = 6 }, Math.Min(bx1 - bx0, by1 - by0) * 0.35, 14);
-            foreach (var pad in pads) Lead(pad, 0.5);
+            // A square trimmer, adjusted from above: the wiper's disc with its cross slot.
+            B(ArtColors.PotBody, "body").RoundedBox(new(bx0, by0, 0.5), new(bx1, by1, 5), 0.5, 0.35);
+            var c = new Vec3(pads[1].X, (by0 + by1) / 2, 5);
+            var knob = Math.Min(bx1 - bx0, by1 - by0) * 0.33;
+            B(ArtColors.PotKnob, "knob").Lathe(c with { Z = 4.9 }, c with { Z = 5.7 }, [(0, knob), (0.75, knob), (1, knob * 0.9)], 20);
+            B("#6b6655", "slot").Box(c + new Vec3(-knob * 0.8, -0.22, 0.65), c + new Vec3(knob * 0.8, 0.22, 0.73))
+                .Box(c + new Vec3(-0.22, -knob * 0.8, 0.65), c + new Vec3(0.22, knob * 0.8, 0.73));
+            foreach (var pad in pads) Lead(pad, 0.6);
+        }
+        else if (HeaderId().Match(id) is { Success: true } header)
+        {
+            // Pin header: a low plastic strip with square pins through it; a socket is tall, with a hole per pin.
+            var socket = header.Groups[1].Value == "socket";
+            var height = socket ? 8.5 : 2.54;
+            B(ArtColors.HeaderBody, "body").RoundedBox(new(bx0, by0, 0), new(bx1, by1, height), 0.2, 0.25);
+            foreach (var pad in pads)
+            {
+                if (socket)
+                {
+                    B("#0c0c0d", "holes").Box(new(pad.X - 0.5, pad.Y - 0.5, height - 0.05), new(pad.X + 0.5, pad.Y + 0.5, height + 0.02));
+                    Lead(pad, 0.5);
+                }
+                else
+                {
+                    B(ArtColors.HeaderPin, "pins").Box(new(pad.X - 0.32, pad.Y - 0.32, -Thickness - 0.9), new(pad.X + 0.32, pad.Y + 0.32, height + 6));
+                }
+            }
+        }
+        else if (id.StartsWith("terminal-", StringComparison.Ordinal))
+        {
+            B(ArtColors.TerminalBody, "body").RoundedBox(new(bx0, by0, 0), new(bx1, by1, 10), 0.4, 0.6);
+            foreach (var pad in pads)
+            {
+                var screw = new Vec3(pad.X, pad.Y - 0.2 * p, 10);
+                B("#b6b9bf", "screws").Cylinder(screw with { Z = 9.9 }, screw with { Z = 10.25 }, 0.55 * p, 16);
+                B("#55585e", "slots").Box(screw + new Vec3(-0.5 * p, -0.2, 0.2), screw + new Vec3(0.5 * p, 0.2, 0.3));
+                Lead(pad, 0.5, 0.45);
+            }
+        }
+        else if (id.StartsWith("tactile-", StringComparison.Ordinal))
+        {
+            var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
+            B(ArtColors.ButtonBody, "body").RoundedBox(new(bx0, by0, 0.4), new(bx1, by1, 3.9), 0.4, 0.2);
+            B(ArtColors.MetalTab, "plate").RoundedBox(new(bx0 + 0.2, by0 + 0.2, 3.85), new(bx1 - 0.2, by1 - 0.2, 4.05), 0.4);
+            B(ArtColors.ButtonCap, "cap").Lathe(c with { Z = 4 }, c with { Z = 5.2 }, [(0, 1.75), (0.8, 1.75), (1, 1.55)], 20);
+            foreach (var pad in pads)
+            {
+                // Each leg comes out of the side of the body and bends down into its hole.
+                var into = pad with { X = pad.X + Math.Sign(c.X - pad.X) * (Math.Abs(c.X - pad.X) - (bx1 - bx0) / 2 + 0.4), Z = 1.2 };
+                B(ArtColors.Lead, "leads").Tube([pad with { Z = -Thickness - 0.9 }, pad with { Z = 1.2 }, into], 0.3);
+            }
+        }
+        else if (id.StartsWith("crystal-", StringComparison.Ordinal))
+        {
+            // A low metal can with round ends on a slightly wider foot.
+            B(ArtColors.CrystalBody, "body").RoundedBox(new(bx0 + 0.25, by0 + 0.25, 0.8), new(bx1 - 0.25, by1 - 0.25, 4.3), (by1 - by0) / 2, 0.5);
+            B(ArtColors.CrystalBody, "foot").RoundedBox(new(bx0, by0, 0.4), new(bx1, by1, 0.9), (by1 - by0) / 2);
+            foreach (var pad in pads) Lead(pad, 0.6);
         }
         else if (footprint.Category == "Tube sockets")
         {
             var r = (bx1 - bx0) / 2;
             var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
-            B("#2a2a2a", "socket").Cylinder(c, c with { Z = 6 }, r, 20);
+            B("#2a2a2a", "socket").Lathe(c, c with { Z = 6 }, [(0, r * 0.96), (0.06, r), (0.9, r), (1, r * 0.94)], 28);
             var glass = r * 0.85;
             var top = 6 + footprint.Height;
-            B("#d6dde4", "base").Cylinder(c with { Z = 6 }, c with { Z = 7 }, glass, 20);
-            B("#555a60", "plate").Box(c + new Vec3(-glass * 0.45, -glass * 0.25, 10), c + new Vec3(glass * 0.45, glass * 0.25, top - glass - 4));
-            B("#669ec4d8", "glass").Cylinder(c with { Z = 7 }, c with { Z = top - glass }, glass, 20).Dome(c with { Z = top - glass }, glass, glass, 20);
+            B("#d6dde4", "base").Cylinder(c with { Z = 6 }, c with { Z = 7 }, glass, 28);
+            B("#555a60", "plate").RoundedBox(c + new Vec3(-glass * 0.45, -glass * 0.25, 10), c + new Vec3(glass * 0.45, glass * 0.25, top - glass - 4), glass * 0.2);
+            B("#669ec4d8", "glass").Cylinder(c with { Z = 7 }, c with { Z = top - glass }, glass, 28).Dome(c with { Z = top - glass }, glass, glass, 28, 6);
             foreach (var pad in pads) Lead(pad, 0, 0.35);
         }
         else if (footprint.Category == "Transformers")
         {
-            var (w, d) = (bx1 - bx0, by1 - by0);
-            B("#4a4d52", "core").Box(new(bx0, by0, 0.5), new(bx1, by1, footprint.Height));
-            B("#b5642c", "winding").Box(new(bx0 + w * 0.22, by0 - 0.6, footprint.Height * 0.15), new(bx1 - w * 0.22, by1 + 0.6, footprint.Height * 0.85));
-            _ = d;
+            var w = bx1 - bx0;
+            B("#4a4d52", "core").RoundedBox(new(bx0, by0, 0.5), new(bx1, by1, footprint.Height), 0.4, 0.4);
+            B("#b5642c", "winding").RoundedBox(new(bx0 + w * 0.22, by0 - 0.6, footprint.Height * 0.15), new(bx1 - w * 0.22, by1 + 0.6, footprint.Height * 0.85), 1.2, 1.2, bevelBottom: true);
             foreach (var pad in pads) Lead(pad, 0.5, 0.4);
         }
         else if (id.StartsWith("wires-", StringComparison.Ordinal))
@@ -367,7 +546,7 @@ public static partial class BoardModel
         }
         else
         {
-            B(ArtColors.GenericBody, "body").Box(new(bx0, by0, 0.5), new(bx1, by1, Math.Max(footprint.Height, 1)));
+            B(ArtColors.GenericBody, "body").RoundedBox(new(bx0, by0, 0.5), new(bx1, by1, Math.Max(footprint.Height, 1)), 0.3, 0.3);
             foreach (var pad in pads) Lead(pad, 0.5);
         }
         return builders.Values.Where(b => !b.IsEmpty).Select(b => b.Build());
@@ -415,6 +594,12 @@ public static partial class BoardModel
 
     [GeneratedRegex(@"^axial-(r|d|dg)-\d+(?:-([\d.]+)x([\d.]+))?$")]
     private static partial Regex AxialId();
+
+    [GeneratedRegex(@"^axial-(r|d|dg)-standing-\d+$")]
+    private static partial Regex AxialStandingId();
+
+    [GeneratedRegex(@"^(header|socket)-\d+x\d+$")]
+    private static partial Regex HeaderId();
 
     [GeneratedRegex(@"^radial-(cp|c|film)-(\d+)-[dw]([\d.]+)$")]
     private static partial Regex RadialId();

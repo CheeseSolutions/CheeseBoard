@@ -212,7 +212,7 @@ public sealed class SchematicCanvas : Control
             _panFrom = null;
             return;
         }
-        if (e.InitialPressMouseButton == MouseButton.Left) Editor?.PointerReleased(ToWorld(e.GetPosition(this)));
+        if (e.InitialPressMouseButton == MouseButton.Left) Editor?.PointerReleased(ToWorld(e.GetPosition(this)), Modifiers(e.KeyModifiers));
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -436,6 +436,8 @@ public sealed class SchematicCanvas : Control
             dc.DrawLine(pen, p + new Point(-1.3, 1.27), p + new Point(1.3, 1.27));
             dc.DrawLine(pen, p + new Point(-0.8, 1.8), p + new Point(0.8, 1.8));
             dc.DrawLine(pen, p + new Point(-0.3, 2.33), p + new Point(0.3, 2.33));
+            // A ground renamed to another net (AGND) says so; plain GND needs no words.
+            if (!string.Equals(net, "GND", StringComparison.OrdinalIgnoreCase)) DrawText(dc, net, p + new Point(0, 2.7), TextSize, brush, TextAnchor.Top);
         }
         else
         {
@@ -579,7 +581,7 @@ public sealed class SchematicCanvas : Control
                 DrawCross(dc, cursor, palette.Wire);
                 break;
             case SchematicTool.Label:
-                DrawLabel(dc, new NetLabel(default, editor.LabelName, cursor), palette.Ghost);
+                DrawLabel(dc, new NetLabel(default, editor.LabelName, cursor, editor.LabelRotation), palette.Ghost);
                 break;
             case SchematicTool.Ground:
                 DrawPort(dc, "GND", cursor, PowerStyle.Ground, palette.Ghost);
