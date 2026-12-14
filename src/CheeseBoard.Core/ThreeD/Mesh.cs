@@ -29,6 +29,9 @@ public readonly record struct Vec3(double X, double Y, double Z)
     public static Vec3 Min(Vec3 a, Vec3 b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
 
     public static Vec3 Max(Vec3 a, Vec3 b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
+
+    // The record's own would print Normalized, itself a Vec3 with a Normalized, without end.
+    public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"({X:0.###}, {Y:0.###}, {Z:0.###})");
 }
 
 /// <summary>A colour with alpha (glass is see-through).</summary>

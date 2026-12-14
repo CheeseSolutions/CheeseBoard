@@ -55,8 +55,8 @@ public sealed class BoardModelTests
         Assert.Equal(layout.Board.Rows * 2.54, max.Y - min.Y, 3);
         Assert.Equal(-BoardModel.Thickness, min.Z, 6);
         Assert.Equal(0, max.Z, 6);
-        // Each body sits above its footprint on the board (rows go down in Y).
-        foreach (var part in BoardAnalysis.PlacedParts(project, layout))
+        // Each body sits above its footprint on the board (rows go down in Y); off-board wires run away on purpose.
+        foreach (var part in BoardAnalysis.PlacedParts(project, layout).Where(p => !p.Footprint.Id.StartsWith("wires-", StringComparison.Ordinal)))
         {
             var body = scene.Meshes.First(m => m.Name == $"{part.Component.Designator} body" || m.Name.StartsWith(part.Component.Designator + " ", StringComparison.Ordinal) && !m.Name.EndsWith("leads", StringComparison.Ordinal));
             var centre = body.Corners.Aggregate(Vec3.Zero, (a, b) => a + b) / body.Corners.Length;
@@ -78,6 +78,29 @@ public sealed class BoardModelTests
         var bands = scene.Meshes.Where(m => m.Name.StartsWith("R1 band", StringComparison.Ordinal)).Select(m => m.Color.Hex).ToList();
         Assert.Equal(["#F1D32B", "#8B45C8", "#D22F2F", "#C9A227"], bands);
     }
+
+    [Fact]
+    public void A_battery_has_a_red_and_a_black_lead_running_side_by_side_off_the_board()
+    {
+        var project = Load("starter.cheeseboard");
+        var layout = project.Layouts.Single();
+        var scene = BoardModel.Build(project, layout);
+        var plus = scene.Meshes.Single(m => m.Name == "V1 wire +");
+        var minus = scene.Meshes.Single(m => m.Name == "V1 wire -");
+        Assert.Equal("#D8423A", plus.Color.Hex);
+        Assert.Equal("#222222", minus.Color.Hex);
+        // Never along one line: the two leads' boxes do not meet.
+        var (a, b) = (Box(plus), Box(minus));
+        Assert.True(a.Max.X < b.Min.X || b.Max.X < a.Min.X || a.Max.Y < b.Min.Y || b.Max.Y < a.Min.Y, $"{a} {b}");
+        // Each leaves the board.
+        var board = Box(scene.Meshes.Single(m => m.Name == "Board"));
+        foreach (var lead in new[] { a, b })
+        {
+            Assert.True(lead.Min.X < board.Min.X || lead.Max.X > board.Max.X || lead.Min.Y < board.Min.Y || lead.Max.Y > board.Max.Y);
+        }
+    }
+
+    private static (Vec3 Min, Vec3 Max) Box(Mesh3 mesh) => (mesh.Corners.Aggregate(Vec3.Min), mesh.Corners.Aggregate(Vec3.Max));
 
     [Fact]
     public void Primitives_face_out_whatever_the_transform()

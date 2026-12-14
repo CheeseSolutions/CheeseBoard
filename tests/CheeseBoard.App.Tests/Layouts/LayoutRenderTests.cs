@@ -76,6 +76,7 @@ public sealed class LayoutRenderTests : IDisposable
     }
 
     [AvaloniaTheory]
+    [InlineData("starter.cheeseboard", "Dark")]
     [InlineData("class-a-transistor.cheeseboard", "Dark")]
     [InlineData("class-a-tube.cheeseboard", "Dark")]
     [InlineData("vibrato.cheeseboard", "Light")]
