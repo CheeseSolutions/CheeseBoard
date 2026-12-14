@@ -2,16 +2,39 @@
 
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
-## Now: M0, foundations
+## Pick up here (2026-12-14)
+**M0 to M4 are built: the maturity goal is met** (main at #26, 417 tests, CI green). The user tests the app next;
+their findings come first. Open, in order:
+1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
+   Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
+2. **App icon:** the user picks one of `work/icons/cheeseboard/concept-*.svg` (open `preview.html`); then finish it
+   with the hub's `design-icon` skill (step 5: app sizes, `packaging/`, the window icon) and delete `work/icons/`.
+   `make_icons.py` needs `shapely` (pip, in a scratch venv).
+3. **First preview release:** dispatch `release.yml` (it opens a "Release vX.Y.Z" PR from `changes/unreleased`);
+   both the dispatch and the merge need the user's approval.
+4. **Leftovers** (open boxes below): ngspice cross-check of the reference waveforms and netlists (ngspice was not
+   installed); the canvas speed spike; KiCad netlist *import* (`KiCadNetlist.Parse` exists and is tested in Formats,
+   but nothing in the app or CLI uses it yet); OpenGL 3D, only if the software view gets too slow.
+5. **Then M5 (scripting)**, after the user confirms the order of M5 to M11 (`docs/milestones.md`).
+
+Known limits a tester may hit:
+- Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes.
+- Auto layout runs 15 s at most; the vibrato needs a 48×32 board to route completely.
+- The 3D view is a software renderer (see architecture); exports are checked field by field in tests, not yet opened
+  in Blender or CheeseCAD.
+- Tube pins have no current dots (SpiceSharp's behavioural tube model hides pin currents).
+
+## M0: foundations
 - [x] Native AOT exception (CheeseBoard #4, CheeseHub #2)
 - [x] Projects: Formats and its tests
 - [x] Projects: Simulation (M2)
 - [x] Port from PerfCad: geometry, union-find, value parsing (#5); symbol generators (#8)
-- [ ] Port from PerfCad: s-expressions, KiCad netlist I/O (with Formats); footprint generators (M3)
+- [x] Port from PerfCad: s-expressions and the KiCad netlist writer and reader (#12, Formats; the reader is not
+      wired to the app yet), footprint generators (M3)
 - [x] Document model, `Edit`/`History`, derived nets (#6); native file format v1, atomic save (#7)
 - [x] Spike: SpiceSharp live loop: works (`work/spike-spicesharp.md`)
 - [ ] Spike: canvas speed (10k items, 60 fps): the schematic canvas exists (#9); measure with a big drawing
-- [ ] Spike: OpenGL 3D control in the suite window
+- [ ] Spike: OpenGL 3D control in the suite window: deferred; M4 shipped a software renderer (architecture, 3D view)
 
 ## M1 started early
 - [x] Schematic editor, first usable version (#9): parts, wires, labels, ports, move/rotate/mirror/delete,
