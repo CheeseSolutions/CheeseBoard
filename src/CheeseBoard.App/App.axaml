@@ -51,6 +51,22 @@
       <Setter Property="Foreground" Value="{DynamicResource Text}" />
     </Style>
 
+    <!-- A compact spinner (the ribbon's board size): small arrows stacked at the right, leaving room for the number. -->
+    <Style Selector="NumericUpDown.compact /template/ ButtonSpinner /template/ StackPanel#PART_SpinnerPanel">
+      <Setter Property="Orientation" Value="Vertical" />
+    </Style>
+    <Style Selector="NumericUpDown.compact /template/ ButtonSpinner /template/ RepeatButton">
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Width" Value="22" />
+      <Setter Property="Height" Value="15" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="NumericUpDown.compact /template/ ButtonSpinner /template/ RepeatButton PathIcon">
+      <Setter Property="Width" Value="9" />
+      <Setter Property="Height" Value="5" />
+    </Style>
+
     <!-- Title bar buttons -->
     <Style Selector="ToggleButton.chrome">
       <Setter Property="Background" Value="Transparent" />

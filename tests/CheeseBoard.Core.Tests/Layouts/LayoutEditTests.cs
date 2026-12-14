@@ -80,4 +80,62 @@ public sealed class LayoutEditTests
         Assert.Equal(((Trace)layout.Wires[0]).Path, ((Trace)back.Wires[0]).Path);
         Assert.IsType<Jumper>(back.Wires[1]);
     }
+
+    [Theory]
+    [InlineData("starter.cheeseboard")]
+    [InlineData("class-a-transistor.cheeseboard")]
+    [InlineData("class-a-tube.cheeseboard")]
+    [InlineData("vibrato.cheeseboard")]
+    public void Cropping_shrinks_the_board_to_its_contents_and_keeps_it_working(string file)
+    {
+        var project = LoadSample(file);
+        var layout = project.Layouts.Single();
+        Assert.True(BoardAnalysis.Analyze(project, layout).IsDone);
+        var history = new History(project);
+        history.Do(LayoutEdits.Crop(layout.Id));
+        var cropped = history.Current.FindLayout(layout.Id)!;
+        // As small as it gets: the contents touch all four edges, and the board still works.
+        Assert.True(cropped.Board.Columns * cropped.Board.Rows < layout.Board.Columns * layout.Board.Rows, $"{cropped.Board}");
+        Assert.Equal((new GridPoint(0, 0), new GridPoint(cropped.Board.Columns - 1, cropped.Board.Rows - 1)), LayoutEdits.ContentBounds(history.Current, cropped));
+        var analysis = BoardAnalysis.Analyze(history.Current, cropped);
+        Assert.True(analysis.IsDone, string.Join("\n", analysis.Problems.Select(p => p.Message)));
+        // Every body fits within the board's edge.
+        foreach (var part in analysis.Placed)
+        {
+            Assert.True(part.Body.Min.X >= -0.5 - 1e-9 && part.Body.Min.Y >= -0.5 - 1e-9, part.Component.Designator);
+            Assert.True(part.Body.Max.X <= cropped.Board.Columns - 0.5 + 1e-9 && part.Body.Max.Y <= cropped.Board.Rows - 0.5 + 1e-9, part.Component.Designator);
+        }
+        // Cropping again changes nothing; undo brings the old board back.
+        history.Do(LayoutEdits.Crop(layout.Id));
+        AssertSame(cropped, history.Current.FindLayout(layout.Id)!);
+        history.Undo();
+        history.Undo();
+        AssertSame(layout, history.Current.FindLayout(layout.Id)!);
+    }
+
+    [Fact]
+    public void Cropping_an_empty_board_leaves_it_alone()
+    {
+        var layout = Layout.Create("P");
+        var project = SampleProjects.Starter().WithLayout(layout);
+        Assert.Same(project, LayoutEdits.Crop(layout.Id).Apply(project));
+    }
+
+    // Layouts hold immutable arrays, which records compare by reference: compare what they say.
+    private static void AssertSame(Layout expected, Layout actual)
+    {
+        Assert.Equal(expected.Board, actual.Board);
+        Assert.Equal(expected.Parts, actual.Parts);
+        Assert.Equal(expected.Wires.Select(w => w.Holes.ToList()), actual.Wires.Select(w => w.Holes.ToList()));
+    }
+
+    private static Project LoadSample(string file)
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var path = Path.Combine(dir.FullName, "samples", file);
+            if (File.Exists(path)) return ProjectFile.Load(path);
+        }
+        throw new FileNotFoundException(file);
+    }
 }

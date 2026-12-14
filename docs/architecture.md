@@ -142,6 +142,8 @@ its renderer, and its 3D construction.
   tube sockets, a transformer and wire pads for off-board parts), so files store only ids; `Footprints.DefaultFor`
   picks one per built-in part. `BoardAnalysis` derives the holes' connectivity (leads, wires, touching diagonals),
   each net's status, the ratsnest and DRC001–DRC013 as `Diagnostic`s with holes; `LayoutEdits` are the edits.
+  `LayoutEdits.ContentBounds` is the holes a layout's contents need (pads, bodies hanging over their outer holes,
+  wires), and `LayoutEdits.Crop` fits the board to them, moving everything to the corner.
 - **Perfboard (M3):** PerfCad's model. Bottom bare-wire traces and solder bridges, top jumpers, the grid A*
   autorouter with rip-up, auto layout search, and a mirrored solder-side view with hole labels. `Autorouter.Route`
   wires unrouted nets (orthogonal traces, straight jumpers, several net orderings; manual wires kept and joined) and
@@ -149,8 +151,9 @@ its renderer, and its 3D construction.
   neighbours; `AutoLayout.Run` searches placements for the best score (unrouted nets, jumpers, wire length, area),
   with progress and cancellation.
 - **Editor (App/Layouts):** `LayoutsViewModel` keeps the document tabs in step with `Project.Layouts` (undo closes a
-  tab) and holds the tray, board size, footprint choice and the automatic commands; a `LayoutEditor` per layout
-  shares the schematic editor's `History` (one undo for the project) and runs the select, place, trace and jumper
+  tab) and holds the tray, board size and crop, footprint choice, the automatic commands and deleting a layout (from the
+  ribbon or a tab's context menu, after `ConfirmDelete`, which the window answers with a dialog); a `LayoutEditor` per
+  layout shares the schematic editor's `History` (one undo for the project) and runs the select, place, trace and jumper
   tools in board pitches; `LayoutCanvas` draws it in physical colours (board, copper, wire, part artwork through
   `FootprintPainter`) with overlays in theme colours (selection, ratsnest, DRC rings, the hovered net). The Problems
   panel shows the open tab's check: ERC on the schematic, DRC on a board.

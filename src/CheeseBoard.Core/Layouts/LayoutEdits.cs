@@ -21,6 +21,42 @@ public static class LayoutEdits
     /// <summary>Changes the board's size or pitch; parts and wires stay where they are (DRC flags what falls off).</summary>
     public static Edit SetBoard(ElementId layout, BoardSpec board) => On(layout, "Resize board", l => l with { Board = board }, $"layout-board:{layout}");
 
+    /// <summary>
+    /// The holes a layout's contents need, corner to corner: every placed part's pads and the body that hangs over them
+    /// (a body may reach half a pitch past its outer holes, to the board's edge), and every wire. Null when the board is
+    /// empty.
+    /// </summary>
+    public static (GridPoint Min, GridPoint Max)? ContentBounds(Project project, Layout layout)
+    {
+        var holes = new List<GridPoint>();
+        foreach (var part in BoardAnalysis.PlacedParts(project, layout))
+        {
+            holes.AddRange(part.Pads.Select(p => p.Hole));
+            var body = part.Body;
+            holes.Add(new((int)Math.Floor(body.Min.X + 0.5 + 1e-9), (int)Math.Floor(body.Min.Y + 0.5 + 1e-9)));
+            holes.Add(new((int)Math.Ceiling(body.Max.X - 0.5 - 1e-9), (int)Math.Ceiling(body.Max.Y - 0.5 - 1e-9)));
+        }
+        holes.AddRange(layout.Wires.SelectMany(w => w.Holes));
+        if (holes.Count == 0) return null;
+        return (new(holes.Min(h => h.X), holes.Min(h => h.Y)), new(holes.Max(h => h.X), holes.Max(h => h.Y)));
+    }
+
+    /// <summary>
+    /// Shrinks (or grows) the board to just what its contents need, plus <paramref name="margin"/> holes all round,
+    /// moving every part and wire with it (locked ones too: the circuit keeps its shape). An empty board stays as it is.
+    /// </summary>
+    public static Edit Crop(ElementId layout, int margin = 0) => new("Crop board", p =>
+    {
+        if (p.FindLayout(layout) is not { } l || ContentBounds(p, l) is not var (min, max)) return p;
+        var delta = new GridPoint(margin - min.X, margin - min.Y);
+        return p.WithLayout(l with
+        {
+            Board = l.Board with { Columns = Math.Max(2, max.X - min.X + 1 + 2 * margin), Rows = Math.Max(2, max.Y - min.Y + 1 + 2 * margin) },
+            Parts = [.. l.Parts.Select(part => part.Placement is { } at ? part with { Placement = at with { Position = at.Position + delta } } : part)],
+            Wires = [.. l.Wires.Select(w => w.Map(h => h + delta))],
+        });
+    });
+
     /// <summary>Puts a component on the board (from the tray) or moves it to a placement, keeping its footprint and lock.</summary>
     public static Edit Place(ElementId layout, ComponentId component, BoardPlacement placement) => On(layout, "Place part", l =>
         l.WithPart((l.Find(component) ?? new(component, null, null)) with { Placement = placement }));

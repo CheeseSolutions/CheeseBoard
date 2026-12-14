@@ -3,10 +3,12 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-14)
-**M0 to M4 are built: the maturity goal is met** (main at #26, 417 tests, CI green). The user tests the app next;
+**M0 to M4 are built: the maturity goal is met** (main at #29, 426 tests, CI green). The user is testing the app;
 their findings come first. Open, in order:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
+   Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
+   leads; deleting a layout (ribbon and tab menu, confirmed); board size spinners and LAYOUT > Crop.
 2. **App icon:** the user picks one of `work/icons/cheeseboard/concept-*.svg` (open `preview.html`); then finish it
    with the hub's `design-icon` skill (step 5: app sizes, `packaging/`, the window icon) and delete `work/icons/`.
    `make_icons.py` needs `shapely` (pip, in a scratch venv).
@@ -18,10 +20,11 @@ their findings come first. Open, in order:
 5. **Then M5 (scripting)**, after the user confirms the order of M5 to M11 (`docs/milestones.md`).
 
 Known limits a tester may hit:
-- Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes.
+- Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes, and
+  shrink it back to what the layout needs with LAYOUT > Crop.
 - Auto layout runs 15 s at most; the vibrato needs a 48×32 board to route completely.
-- The 3D view is a software renderer (see architecture); exports are checked field by field in tests, not yet opened
-  in Blender or CheeseCAD.
+- The 3D view is a software renderer (z-buffer, see architecture): smooth on the samples, but untried on boards much
+  bigger than the vibrato; exports are checked field by field in tests, not yet opened in Blender or CheeseCAD.
 - Tube pins have no current dots (SpiceSharp's behavioural tube model hides pin currents).
 
 ## M0: foundations
@@ -85,6 +88,8 @@ Known limits a tester may hit:
 - [x] 3D generators for the board and every built-in package family (`BoardModel`)
 - [x] 3D view (LAYOUT > 3D; software renderer for now, see architecture) and glTF/GLB, STL and 3MF export (app and
       `cheeseboard-cli export --3d`)
+- [x] 3D view reworked after user testing (#28): z-buffer rasterizer (`Rasterizer`), smooth shading, supersampling;
+      every hole and pad shown, jumpers on the board, resistor body shape, off-board leads off the board's edge
 - [x] End-to-end goal test in CI (`MaturityGoalTests`): open, ERC, simulate, finished perfboard, netlists, BOM, build
       sheet, 3D in every format
 - [x] README with what is built and screenshots (#24)
