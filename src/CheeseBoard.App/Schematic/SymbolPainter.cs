@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CheeseBoard.Core.Geometry;
 using CheeseBoard.Core.Library;
 using CorePoint = CheeseBoard.Core.Geometry.Point;
@@ -29,20 +30,49 @@ internal static class SymbolPainter
     public static double Mm(long nm) => Units.ToMm(nm);
 
     /// <summary>A symbol's artwork and pins, placed by <paramref name="placement"/>.</summary>
-    public static void DrawSymbol(DrawingContext dc, Symbol symbol, Transform placement, IBrush line, IBrush body, IBrush muted, bool showPinNumbers = true, double lineWidth = LineWidth)
+    /// <param name="pinColour">While simulating: the colour of a pin's voltage (null where it is unknown). Each pin is
+    /// drawn in its own; a two-pin part's shapes take the colour of the pin they are nearer to (a capacitor's plates
+    /// show which is positive), or the mix where they span both (a resistor's body).</param>
+    public static void DrawSymbol(DrawingContext dc, Symbol symbol, Transform placement, IBrush line, IBrush body, IBrush muted, bool showPinNumbers = true, double lineWidth = LineWidth,
+        Func<SymbolPin, Color?>? pinColour = null)
     {
         var pen = new Pen(line, lineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+        var ends = pinColour is not null && symbol.Pins.Length == 2 && pinColour(symbol.Pins[0]) is { } first && pinColour(symbol.Pins[1]) is { } second
+            ? (A: symbol.Pins[0].Inner, B: symbol.Pins[1].Inner, First: first, Second: second)
+            : ((CorePoint A, CorePoint B, Color First, Color Second)?)null;
         foreach (var shape in symbol.Shapes)
         {
+            if (ends is { } e && Centre(shape) is { } centre)
+            {
+                // Where the shape lies between the two pins: near one, near the other, or across the middle.
+                var (dx, dy) = ((double)(e.B.X - e.A.X), (double)(e.B.Y - e.A.Y));
+                var t = ((centre.X - e.A.X) * dx + (centre.Y - e.A.Y) * dy) / Math.Max(dx * dx + dy * dy, 1);
+                var mix = Math.Clamp((t - 0.42) / 0.16, 0, 1);
+                var colour = Color.FromRgb((byte)(e.First.R + (e.Second.R - e.First.R) * mix), (byte)(e.First.G + (e.Second.G - e.First.G) * mix), (byte)(e.First.B + (e.Second.B - e.First.B) * mix));
+                var brush = new ImmutableSolidColorBrush(colour);
+                DrawShape(dc, shape, placement, new Pen(brush, lineWidth, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), brush, body);
+                continue;
+            }
             DrawShape(dc, shape, placement, pen, line, body);
         }
         foreach (var pin in symbol.Pins)
         {
-            dc.DrawLine(pen, Mm(placement.Apply(pin.Position)), Mm(placement.Apply(pin.Inner)));
+            var pinPen = pinColour?.Invoke(pin) is { } own ? new Pen(new ImmutableSolidColorBrush(own), lineWidth * 1.2, lineCap: PenLineCap.Round) : pen;
+            dc.DrawLine(pinPen, Mm(placement.Apply(pin.Position)), Mm(placement.Apply(pin.Inner)));
             if (pin.NameVisible) DrawPinName(dc, pin, placement, line);
             if (showPinNumbers && symbol.ShowPinNumbers) DrawPinNumber(dc, pin, placement, muted);
         }
     }
+
+    // The middle of a shape in the symbol's own coordinates; text has none (it keeps the line colour).
+    private static CorePoint? Centre(Shape shape) => shape switch
+    {
+        PolylineShape { Points.Length: > 0 } poly => new((long)poly.Points.Average(p => p.X), (long)poly.Points.Average(p => p.Y)),
+        RectShape rect => rect.Rect.Center,
+        CircleShape circle => circle.Center,
+        ArcShape arc => arc.Center,
+        _ => null,
+    };
 
     private static void DrawShape(DrawingContext dc, Shape shape, Transform t, Pen pen, IBrush line, IBrush body)
     {

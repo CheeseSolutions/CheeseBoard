@@ -334,7 +334,8 @@ public sealed class SchematicCanvas : Control
         var selection = editor.Selection;
         var wirePen = new Pen(palette.Wire, 0.25, lineCap: PenLineCap.Round);
         var selectedWirePen = new Pen(palette.Selection, 0.45, lineCap: PenLineCap.Round);
-        var voltagePens = editor.Frame is { } frame ? VoltagePens(frame, palette) : null;
+        var voltages = editor.Frame is { } frame ? VoltageColours(frame, palette) : null;
+        var voltagePens = voltages is null ? null : VoltagePens(voltages);
         foreach (var w in s.Wires)
         {
             var pen = selection.Contains(w.Id) ? selectedWirePen
@@ -356,7 +357,10 @@ public sealed class SchematicCanvas : Control
                 var body = SchematicGeometry.Bounds(project, c).Inflate(Units.FromMm(0.6));
                 dc.DrawRectangle(palette.SelectionFill, null, new Rect(Mm(body.Min), Mm(body.Max)), 0.5, 0.5);
             }
-            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted);
+            // While it runs, pins and two-pin bodies show their voltages like the wires do (a selected part its selection).
+            Func<Core.Library.SymbolPin, Color?>? pinColour = voltages is null || selected ? null
+                : pin => _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name is { } net ? voltages(net) : null;
+            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted, pinColour: pinColour);
             DrawComponentTexts(dc, c, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c),
                 [.. SchematicGeometry.PinEnds(project, c).Select(e => e.At)], palette);
         }
@@ -449,19 +453,28 @@ public sealed class SchematicCanvas : Control
 
     // Falstad's colouring: a net's colour runs from neutral at 0 V to the success colour at the most positive voltage
     // of the circuit and the danger colour at the most negative.
-    private static Func<string, IPen> VoltagePens(SimulationFrame frame, Palette palette)
+    private static Func<string, Color> VoltageColours(SimulationFrame frame, Palette palette)
     {
         var scale = Math.Max(1, frame.Voltages.Values.Where(double.IsFinite).Select(Math.Abs).DefaultIfEmpty(0).Max());
         var neutral = Colour(palette.Muted);
         var (positive, negative) = (Colour(palette.Positive), Colour(palette.Unconnected));
+        var colours = new Dictionary<string, Color>();
+        return net =>
+        {
+            if (colours.TryGetValue(net, out var colour)) return colour;
+            var v = frame.Voltage(net);
+            colour = double.IsFinite(v) ? Lerp(neutral, v >= 0 ? positive : negative, Math.Min(1, Math.Abs(v) / scale)) : neutral;
+            colours[net] = colour;
+            return colour;
+        };
+    }
+
+    private static Func<string, IPen> VoltagePens(Func<string, Color> colours)
+    {
         var pens = new Dictionary<string, IPen>();
         return net =>
         {
-            if (pens.TryGetValue(net, out var pen)) return pen;
-            var v = frame.Voltage(net);
-            var colour = double.IsFinite(v) ? Lerp(neutral, v >= 0 ? positive : negative, Math.Min(1, Math.Abs(v) / scale)) : neutral;
-            pen = new ImmutablePen(new ImmutableSolidColorBrush(colour), 0.3, lineCap: PenLineCap.Round);
-            pens[net] = pen;
+            if (!pens.TryGetValue(net, out var pen)) pens[net] = pen = new ImmutablePen(new ImmutableSolidColorBrush(colours(net)), 0.3, lineCap: PenLineCap.Round);
             return pen;
         };
     }

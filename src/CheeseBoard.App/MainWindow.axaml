@@ -152,10 +152,15 @@
                   </StackPanel>
                 </ui:RibbonGroup>
                 <ui:RibbonGroup Header="SPEED">
-                  <StackPanel Spacing="4" VerticalAlignment="Center" Margin="4,0">
-                    <ComboBox Name="SpeedBox" Width="130" ItemsSource="{Binding Document.Simulation.Speeds}" SelectedItem="{Binding Document.Simulation.Speed}"
-                              ToolTip.Tip="Simulated time per real second: slow it down to watch a 1 kHz signal move" />
-                    <TextBlock Classes="muted" FontSize="11" Width="130" TextTrimming="CharacterEllipsis" Text="{Binding Document.Simulation.Status}" ToolTip.Tip="{Binding Document.Simulation.Status}" />
+                  <StackPanel Spacing="0" VerticalAlignment="Center" Margin="4,0" Width="190">
+                    <DockPanel>
+                      <TextBlock DockPanel.Dock="Left" Name="SpeedLabel" FontSize="12" Text="{Binding Document.Simulation.SpeedLabel}" />
+                      <TextBlock Classes="muted" FontSize="11" Margin="8,0,0,0" TextTrimming="CharacterEllipsis" TextAlignment="Right" VerticalAlignment="Center"
+                                 Text="{Binding Document.Simulation.Status}" ToolTip.Tip="{Binding Document.Simulation.Status}" />
+                    </DockPanel>
+                    <Slider Name="SpeedSlider" Minimum="-5" Maximum="0" SmallChange="0.1" LargeChange="1" Focusable="False" Margin="0,-6,0,-8"
+                            Value="{Binding Document.Simulation.SpeedExponent}"
+                            ToolTip.Tip="Simulated time per real second, from real time (right) down to 1/100 000 (left): slow it down to watch a 1 kHz signal move. Double-click for real time." />
                   </StackPanel>
                 </ui:RibbonGroup>
               </StackPanel>

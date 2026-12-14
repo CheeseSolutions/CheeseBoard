@@ -196,6 +196,41 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
     partial void OnSpeedChanged(SpeedChoice value)
     {
         if (_live is not null) _live.Speed = value.Speed;
+        OnPropertyChanged(nameof(SpeedExponent));
+        OnPropertyChanged(nameof(SpeedLabel));
+    }
+
+    /// <summary>The slowest speed the slider reaches, as a power of ten: 10 µs of the circuit a second.</summary>
+    public const double SlowestExponent = -5;
+
+    /// <summary>
+    /// The speed as a power of ten, for the slider: 0 is real time, −3 a thousandth. The slider's steps are even to the
+    /// eye whatever the range, and it stops at the round speeds (a tenth, a hundredth, …) when it comes close to one.
+    /// </summary>
+    public double SpeedExponent
+    {
+        get => Speed is null ? 0 : Math.Log10(Speed.Speed);
+        set
+        {
+            var exponent = Math.Clamp(value, SlowestExponent, 0);
+            if (Math.Abs(exponent - Math.Round(exponent)) < 0.04) exponent = Math.Round(exponent);
+            if (Speed is not null && Math.Abs(exponent - Math.Log10(Speed.Speed)) < 1e-6) return;
+            var speed = Math.Pow(10, exponent);
+            Speed = Speeds.FirstOrDefault(s => Math.Abs(s.Speed - speed) < speed * 1e-6) ?? new SpeedChoice(LabelFor(speed), speed);
+        }
+    }
+
+    /// <summary>"Real time", "1/250 speed": what the slider is set to.</summary>
+    public string SpeedLabel => Speed?.Label ?? "";
+
+    // 1/250, 1/3 200: two digits are plenty for a slider.
+    private static string LabelFor(double speed)
+    {
+        if (speed >= 0.999) return "Real time";
+        var slower = 1 / speed;
+        var step = Math.Pow(10, Math.Floor(Math.Log10(slower)) - 1);
+        var rounded = Math.Round(slower / step) * step;
+        return FormattableString.Invariant($"1/{rounded:#,0.#} speed").Replace(',', '\u2009');
     }
 
     partial void OnIsPausedChanged(bool value)

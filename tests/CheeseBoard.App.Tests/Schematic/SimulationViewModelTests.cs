@@ -146,4 +146,21 @@ public sealed class SimulationViewModelTests
         // The collector's pins touch R1's and C3's directly; the wires carry the bias divider's ~0.15 mA and the signal.
         Assert.InRange(frame.Currents.Max(Math.Abs), 5e-5, 1e-2);
     }
+
+    [Fact]
+    public void The_speed_slider_moves_by_powers_of_ten_and_stops_at_the_round_speeds()
+    {
+        using var sim = new SimulationViewModel(new SchematicEditor(CheeseBoard.Core.Documents.Project.Empty));
+        sim.Speed = sim.Speeds[0];
+        Assert.Equal(0, sim.SpeedExponent, 6);
+        Assert.Equal("Real time", sim.SpeedLabel);
+        sim.SpeedExponent = -2.4;
+        Assert.Equal(Math.Pow(10, -2.4), sim.Speed.Speed, 9);
+        Assert.Equal("1/250 speed", sim.SpeedLabel);
+        // Near a round speed it takes the round one: the list's own choice.
+        sim.SpeedExponent = -1.97;
+        Assert.Same(sim.Speeds[2], sim.Speed);
+        sim.SpeedExponent = -9;
+        Assert.Equal(1e-5, sim.Speed.Speed, 12);
+    }
 }
