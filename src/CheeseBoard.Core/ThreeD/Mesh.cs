@@ -184,6 +184,64 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
         return Add(tris, new Vec3(cx, cy, (z0 + z1) / 2));
     }
 
+    /// <summary>A ball (two domes), for the bends of a wire.</summary>
+    public MeshBuilder Sphere(Vec3 centre, double radius, int segments = 8) =>
+        Dome(centre, radius, radius, segments, Math.Max(2, segments / 4)).Dome(centre, radius, -radius, segments, Math.Max(2, segments / 4));
+
+    /// <summary>
+    /// A body of revolution along <paramref name="from"/> → <paramref name="to"/>: <paramref name="profile"/> gives the
+    /// radius at each fraction of the length (fractions rising from 0 to 1), so it may be waisted like a resistor's
+    /// body. Closed at both ends.
+    /// </summary>
+    public MeshBuilder Lathe(Vec3 from, Vec3 to, IReadOnlyList<(double At, double Radius)> profile, int segments = 16)
+    {
+        if (profile.Count < 2) return this;
+        var length = to - from;
+        var axis = length.Normalized;
+        var helper = Math.Abs(axis.Z) < 0.9 ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
+        var u = Vec3.Cross(axis, helper).Normalized;
+        var v = Vec3.Cross(axis, u);
+        Vec3 On(double at) => from + length * at;
+        Vec3 Ring(int k, int i)
+        {
+            var t = 2 * Math.PI * i / segments;
+            return On(profile[k].At) + u * (profile[k].Radius * Math.Cos(t)) + v * (profile[k].Radius * Math.Sin(t));
+        }
+        for (var k = 0; k + 1 < profile.Count; ++k)
+        {
+            // Each band of the side faces away from the axis at its own middle, which holds for a waisted shape too.
+            var tris = new List<(Vec3, Vec3, Vec3)>();
+            for (var i = 0; i < segments; ++i)
+            {
+                tris.Add((Ring(k, i), Ring(k, i + 1), Ring(k + 1, i + 1)));
+                tris.Add((Ring(k, i), Ring(k + 1, i + 1), Ring(k + 1, i)));
+            }
+            Add(tris, On((profile[k].At + profile[k + 1].At) / 2));
+        }
+        foreach (var (k, inward) in new[] { (0, 1e-3), (profile.Count - 1, -1e-3) })
+        {
+            if (profile[k].Radius <= 0) continue;
+            var centre = On(profile[k].At);
+            var cap = new List<(Vec3, Vec3, Vec3)>();
+            for (var i = 0; i < segments; ++i) cap.Add((centre, Ring(k, i), Ring(k, i + 1)));
+            Add(cap, On(profile[k].At + inward));
+        }
+        return this;
+    }
+
+    /// <summary>A flat round disc facing <paramref name="normal"/> (a hole or a copper pad on the board).</summary>
+    public MeshBuilder Disc(Vec3 centre, double radius, Vec3 normal, int segments = 10)
+    {
+        var n = normal.Normalized;
+        var helper = Math.Abs(n.Z) < 0.9 ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
+        var u = Vec3.Cross(n, helper).Normalized;
+        var v = Vec3.Cross(n, u);
+        Vec3 Rim(int i) => centre + u * (radius * Math.Cos(2 * Math.PI * i / segments)) + v * (radius * Math.Sin(2 * Math.PI * i / segments));
+        var behind = Transform(centre) - Transform(centre + n) + Transform(centre);
+        for (var i = 0; i < segments; ++i) Emit(Transform(centre), Transform(Rim(i)), Transform(Rim(i + 1)), behind);
+        return this;
+    }
+
     /// <summary>A flat square facing <paramref name="normal"/> (a hole's mark on the board).</summary>
     public MeshBuilder Square(Vec3 centre, double size, Vec3 normal)
     {

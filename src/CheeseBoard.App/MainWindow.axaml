@@ -167,6 +167,9 @@
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonButton Name="AddPerfboardButton" Glyph="perfboard" Label="New perfboard" Command="{Binding Document.Layouts.AddLayoutCommand}"
                                        ToolTip.Tip="Lay the schematic out on a perfboard: a new tab with every part in the tray" />
+                      <ui:RibbonButton Name="DeleteLayoutButton" Glyph="delete" Label="Delete board" Command="{Binding Document.Layouts.DeleteLayoutCommand}"
+                                       IsVisible="{Binding Document.Layouts.IsLayout}"
+                                       ToolTip.Tip="Delete this layout (Undo brings it back; right-click a tab to delete that one)" />
                       <StackPanel Spacing="3" Margin="6,2,4,0" IsVisible="{Binding Document.Layouts.IsLayout}" VerticalAlignment="Top">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                           <NumericUpDown Value="{Binding Document.Layouts.BoardColumns}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="64" ShowButtonSpinner="False"
@@ -492,7 +495,13 @@
                 </ListBox.ItemsPanel>
                 <ListBox.ItemTemplate>
                   <DataTemplate x:DataType="lay:DocumentView">
-                    <TextBlock Text="{Binding Name}" FontSize="12" />
+                    <TextBlock Text="{Binding Name}" FontSize="12">
+                      <TextBlock.ContextMenu>
+                        <ContextMenu>
+                          <MenuItem Header="Delete layout" Command="{Binding DeleteCommand}" />
+                        </ContextMenu>
+                      </TextBlock.ContextMenu>
+                    </TextBlock>
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>

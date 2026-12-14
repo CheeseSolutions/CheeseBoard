@@ -101,6 +101,15 @@ public sealed class LayoutRenderTests : IDisposable
             using var png = File.Create(Path.Combine(dir, $"3d-{Path.GetFileNameWithoutExtension(file)}-{theme.ToLowerInvariant()}.png"));
             frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
+        // And from underneath: the solder side, the wire and the leads' ends.
+        view.Orbit(0.4, -2.5);
+        var below = window.CaptureRenderedFrame();
+        Assert.NotNull(below);
+        if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } under)
+        {
+            using var png = File.Create(Path.Combine(under, $"3d-{Path.GetFileNameWithoutExtension(file)}-{theme.ToLowerInvariant()}-below.png"));
+            below.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
         // Exports from the app write the file.
         var glb = Path.Combine(_home, "board.glb");
         Assert.True(layouts.Export3D(layouts.GlbExporter, glb));

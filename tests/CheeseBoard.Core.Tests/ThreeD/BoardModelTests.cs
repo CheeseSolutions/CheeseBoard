@@ -39,7 +39,7 @@ public sealed class BoardModelTests
         var layout = project.Layouts.Single();
         var scene = BoardModel.Build(project, layout);
         foreach (var c in project.Schematic.Components) Assert.Contains(scene.Meshes, m => m.Name.StartsWith(c.Designator + " ", StringComparison.Ordinal));
-        foreach (var mesh in scene.Meshes.Where(m => m.Name != "Holes")) Assert.True(SignedVolume(mesh) > 0, $"{mesh.Name}: {SignedVolume(mesh)}");
+        foreach (var mesh in scene.Meshes.Where(m => m.Name is not ("Holes" or "Copper"))) Assert.True(SignedVolume(mesh) > 0, $"{mesh.Name}: {SignedVolume(mesh)}");
         Assert.InRange(scene.TriangleCount, 1000, 200_000);
     }
 
@@ -87,5 +87,25 @@ public sealed class BoardModelTests
         var mesh = mirrored.Build();
         Assert.True(SignedVolume(mesh) > 0);
         Assert.Equal(6.0, SignedVolume(new MeshBuilder("b", default).Box(new(0, 0, 0), new(1, 2, 3)).Build()), 9);
+    }
+
+    [Fact]
+    public void The_nearer_surface_wins_whatever_order_the_meshes_come_in()
+    {
+        // A long thin red bar standing over a big blue slab, seen from above: the bar's centroid is farther from the
+        // eye than the slab's would be at its foot, which is where sorting by depth went wrong.
+        var slab = new MeshBuilder("slab", new Rgba(0, 0, 255)).Box(new(-10, -10, -1), new(10, 10, 0)).Build();
+        var bar = new MeshBuilder("bar", new Rgba(255, 0, 0)).Box(new(-1, -1, -1), new(1, 1, 8)).Build();
+        var camera = new Camera(new Vec3(0, 0, 50), new Vec3(1, 0, 0), new Vec3(0, 1, 0), new Vec3(0, 0, 1), 40);
+        foreach (var scene in new[] { new Scene3([slab, bar]), new Scene3([bar, slab]) })
+        {
+            var pixels = new int[41 * 41];
+            new Rasterizer(scene).Render(camera, 41, 41, 2, new Rgba(0, 0, 0), pixels);
+            var centre = pixels[20 * 41 + 20];
+            var edge = pixels[20 * 41 + 25];
+            // Red over blue at the centre, blue beside the bar (the highlight adds a little of every channel).
+            Assert.True(((centre >> 16) & 0xff) > 4 * (centre & 0xff), $"centre {centre:X8}");
+            Assert.True((edge & 0xff) > 4 * ((edge >> 16) & 0xff), $"edge {edge:X8}");
+        }
     }
 }

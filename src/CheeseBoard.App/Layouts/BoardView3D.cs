@@ -2,6 +2,8 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using CheeseBoard.App.Schematic;
 using CheeseBoard.Core.ThreeD;
 using Point = Avalonia.Point;
@@ -10,10 +12,11 @@ using Rect = Avalonia.Rect;
 namespace CheeseBoard.App.Layouts;
 
 /// <summary>
-/// Shows a board's 3D model: a small software renderer (flat shading, back faces culled, far triangles first) drawn
-/// through the <see cref="DrawingContext"/>, so it needs no GPU context and renders in headless tests too. Left drag
-/// orbits, middle or right drag pans, the wheel zooms; Home resets the view.
+/// Shows a board's 3D model through the software <see cref="Rasterizer"/> (depth buffer, smooth light, supersampled;
+/// one sample a pixel while dragging, so turning stays quick) into a bitmap: no GPU context, so it renders in headless
+/// tests too. Left drag orbits, middle or right drag pans, the wheel zooms; Home resets the view.
 /// </summary>
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001", Justification = "A control is never disposed: the bitmap is freed when the view leaves the visual tree.")]
 public sealed class BoardView3D : Control
 {
     public static readonly StyledProperty<Scene3?> SceneProperty = AvaloniaProperty.Register<BoardView3D, Scene3?>(nameof(Scene));
@@ -21,7 +24,9 @@ public sealed class BoardView3D : Control
     private const double DefaultYaw = -0.55;
     private const double DefaultPitch = 0.75;
 
-    private Triangle[] _triangles = [];
+    private Rasterizer? _rasterizer;
+    private WriteableBitmap? _bitmap;
+    private int[] _pixels = [];
     private Vec3 _target;
     private double _radius = 50;
     private double _yaw = DefaultYaw;
@@ -31,6 +36,9 @@ public sealed class BoardView3D : Control
     private Point? _panFrom;
     private Palette? _palette;
 
+    // Runs while the wheel turns: until it stops, frames take one sample a pixel, like dragging.
+    private readonly Avalonia.Threading.DispatcherTimer _settle = new() { Interval = TimeSpan.FromMilliseconds(180) };
+
     static BoardView3D()
     {
         AffectsRender<BoardView3D>(SceneProperty);
@@ -38,23 +46,24 @@ public sealed class BoardView3D : Control
         ClipToBoundsProperty.OverrideDefaultValue<BoardView3D>(true);
     }
 
-    public BoardView3D() => ActualThemeVariantChanged += (_, _) =>
+    public BoardView3D()
     {
-        _palette = null;
-        InvalidateVisual();
-    };
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            _palette = null;
+            InvalidateVisual();
+        };
+        _settle.Tick += (_, _) =>
+        {
+            _settle.Stop();
+            InvalidateVisual();
+        };
+    }
 
     public Scene3? Scene
     {
         get => GetValue(SceneProperty);
         set => SetValue(SceneProperty, value);
-    }
-
-    private readonly record struct Triangle(Vec3 A, Vec3 B, Vec3 C, Vec3 Normal, Rgba Color, bool IsBoard)
-    {
-        public double MinZ => Math.Min(A.Z, Math.Min(B.Z, C.Z));
-
-        public double MaxZ => Math.Max(A.Z, Math.Max(B.Z, C.Z));
     }
 
     /// <summary>Looks at the whole board again from the default angle.</summary>
@@ -83,8 +92,7 @@ public sealed class BoardView3D : Control
         if (change.Property != SceneProperty) return;
         var first = change.OldValue is null;
         var scene = change.NewValue as Scene3;
-        _triangles = scene is null ? [] : [.. scene.Meshes.SelectMany(m => Enumerable.Range(0, m.TriangleCount)
-            .Select(t => new Triangle(m.Corners[3 * t], m.Corners[3 * t + 1], m.Corners[3 * t + 2], m.Normal(t), m.Color, m.Name == "Board")))];
+        _rasterizer = scene is null ? null : new Rasterizer(scene);
         if (scene is not null)
         {
             var (min, max) = scene.Bounds;
@@ -127,12 +135,15 @@ public sealed class BoardView3D : Control
         base.OnPointerReleased(e);
         (_orbitFrom, _panFrom) = (null, null);
         e.Pointer.Capture(null);
+        InvalidateVisual();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
         _zoom = Math.Clamp(_zoom * Math.Pow(1.15, e.Delta.Y), 0.2, 20);
+        _settle.Stop();
+        _settle.Start();
         InvalidateVisual();
         e.Handled = true;
     }
@@ -172,76 +183,40 @@ public sealed class BoardView3D : Control
         return (right, up, back);
     }
 
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        _settle.Stop();
+        _bitmap?.Dispose();
+        _bitmap = null;
+    }
+
     public override void Render(DrawingContext context)
     {
         var palette = _palette ??= Palette.Resolve(this);
         context.FillRectangle(palette.Background, new Rect(Bounds.Size));
-        if (_triangles.Length == 0 || Bounds.Width < 2 || Bounds.Height < 2) return;
+        if (_rasterizer is null || Bounds.Width < 2 || Bounds.Height < 2) return;
+
+        // Device pixels, so the image is sharp on a scaled screen.
+        var scale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
+        var (width, height) = ((int)Math.Ceiling(Bounds.Width * scale), (int)Math.Ceiling(Bounds.Height * scale));
+        var dragging = _orbitFrom is not null || _panFrom is not null || _settle.IsEnabled;
+        var supersample = dragging || width * height > 4_000_000 ? 1 : 2;
         var (right, up, back) = Axes();
-        var distance = _radius * 2.5 / _zoom;
-        var eye = _target + back * distance;
-        var focal = Bounds.Height / 2 / Math.Tan(0.35);
-        var centre = new Point(Bounds.Width / 2, Bounds.Height / 2);
-        var light = (back * 0.6 + up * 0.7 - right * 0.3).Normalized;
+        var camera = new Camera(_target + back * (_radius * 2.5 / _zoom), right, up, back, height / 2.0 / Math.Tan(0.35));
+        var background = palette.Background is ISolidColorBrush solid ? solid.Color : Colors.Black;
+        if (_pixels.Length != width * height) _pixels = new int[width * height];
+        _rasterizer.Render(camera, width, height, supersample, new Rgba(background.R, background.G, background.B), _pixels);
 
-        Point Project(Vec3 v, out double depth)
+        if (_bitmap is null || _bitmap.PixelSize.Width != width || _bitmap.PixelSize.Height != height)
         {
-            var d = v - eye;
-            depth = -Vec3.Dot(d, back);
-            var z = Math.Max(depth, 0.1);
-            return new Point(centre.X + Vec3.Dot(d, right) * focal / z, centre.Y - Vec3.Dot(d, up) * focal / z);
+            _bitmap?.Dispose();
+            _bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96 * scale, 96 * scale), PixelFormat.Bgra8888, AlphaFormat.Premul);
         }
-
-        // The board hides one side: it is drawn first, and what lies wholly on its far side is skipped. Sorting by depth
-        // alone fails on a board, whose two big top triangles would be "behind" the hole marks on half of it.
-        var fromAbove = eye.Z > 0;
-        var fromBelow = eye.Z < -BoardModel.Thickness;
-        var visible = new List<(double Depth, Point A, Point B, Point C, Color Color)>(_triangles.Length / 2);
-        var boardCount = 0;
-        foreach (var t in _triangles)
+        using (var frame = _bitmap.Lock())
         {
-            if (!t.IsBoard && ((fromAbove && t.MaxZ <= -BoardModel.Thickness + 0.01) || (fromBelow && t.MinZ >= -0.01))) continue;
-            var mid = (t.A + t.B + t.C) / 3;
-            var towardEye = Vec3.Dot(t.Normal, eye - mid);
-            if (towardEye <= 0 && t.Color.A == 255) continue;
-            var a = Project(t.A, out var da);
-            var b = Project(t.B, out var db);
-            var c = Project(t.C, out var dc);
-            if (da < 0.1 || db < 0.1 || dc < 0.1) continue;
-            var normal = towardEye > 0 ? t.Normal : -t.Normal;
-            var shade = 0.42 + 0.58 * Math.Max(0, Vec3.Dot(normal, light));
-            var colour = Color.FromArgb(t.Color.A, Shade(t.Color.R, shade), Shade(t.Color.G, shade), Shade(t.Color.B, shade));
-            if (t.IsBoard && (fromAbove || fromBelow))
-            {
-                visible.Insert(boardCount++, (double.MaxValue, a, b, c, colour));
-            }
-            else
-            {
-                visible.Add(((da + db + dc) / 3, a, b, c, colour));
-            }
+            for (var y = 0; y < height; ++y) System.Runtime.InteropServices.Marshal.Copy(_pixels, y * width, frame.Address + y * frame.RowBytes, width);
         }
-        visible.Sort(boardCount, visible.Count - boardCount, Comparer<(double Depth, Point A, Point B, Point C, Color Color)>.Create((x, y) => y.Depth.CompareTo(x.Depth)));
-
-        // Runs of one colour share a geometry; the hairline stroke in the same colour hides the seams between triangles.
-        var i = 0;
-        while (i < visible.Count)
-        {
-            var colour = visible[i].Color;
-            var geometry = new StreamGeometry();
-            using (var g = geometry.Open())
-            {
-                for (; i < visible.Count && visible[i].Color == colour; ++i)
-                {
-                    g.BeginFigure(visible[i].A, true);
-                    g.LineTo(visible[i].B);
-                    g.LineTo(visible[i].C);
-                    g.EndFigure(true);
-                }
-            }
-            var brush = new SolidColorBrush(colour);
-            context.DrawGeometry(brush, colour.A == 255 ? new Pen(brush, 0.7, lineJoin: PenLineJoin.Round) : null, geometry);
-        }
+        context.DrawImage(_bitmap, new Rect(0, 0, width / scale, height / scale));
     }
-
-    private static byte Shade(byte c, double k) => (byte)Math.Clamp(c * k, 0, 255);
 }
