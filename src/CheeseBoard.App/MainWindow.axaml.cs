@@ -40,6 +40,24 @@ public sealed partial class MainWindow : Window
             app.Settings.Save();
         });
         WireDocument(viewModel);
+        // Hovering a theme in the Settings list previews it (as in CheeseGit); closing the list goes back to the chosen
+        // one. The drawings paint themselves, so they follow each step of the fade.
+        ThemeBox.ContainerPrepared += (_, e) =>
+        {
+            if (e.Container is not ComboBoxItem item) return;
+            item.PointerEntered += (_, _) =>
+            {
+                if (ThemeBox.IsDropDownOpen && item.DataContext is string choice) viewModel.PreviewTheme(choice);
+            };
+        };
+        ThemeBox.DropDownClosed += (_, _) => viewModel.PreviewTheme(null);
+        viewModel.ThemeTick += () =>
+        {
+            Canvas.InvalidateVisual();
+            Board.InvalidateVisual();
+            View3D.InvalidateVisual();
+            Scope.InvalidateVisual();
+        };
         // Unsaved changes go to the autosave every 30 seconds; a clean close removes it.
         var autosave = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         autosave.Tick += (_, _) => viewModel.Document.AutosaveTick();

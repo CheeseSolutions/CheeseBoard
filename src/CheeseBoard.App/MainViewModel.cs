@@ -77,6 +77,16 @@ internal sealed class MainViewModel : INotifyPropertyChanged, IUpdateHost
         }
     }
 
+    /// <summary>Shows a theme while its entry is hovered; null goes back to the chosen one.</summary>
+    public void PreviewTheme(string? choice) => _theme.Preview(choice);
+
+    /// <summary>Raised on every step of a theme's fade: drawings that paint themselves redraw.</summary>
+    public event Action? ThemeTick
+    {
+        add => _theme.Tick += value;
+        remove => _theme.Tick -= value;
+    }
+
     public bool SettingsOpen
     {
         get => _settingsOpen;
