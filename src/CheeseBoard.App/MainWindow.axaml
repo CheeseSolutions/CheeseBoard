@@ -172,14 +172,17 @@
                                        ToolTip.Tip="Delete this layout (Undo brings it back; right-click a tab to delete that one)" />
                       <StackPanel Spacing="3" Margin="6,2,4,0" IsVisible="{Binding Document.Layouts.IsLayout}" VerticalAlignment="Top">
                         <StackPanel Orientation="Horizontal" Spacing="4">
-                          <NumericUpDown Value="{Binding Document.Layouts.BoardColumns}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="64" ShowButtonSpinner="False"
+                          <NumericUpDown Value="{Binding Document.Layouts.BoardColumns}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="76" Classes="compact"
                                          ToolTip.Tip="The board's width in holes" />
                           <TextBlock Text="×" VerticalAlignment="Center" />
-                          <NumericUpDown Value="{Binding Document.Layouts.BoardRows}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="64" ShowButtonSpinner="False"
+                          <NumericUpDown Value="{Binding Document.Layouts.BoardRows}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="76" Classes="compact"
                                          ToolTip.Tip="The board's height in holes" />
                         </StackPanel>
                         <TextBlock Classes="muted" FontSize="11" Text="{Binding Document.Layouts.BoardSize}" />
                       </StackPanel>
+                      <ui:RibbonButton Name="CropBoardButton" Glyph="crop" Label="Crop" Command="{Binding Document.Layouts.CropCommand}"
+                                       IsVisible="{Binding Document.Layouts.IsLayout}"
+                                       ToolTip.Tip="Shrink the board to just what its parts and wires need, moved to the corner: the smallest board for this layout" />
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="TOOLS" IsVisible="{Binding Document.Layouts.IsLayout}">

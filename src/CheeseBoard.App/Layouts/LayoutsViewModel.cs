@@ -317,6 +317,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Shrinks the board to what its parts and wires need, moving them to the corner (undoable).</summary>
+    [RelayCommand]
+    private void Crop()
+    {
+        if (Editor?.Layout is { } layout) _schematic.Do(LayoutEdits.Crop(layout.Id));
+    }
+
     /// <summary>The board's size in millimetres, for the ribbon.</summary>
     public string BoardSize => Editor?.Layout?.Board is { } b
         ? FormattableString.Invariant($"{b.Columns * b.Pitch / 1e6:0.#} × {b.Rows * b.Pitch / 1e6:0.#} mm")
