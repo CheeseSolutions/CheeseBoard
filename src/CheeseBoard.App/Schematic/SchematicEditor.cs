@@ -44,7 +44,14 @@ public sealed partial class SchematicEditor : ObservableObject
     private Point? _rubberStart;
     private bool _wireHorizontalFirst = true;
 
-    public SchematicEditor(Project project) => History = Attach(new History(project));
+    public SchematicEditor(Project project)
+    {
+        History = Attach(new History(project));
+        UpdateHint();
+    }
+
+    /// <summary>The side of its point the next label's text goes on (R turns it).</summary>
+    public Rotation LabelRotation { get; private set; }
 
     /// <summary>The document's undo history; its <see cref="History.Current"/> is the document.</summary>
     public History History { get; private set; }
@@ -247,7 +254,7 @@ public sealed partial class SchematicEditor : ObservableObject
                 PressWire(world, tolerance, clicks);
                 break;
             case SchematicTool.Label:
-                if (LabelName.Trim().Length > 0) Do(SchematicEdits.AddLabel(LabelName.Trim(), Cursor, Rotation.R0, ElementId.New()));
+                if (LabelName.Trim().Length > 0) Do(SchematicEdits.AddLabel(LabelName.Trim(), Cursor, LabelRotation, ElementId.New()));
                 break;
             case SchematicTool.Ground:
                 Do(SchematicEdits.AddPort("GND", Cursor, PowerStyle.Ground, ElementId.New()));
@@ -279,7 +286,7 @@ public sealed partial class SchematicEditor : ObservableObject
         Invalidate();
     }
 
-    public void PointerReleased(Point world)
+    public void PointerReleased(Point world, EditorModifiers modifiers = EditorModifiers.None)
     {
         Cursor = world.Snap(Grid);
         _turning = null;
@@ -292,7 +299,11 @@ public sealed partial class SchematicEditor : ObservableObject
         {
             _rubberStart = null;
             // A rubber band uses the raw position: it selects what is inside, nothing snaps.
-            Selection = SchematicGeometry.ItemsInside(Project, Rect.FromCorners(start, world));
+            // With Shift it adds to the selection.
+            var inside = SchematicGeometry.ItemsInside(Project, Rect.FromCorners(start, world));
+            Selection = modifiers.HasFlag(EditorModifiers.Shift)
+                ? new Selection(Selection.Components.Union(inside.Components), Selection.Elements.Union(inside.Elements))
+                : inside;
         }
         Invalidate();
     }
@@ -424,8 +435,19 @@ public sealed partial class SchematicEditor : ObservableObject
             Invalidate();
             return;
         }
-        if (Selection.Components.IsEmpty) return;
-        Do(mirror ? SchematicEdits.Mirror(Selection.Components) : SchematicEdits.Rotate(Selection.Components));
+        if (Tool == SchematicTool.Label && !mirror)
+        {
+            LabelRotation = LabelRotation.Clockwise();
+            Invalidate();
+            return;
+        }
+        // Labels turn with the selection (their text moves to the next side of the point); mirroring leaves them.
+        var labels = Selection.Elements.Where(id => Project.Schematic.Labels.Any(l => l.Id == id)).ToHashSet();
+        if (Selection.Components.IsEmpty && (mirror || labels.Count == 0)) return;
+        if (mirror) Do(SchematicEdits.Mirror(Selection.Components));
+        else if (labels.Count == 0) Do(SchematicEdits.Rotate(Selection.Components));
+        else if (Selection.Components.IsEmpty) Do(SchematicEdits.RotateLabels(labels));
+        else Do(Combine("Rotate", SchematicEdits.Rotate(Selection.Components), SchematicEdits.RotateLabels(labels)));
     }
 
     /// <summary>The corner of the L-shaped wire from the wire start to the cursor.</summary>
@@ -597,9 +619,9 @@ public sealed partial class SchematicEditor : ObservableObject
         SchematicTool.Place => "Click to place · R rotate · X mirror · Esc done",
         SchematicTool.Wire when WireStart is null => "Click to start a wire · Esc done",
         SchematicTool.Wire => "Click to add a corner · ends on a pin or wire · Space flips the corner · double-click or Esc ends",
-        SchematicTool.Label => "Click to place the label",
-        SchematicTool.Ground => "Click to place ground",
-        SchematicTool.Power => "Click to place the supply",
+        SchematicTool.Label => "Click to place the label · R moves its text to another side · Esc done",
+        SchematicTool.Ground => "Click to place ground · Esc done",
+        SchematicTool.Power => "Click to place the supply · Esc done",
         SchematicTool.Probe => "Click a wire, pin or label to put its net on the scope; click it again to take it off · Esc done",
         _ => "Drag to move · drag empty space to select · press a pin to start a wire · W wire · L label · G ground · P power",
     };

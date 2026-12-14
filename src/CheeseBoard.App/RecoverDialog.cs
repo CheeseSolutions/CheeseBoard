@@ -19,6 +19,13 @@ internal sealed class RecoverDialog : Window
         var discard = new Button { Content = "Discard" };
         recover.Click += (_, _) => Close(true);
         discard.Click += (_, _) => Close(false);
+        // Esc decides nothing: the autosave is offered again next time.
+        KeyDown += (_, e) =>
+        {
+            if (e.Key != Avalonia.Input.Key.Escape) return;
+            e.Handled = true;
+            Close(null);
+        };
         var from = recovery.Info.OriginalPath is { } path ? $" (from {Path.GetFileName(path)})" : "";
         Content = new StackPanel
         {

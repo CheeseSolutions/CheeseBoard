@@ -32,6 +32,8 @@ public sealed class LayoutCanvas : Control
     private static readonly IBrush HoleBrush = FootprintPainter.Brush("#3b2a17");
     private static readonly IBrush WireBrush = FootprintPainter.Brush("#d4d7dc");
     private static readonly IBrush SolderBrush = FootprintPainter.Brush("#b8bcc2");
+    private static readonly IBrush InkBrush = FootprintPainter.Brush("#2a1c0c");
+    private static readonly IBrush OutlineBrush = FootprintPainter.Brush("#994a3415");
     private static readonly string[] JumperColours = ["#d8423a", "#2f6fd6", "#2e9e4f", "#e0a12a", "#8a49c9", "#222222"];
 
     private Point _offset;
@@ -110,8 +112,15 @@ public sealed class LayoutCanvas : Control
             editor.Invalidated += OnInvalidated;
             editor.RevealRequested += OnReveal;
         }
+        // Each layout keeps its own zoom and scroll; one never shown is fitted.
+        if (change.OldValue is LayoutEditor leaving && _fitted) leaving.View = (Zoom, _offset.X, _offset.Y);
         _fitted = false;
-        if (Bounds.Width > 0)
+        if ((change.NewValue as LayoutEditor)?.View is { } view)
+        {
+            (Zoom, _offset, _fitted) = (view.Zoom, new Point(view.X, view.Y), true);
+            InvalidateVisual();
+        }
+        else if (Bounds.Width > 0)
         {
             _fitted = true;
             ZoomToFit();
@@ -188,7 +197,7 @@ public sealed class LayoutCanvas : Control
             _panFrom = null;
             return;
         }
-        if (e.InitialPressMouseButton == MouseButton.Left) Editor?.PointerReleased(ToBoard(e.GetPosition(this)));
+        if (e.InitialPressMouseButton == MouseButton.Left) Editor?.PointerReleased(ToBoard(e.GetPosition(this)), Modifiers(e.KeyModifiers));
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -207,11 +216,14 @@ public sealed class LayoutCanvas : Control
         base.OnKeyDown(e);
         if (Editor is not { } editor) return;
         var handled = true;
+        var control = Modifiers(e.KeyModifiers).HasFlag(EditorModifiers.Control);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         switch (e.Key)
         {
             case Key.Escape:
-                if (editor.Tool == LayoutTool.Trace && editor.TracePath.Length >= 2) editor.FinishTrace();
-                else if (editor.Tool != LayoutTool.Select && editor.TracePath.IsEmpty && editor.JumperStart is null && editor.Placing is null) editor.SelectTool(LayoutTool.Select);
+                // One step back at a time: the wire or part in hand, then the tool, then the selection.
+                if (editor.Tool == LayoutTool.Select) editor.ClearSelection();
+                else if (editor.TracePath.IsEmpty && editor.JumperStart is null && editor.Placing is null) editor.SelectTool(LayoutTool.Select);
                 else editor.Cancel();
                 break;
             case Key.Enter:
@@ -238,14 +250,14 @@ public sealed class LayoutCanvas : Control
             case Key.Home:
                 ZoomToFit();
                 break;
-            case Key.Z when e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.KeyModifiers.HasFlag(KeyModifiers.Shift):
-            case Key.Y when e.KeyModifiers.HasFlag(KeyModifiers.Control):
+            case Key.Z when control && shift:
+            case Key.Y when control:
                 editor.Schematic.Redo();
                 break;
-            case Key.Z when e.KeyModifiers.HasFlag(KeyModifiers.Control):
+            case Key.Z when control:
                 editor.Schematic.Undo();
                 break;
-            case Key.A when e.KeyModifiers.HasFlag(KeyModifiers.Control):
+            case Key.A when control:
                 editor.SelectAll();
                 break;
             default:
@@ -362,25 +374,33 @@ public sealed class LayoutCanvas : Control
 
     private void DrawPartOutlines(DrawingContext dc, BoardAnalysis analysis, Palette palette)
     {
-        var pen = new Pen(palette.Muted, 1, new DashStyle([3, 3], 0));
+        // On the board's own colour, the same in every theme: dark ink, like a pencil mark on the board.
+        _ = palette;
+        var pen = new Pen(OutlineBrush, 1, new DashStyle([3, 3], 0));
         foreach (var part in analysis.Placed)
         {
             var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
             dc.DrawRectangle(null, pen, body, Zoom * 0.1, Zoom * 0.1);
-            Text(dc, part.Component.Designator, body.Center, Math.Clamp(Zoom * 0.4, 8, 14), palette.Text);
+            Text(dc, part.Component.Designator, body.Center, Math.Clamp(Zoom * 0.4, 8, 14), InkBrush);
         }
     }
 
     // While hovering a used hole, everything connected to it lights up.
     private void DrawHoverNet(DrawingContext dc, BoardAnalysis analysis, Palette palette)
     {
-        if (_hover is not { } hover || Editor?.Tool != LayoutTool.Select) return;
+        if (_hover is not { } hover || Editor is not { Tool: LayoutTool.Select } editor || editor.RubberBand is not null) return;
         var hole = hover.Round();
-        if (((Vec2)hole - hover).Length > 0.45 || !analysis.IsUsed(hole)) return;
-        var ring = new Pen(palette.Selection, Math.Max(1.5, Zoom * 0.07));
-        foreach (var h in analysis.ConnectedHoles(hole)) dc.DrawEllipse(null, ring, ToScreen(h), Zoom * 0.36, Zoom * 0.36);
-        var nets = analysis.NetsAt(hole);
-        if (nets.Count > 0) Label(dc, string.Join(" + ", nets), ToScreen(hole) + new Point(Zoom * 1.2, -Zoom * 2.2), palette);
+        // Over a part: which one it is (the board shows values and colour bands, not designators).
+        var part = editor.HitTest(hover) as PlacedPart;
+        var name = part is null ? null : part.Component.Value.Length > 0 ? $"{part.Component.Designator}  {part.Component.Value}" : part.Component.Designator;
+        if (((Vec2)hole - hover).Length <= 0.45 && analysis.IsUsed(hole))
+        {
+            var ring = new Pen(palette.Selection, Math.Max(1.5, Zoom * 0.07));
+            foreach (var h in analysis.ConnectedHoles(hole)) dc.DrawEllipse(null, ring, ToScreen(h), Zoom * 0.36, Zoom * 0.36);
+            var nets = analysis.NetsAt(hole);
+            if (nets.Count > 0) name = (name is null ? "" : name + " · ") + string.Join(" + ", nets);
+        }
+        if (name is not null) Label(dc, name, ToScreen(hover) + new Point(14, -30), palette);
     }
 
     private void DrawSelection(DrawingContext dc, LayoutEditor editor, Layout layout, BoardAnalysis analysis, Palette palette)
@@ -391,7 +411,7 @@ public sealed class LayoutCanvas : Control
             var locked = layout.Find(part.Component.Id)?.Locked == true;
             var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
             if (editor.SelectedParts.Contains(part.Component.Id)) dc.DrawRectangle(null, pen, body.Inflate(Zoom * 0.12), Zoom * 0.15, Zoom * 0.15);
-            if (locked) Text(dc, "🔒", body.TopRight, Math.Clamp(Zoom * 0.35, 8, 12), palette.Muted);
+            if (locked) Padlock(dc, body.TopRight, Math.Clamp(Zoom * 0.3, 7, 11), palette);
         }
         foreach (var wire in layout.Wires.Where(w => editor.SelectedWires.Contains(w.Id)))
         {
@@ -449,17 +469,38 @@ public sealed class LayoutCanvas : Control
         }
     }
 
+    // A locked part's mark: a small padlock on a disc, readable on any part colour.
+    private static void Padlock(DrawingContext dc, Point centre, double size, Palette palette)
+    {
+        dc.DrawEllipse(palette.Background, new Pen(palette.Muted, 1), centre, size * 0.95, size * 0.95);
+        var body = new Rect(centre.X - size * 0.42, centre.Y - size * 0.1, size * 0.84, size * 0.6);
+        dc.DrawRectangle(palette.Text, null, body, size * 0.1, size * 0.1);
+        var shackle = new StreamGeometry();
+        using (var g = shackle.Open())
+        {
+            g.BeginFigure(new Point(centre.X - size * 0.26, body.Top), false);
+            g.LineTo(new Point(centre.X - size * 0.26, centre.Y - size * 0.3));
+            g.ArcTo(new Point(centre.X + size * 0.26, centre.Y - size * 0.3), new Size(size * 0.26, size * 0.26), 0, false, SweepDirection.Clockwise);
+            g.LineTo(new Point(centre.X + size * 0.26, body.Top));
+            g.EndFigure(false);
+        }
+        dc.DrawGeometry(null, new Pen(palette.Text, Math.Max(1, size * 0.16)), shackle);
+    }
+
     private static void Text(DrawingContext dc, string text, Point centre, double size, IBrush brush)
     {
         var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, size, brush);
         dc.DrawText(formatted, new Point(centre.X - formatted.Width / 2, centre.Y - formatted.Height / 2));
     }
 
-    private static void Label(DrawingContext dc, string text, Point at, Palette palette)
+    private void Label(DrawingContext dc, string text, Point at, Palette palette)
     {
         var formatted = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Typeface.Default, 12, palette.Text);
-        var box = new Rect(at.X, at.Y, formatted.Width + 12, formatted.Height + 6);
-        dc.DrawRectangle(palette.Background, new Pen(palette.Selection, 1), box, 4, 4);
-        dc.DrawText(formatted, new Point(at.X + 6, at.Y + 3));
+        // Kept inside the view.
+        var (width, height) = (formatted.Width + 12, formatted.Height + 6);
+        var x = Math.Clamp(at.X, 4, Math.Max(4, Bounds.Width - width - 4));
+        var y = Math.Clamp(at.Y, 4, Math.Max(4, Bounds.Height - height - 4));
+        dc.DrawRectangle(palette.Background, new Pen(palette.Selection, 1), new Rect(x, y, width, height), 4, 4);
+        dc.DrawText(formatted, new Point(x + 6, y + 3));
     }
 }

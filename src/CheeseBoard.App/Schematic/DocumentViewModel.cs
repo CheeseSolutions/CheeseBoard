@@ -26,8 +26,16 @@ public sealed partial class DocumentViewModel : ObservableObject
         Library = new PartLibraryViewModel(BuiltInParts.All);
         Simulation = new SimulationViewModel(Editor);
         Layouts = new CheeseBoard.App.Layouts.LayoutsViewModel(Editor);
+        Layouts.DocumentName = () => FilePath is null ? DisplayName(Editor.Project) : Path.GetFileNameWithoutExtension(FilePath);
+        // What the board's automatic steps and exports did, and why a simulation stopped, go to the status bar.
+        Simulation.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SimulationViewModel.Error) && Simulation.Error is { } error) Message = $"The simulation stopped: {error}";
+            if (e.PropertyName == nameof(SimulationViewModel.Warning) && Simulation.Warning is { } warning) Message = warning;
+        };
         Layouts.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(CheeseBoard.App.Layouts.LayoutsViewModel.AutoStatus) && Layouts.AutoStatus.Length > 0) Message = Layouts.AutoStatus;
             if (e.PropertyName is nameof(CheeseBoard.App.Layouts.LayoutsViewModel.Selected) or nameof(CheeseBoard.App.Layouts.LayoutsViewModel.EditorHint))
             {
                 NotifyProblems();
@@ -67,7 +75,7 @@ public sealed partial class DocumentViewModel : ObservableObject
     public CheeseBoard.App.Layouts.LayoutsViewModel Layouts { get; }
 
     /// <summary>The status bar's hint: the schematic editor's, or the open layout's.</summary>
-    public string Hint => Layouts.Editor?.Hint ?? Editor.Hint;
+    public string Hint => Layouts.IsLayout ? Layouts.EditorHint : Editor.Hint;
 
     private void NotifyProblems()
     {

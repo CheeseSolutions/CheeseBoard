@@ -163,6 +163,8 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
     private void ConfigureScope()
     {
         Timebase ??= Timebases[1];
+        // Whatever was drawn belongs to the probes as they were.
+        Trace = ScopeTrace.Empty;
         if (_live is null) return;
         _live.Scope.Configure(Probes.Select(p => p.Net), Math.Max(Timebase.Window * 2 / _live.Scope.Capacity, 5e-6));
         Trace = ScopeTrace.Empty;
@@ -203,9 +205,15 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
 
     partial void OnIsRunningChanged(bool value)
     {
+        // A run starts running: a pause left on from the last one would look like a simulation that does not start.
+        if (value) IsPaused = false;
         if (value) Start();
         else Stop();
     }
+
+    /// <summary>What the running circuit's netlist had to guess or leave out (an unknown model, an unreadable value).</summary>
+    [ObservableProperty]
+    public partial string? Warning { get; private set; }
 
     [RelayCommand]
     private void Restart()
@@ -213,6 +221,8 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
         if (!IsRunning) IsRunning = true;
         else Start();
     }
+
+    private bool _warned;
 
     [RelayCommand]
     private void ToggleRunning() => IsRunning = !IsRunning;
@@ -224,9 +234,14 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
         Speed ??= Speeds[2];
         _running = _editor.Project;
         foreach (var c in _running.Schematic.Components) _positions.TryAdd(c.Id, StartPosition(_running, c));
+        // A probe whose net is gone (renamed, rewired, deleted) would draw nothing for ever: take it off.
+        var nets = CheeseBoard.Core.Connectivity.SchematicNetlist.Compute(_running).Nets.Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in Probes.Where(p => !nets.Contains(p.Net)).ToList()) Probes.Remove(gone);
+        _editor.ProbedNets = [.. Probes.Select(p => (p.Net, p.Index))];
         _live = new LiveSimulation(_running, Speed.Speed, positions: _positions) { IsPaused = IsPaused };
         ConfigureScope();
         Controls.Clear();
+        (_warned, Warning) = (false, null);
         Status = "Starting";
     }
 
@@ -264,6 +279,13 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
             return;
         }
         if (_live.Latest is not { } frame) return;
+        if (!_warned && !_live.Warnings.IsEmpty)
+        {
+            _warned = true;
+            Warning = _live.Warnings.Length == 1
+                ? $"Simulating with a guess: {_live.Warnings[0]}"
+                : $"Simulating with {_live.Warnings.Length} guesses; the first: {_live.Warnings[0]}";
+        }
         if (Controls.Count == 0 && !_live.Controllable.IsEmpty) FillControls();
         _editor.Frame = frame;
         if (Probes.Count > 0 && !IsPaused) Trace = _live.Scope.Snapshot(Timebase.Window);

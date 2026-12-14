@@ -52,7 +52,7 @@
             <TabItem Header="SCHEMATIC">
               <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
-                  <ui:RibbonGroup Header="TOOLS">
+                  <ui:RibbonGroup Header="TOOLS" IsEnabled="{Binding Document.Layouts.IsSchematic}">
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonToggle Name="SelectTool" Glyph="select" Label="Select" IsChecked="{Binding Document.Editor.IsSelectTool, Mode=OneWay}"
                                        Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Select}"
@@ -68,7 +68,7 @@
                       </StackPanel>
                     </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="POWER">
+                  <ui:RibbonGroup Header="POWER" IsEnabled="{Binding Document.Layouts.IsSchematic}">
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonToggle Name="GroundTool" Glyph="ground" Label="Ground" IsChecked="{Binding Document.Editor.IsGroundTool, Mode=OneWay}"
                                        Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Ground}"
@@ -81,7 +81,7 @@
                       </StackPanel>
                     </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="PARTS">
+                  <ui:RibbonGroup Header="PARTS" IsEnabled="{Binding Document.Layouts.IsSchematic}">
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ItemsControl ItemsSource="{Binding Document.Library.Quick}">
                         <ItemsControl.ItemsPanel>
@@ -97,9 +97,9 @@
                       <ui:RibbonToggle Glyph="library" Label="All parts" IsChecked="{Binding LibraryOpen}" ToolTip.Tip="Show or hide the parts library (all parts, with search)" />
                     </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="MODIFY">
+                  <ui:RibbonGroup Header="MODIFY" IsEnabled="{Binding Document.Layouts.IsSchematic}">
                     <StackPanel Spacing="1">
-                      <ui:RibbonSmallButton Glyph="rotate" Label="Rotate" Command="{Binding Document.RotateCommand}" ToolTip.Tip="Rotate the selection or the part being placed (R)" />
+                      <ui:RibbonSmallButton Glyph="rotate" Label="Rotate" Command="{Binding Document.RotateCommand}" ToolTip.Tip="Rotate the selection, the part being placed or a label's text (R)" />
                       <ui:RibbonSmallButton Glyph="mirror" Label="Mirror" Command="{Binding Document.MirrorCommand}" ToolTip.Tip="Mirror the selection or the part being placed (X)" />
                       <ui:RibbonSmallButton Glyph="delete" Label="Delete" Command="{Binding Document.DeleteCommand}" ToolTip.Tip="Delete the selection (Del)" />
                     </StackPanel>
@@ -140,7 +140,7 @@
                 </ui:RibbonGroup>
                 <ui:RibbonGroup Header="SCOPE">
                   <StackPanel Orientation="Horizontal" Spacing="1">
-                    <ui:RibbonToggle Name="ProbeTool" Glyph="probe" Label="Probe" IsChecked="{Binding Document.Editor.IsProbeTool, Mode=OneWay}"
+                    <ui:RibbonToggle Name="ProbeTool" Glyph="probe" Label="Probe" IsChecked="{Binding Document.Editor.IsProbeTool, Mode=OneWay}" IsEnabled="{Binding Document.Layouts.IsSchematic}"
                                      Command="{Binding Document.ToolCommand}" CommandParameter="{x:Static sch:SchematicTool.Probe}"
                                      ToolTip.Tip="Click wires, pins or labels to put their nets on the scope (click again to take one off)" />
                     <ui:RibbonToggle Glyph="scope" Label="Scope" IsChecked="{Binding Document.Simulation.ScopeOpen}" ToolTip.Tip="Show or hide the scope (bottom)" />
@@ -155,7 +155,7 @@
                   <StackPanel Spacing="4" VerticalAlignment="Center" Margin="4,0">
                     <ComboBox Name="SpeedBox" Width="130" ItemsSource="{Binding Document.Simulation.Speeds}" SelectedItem="{Binding Document.Simulation.Speed}"
                               ToolTip.Tip="Simulated time per real second: slow it down to watch a 1 kHz signal move" />
-                    <TextBlock Classes="muted" FontSize="11" Width="130" TextTrimming="CharacterEllipsis" Text="{Binding Document.Simulation.Status}" />
+                    <TextBlock Classes="muted" FontSize="11" Width="130" TextTrimming="CharacterEllipsis" Text="{Binding Document.Simulation.Status}" ToolTip.Tip="{Binding Document.Simulation.Status}" />
                   </StackPanel>
                 </ui:RibbonGroup>
               </StackPanel>
@@ -185,7 +185,7 @@
                                        ToolTip.Tip="Shrink the board to just what its parts and wires need, moved to the corner: the smallest board for this layout" />
                     </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="TOOLS" IsVisible="{Binding Document.Layouts.IsLayout}">
+                  <ui:RibbonGroup Header="TOOLS" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.IsBoard}">
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonToggle Glyph="select" Label="Select" IsChecked="{Binding Document.Layouts.Editor.IsSelectTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Select}"
@@ -206,14 +206,11 @@
                                        ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must. Your own wires stay." />
                       <ui:RibbonButton Glyph="auto-layout" Label="Auto layout" Command="{Binding Document.Layouts.AutoLayoutCommand}"
                                        ToolTip.Tip="Try many placements (up to 15 s) and keep the one with the shortest wiring and fewest jumpers. Locked parts stay." />
-                      <StackPanel VerticalAlignment="Center" Margin="6,0,2,0" Spacing="4" MaxWidth="190">
-                        <TextBlock Classes="muted" FontSize="11" Text="{Binding Document.Layouts.AutoStatus}" TextWrapping="Wrap" />
-                        <Button Classes="status" FontSize="11" Content="Stop" Command="{Binding Document.Layouts.StopAutoCommand}" IsVisible="{Binding Document.Layouts.IsBusy}"
-                                ToolTip.Tip="Stop and keep the best layout so far" />
-                      </StackPanel>
+                      <ui:RibbonButton Name="StopAutoButton" Glyph="pause" Label="Stop" Command="{Binding Document.Layouts.StopAutoCommand}" IsVisible="{Binding Document.Layouts.IsBusy}"
+                                       ToolTip.Tip="Stop and keep the best layout so far" />
                     </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="MODIFY" IsVisible="{Binding Document.Layouts.IsLayout}">
+                  <ui:RibbonGroup Header="MODIFY" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.IsBoard}">
                     <StackPanel Spacing="1">
                       <ui:RibbonSmallButton Glyph="rotate" Label="Rotate" Command="{Binding Document.Layouts.RotateCommand}" ToolTip.Tip="Turn the selection or the part being placed (R)" />
                       <ui:RibbonSmallButton Glyph="delete" Label="To the tray" Command="{Binding Document.Layouts.DeleteCommand}" ToolTip.Tip="Parts back to the tray, wires deleted (Del)" />
@@ -222,10 +219,10 @@
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="VIEW" IsVisible="{Binding Document.Layouts.IsLayout}">
                     <StackPanel Orientation="Horizontal" Spacing="1">
-                      <ui:RibbonToggle Name="SolderSideToggle" Glyph="flip" Label="Solder side" IsChecked="{Binding Document.Layouts.Editor.SolderSide, FallbackValue=False}"
+                      <ui:RibbonToggle Name="SolderSideToggle" Glyph="flip" Label="Solder side" IsChecked="{Binding Document.Layouts.Editor.SolderSide, FallbackValue=False}" IsEnabled="{Binding Document.Layouts.IsBoard}"
                                        ToolTip.Tip="Look at the board from below, as you solder it (F)" />
                       <ui:RibbonToggle Name="View3DToggle" Glyph="cube" Label="3D" IsChecked="{Binding Document.Layouts.Show3D}"
-                                       ToolTip.Tip="The finished board in 3D: drag to turn it, right-drag to move, wheel to zoom, Home to reset" />
+                                       ToolTip.Tip="The finished board in 3D: drag to turn it, right-drag to move, wheel to zoom, Home or a double click to see all of it" />
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="EXPORT" IsVisible="{Binding Document.Layouts.IsLayout}">
@@ -243,11 +240,8 @@
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="CHECK" IsVisible="{Binding Document.Layouts.IsLayout}">
-                    <StackPanel Orientation="Horizontal" Spacing="6">
-                      <ui:RibbonToggle Glyph="check" Label="Problems" IsChecked="{Binding Document.ProblemsOpen}"
-                                       ToolTip.Tip="The design rules check: unrouted nets, shorts, parts off the board, wires on leads" />
-                      <TextBlock Classes="muted" FontSize="12" Text="{Binding Document.Layouts.Progress}" VerticalAlignment="Center" MaxWidth="160" TextWrapping="Wrap" />
-                    </StackPanel>
+                    <ui:RibbonToggle Glyph="check" Label="Problems" IsChecked="{Binding Document.ProblemsOpen}"
+                                     ToolTip.Tip="The design rules check: unrouted nets, shorts, parts off the board, wires on leads" />
                   </ui:RibbonGroup>
                 </StackPanel>
               </ScrollViewer>
@@ -256,16 +250,16 @@
               <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
                 <ui:RibbonGroup Header="ZOOM">
                   <StackPanel Orientation="Horizontal" Spacing="1">
-                    <ui:RibbonButton Name="FitButton" Glyph="fit" Label="Fit" ToolTip.Tip="Show the whole drawing (Home or F)" />
-                    <ui:RibbonButton Name="ZoomInButton" Glyph="zoom-in" Label="Zoom in" ToolTip.Tip="Zoom in (mouse wheel)" />
-                    <ui:RibbonButton Name="ZoomOutButton" Glyph="zoom-out" Label="Zoom out" ToolTip.Tip="Zoom out (mouse wheel)" />
+                    <ui:RibbonButton Name="FitButton" Glyph="fit" Label="Fit" ToolTip.Tip="Show the whole drawing, board or 3D model (Home)" />
+                    <ui:RibbonButton Name="ZoomInButton" Glyph="zoom-in" Label="Zoom in" ToolTip.Tip="Zoom in (mouse wheel, or +)" />
+                    <ui:RibbonButton Name="ZoomOutButton" Glyph="zoom-out" Label="Zoom out" ToolTip.Tip="Zoom out (mouse wheel, or −)" />
                   </StackPanel>
                 </ui:RibbonGroup>
                 <ui:RibbonGroup Header="PANELS">
                   <StackPanel Orientation="Horizontal" Spacing="1">
                     <ui:RibbonToggle Glyph="library" Label="Parts" IsChecked="{Binding LibraryOpen}" ToolTip.Tip="The parts library (left)" />
                     <ui:RibbonToggle Glyph="properties" Label="Properties" IsChecked="{Binding PropertiesOpen}" ToolTip.Tip="The properties of the selection (right)" />
-                    <ui:RibbonToggle Glyph="check" Label="Problems" IsChecked="{Binding Document.ProblemsOpen}" ToolTip.Tip="The electrical rules check (bottom)" />
+                    <ui:RibbonToggle Glyph="check" Label="Problems" IsChecked="{Binding Document.ProblemsOpen}" ToolTip.Tip="The problems the checks found: the schematic's, or the open board's (bottom)" />
                   </StackPanel>
                 </ui:RibbonGroup>
               </StackPanel>
@@ -280,7 +274,7 @@
             <TextBlock Classes="muted" FontSize="12" Text="{Binding Document.Hint}" TextTrimming="CharacterEllipsis" />
             <TextBlock Grid.Column="1" Classes="muted" FontSize="12" Margin="12,0,0,0" Text="{Binding Status}" />
             <Button Grid.Column="2" Name="ProblemSummaryButton" Classes="status"
-                    Margin="12,0,0,0" Command="{Binding Document.ToggleProblemsCommand}" ToolTip.Tip="The electrical rules check: click to show or hide the problems">
+                    Margin="12,0,0,0" Command="{Binding Document.ToggleProblemsCommand}" ToolTip.Tip="What the checks found in the schematic, or on the open board: click to show or hide the problems">
               <StackPanel Orientation="Horizontal" Spacing="5">
                 <Ellipse Width="7" Height="7" Classes="severity" Classes.error="{Binding Document.WorstIsError}"
                          Classes.warning="{Binding Document.WorstIsWarning}" Classes.ok="{Binding Document.NoProblems}" />
@@ -319,7 +313,7 @@
           </DockPanel>
         </Border>
 
-        <!-- Problems: the electrical rules check -->
+        <!-- Problems: the schematic's electrical rules check, or the open board's design rules check -->
         <Border DockPanel.Dock="Bottom" Height="150" IsVisible="{Binding Document.ProblemsOpen}" Background="{DynamicResource Surface}"
                 BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
           <DockPanel Margin="10,6,10,4">
@@ -374,6 +368,8 @@
         <Border DockPanel.Dock="Left" Width="200" IsVisible="{Binding Document.Layouts.IsLayout}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,1,0">
           <DockPanel Margin="8">
             <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Tray" Margin="2,0,0,2" />
+            <TextBlock DockPanel.Dock="Bottom" Name="LayoutProgress" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="2,6,0,0" Text="{Binding Document.Layouts.Progress}"
+                       ToolTip.Tip="How far the board is: nets wired completely, and parts still in the tray" />
             <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="2,0,0,6"
                        Text="Click a part, then a hole to put it there. R turns it." />
             <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="12" Margin="2,6" Text="Every part is on the board." IsVisible="{Binding Document.Layouts.TrayIsEmpty}" />
@@ -491,7 +487,7 @@
         <DockPanel>
           <Border DockPanel.Dock="Top" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="0,0,0,1">
             <StackPanel Orientation="Horizontal" Margin="6,3,6,0" Spacing="2">
-              <ListBox Name="ViewTabs" Classes="doctabs" ItemsSource="{Binding Document.Layouts.Views}" SelectedItem="{Binding Document.Layouts.Selected}" Background="Transparent">
+              <ListBox Name="ViewTabs" Classes="doctabs" ItemsSource="{Binding Document.Layouts.Views}" SelectedItem="{Binding Document.Layouts.Selected}" SelectionMode="AlwaysSelected" Background="Transparent">
                 <ListBox.ItemsPanel>
                   <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2" /></ItemsPanelTemplate>
                 </ListBox.ItemsPanel>
@@ -499,7 +495,7 @@
                   <DataTemplate x:DataType="lay:DocumentView">
                     <TextBlock Text="{Binding Name}" FontSize="12">
                       <TextBlock.ContextMenu>
-                        <ContextMenu>
+                        <ContextMenu IsVisible="{Binding !IsSchematic}">
                           <MenuItem Header="Delete layout" Command="{Binding DeleteCommand}" />
                         </ContextMenu>
                       </TextBlock.ContextMenu>
@@ -514,7 +510,7 @@
           </Border>
           <Panel>
             <sch:SchematicCanvas Name="Canvas" Editor="{Binding Document.Editor}" IsVisible="{Binding Document.Layouts.IsSchematic}" />
-            <lay:LayoutCanvas Name="Board" Editor="{Binding Document.Layouts.Editor}" IsVisible="{Binding Document.Layouts.IsLayout}" />
+            <lay:LayoutCanvas Name="Board" Editor="{Binding Document.Layouts.Editor}" IsVisible="{Binding Document.Layouts.IsBoard}" />
             <lay:BoardView3D Name="View3D" Scene="{Binding Document.Layouts.Scene}" IsVisible="{Binding Document.Layouts.Scene, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </Panel>
         </DockPanel>

@@ -54,6 +54,34 @@ public sealed partial class MainWindow : Window
             viewModel.Document.Simulation.ToggleRunningCommand.Execute(null);
             e.Handled = true;
         };
+        // Keys nobody took (the focus is on a list, a slider, a tab, or nowhere yet) go to the open drawing, so R, Del,
+        // Esc, Ctrl+Z and the tool letters work without clicking the drawing first. Never while typing in a box.
+        var forwarding = false;
+        KeyDown += (_, e) =>
+        {
+            if (forwarding || e.Handled || e.Source is TextBox || FocusManager?.GetFocusedElement() is TextBox) return;
+            var view = ActiveView(viewModel.Document);
+            if (ReferenceEquals(e.Source, view)) return;
+            var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);
+            var plain = e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift;
+            if (!(command && e.Key is Key.Z or Key.Y or Key.A or Key.C or Key.X or Key.V)
+                && !(plain && (e.Key is >= Key.A and <= Key.Z or Key.Delete or Key.Escape or Key.Home)))
+            {
+                return;
+            }
+            forwarding = true;
+            try
+            {
+                view.Focus();
+                var forwarded = new KeyEventArgs { RoutedEvent = KeyDownEvent, Source = view, Key = e.Key, KeyModifiers = e.KeyModifiers, PhysicalKey = e.PhysicalKey, KeySymbol = e.KeySymbol };
+                view.RaiseEvent(forwarded);
+                e.Handled = forwarded.Handled;
+            }
+            finally
+            {
+                forwarding = false;
+            }
+        };
         Closed += (_, _) =>
         {
             simulation.Stop();
@@ -63,12 +91,17 @@ public sealed partial class MainWindow : Window
         };
         Opened += async (_, _) =>
         {
+            Canvas.Focus();
             await OfferRecoveryAsync(viewModel.Document, MainViewModel.AutosaveFolder(app.Paths));
             viewModel.Updates.ShowWhatsNewIfUpdated();
             viewModel.CheckMenuEntry();
             await viewModel.Updates.CheckOnStartAsync();
         };
     }
+
+    // The drawing in front: the schematic, the open board, or its 3D view.
+    private Control ActiveView(DocumentViewModel document) =>
+        document.Layouts.IsSchematic ? Canvas : document.Layouts.Show3D ? View3D : Board;
 
     // After a crash: offers the newest autosave left behind; Discard deletes it and offers the next.
     private async Task OfferRecoveryAsync(DocumentViewModel document, string folder)
@@ -95,7 +128,8 @@ public sealed partial class MainWindow : Window
             menu.Items.Clear();
             foreach (var path in document.Recent.Paths)
             {
-                var item = new MenuItem { Header = Path.GetFileNameWithoutExtension(path), Command = document.OpenRecentCommand, CommandParameter = path };
+                // An underscore in a menu header marks an access key: doubled, it shows as itself.
+                var item = new MenuItem { Header = Path.GetFileNameWithoutExtension(path).Replace("_", "__", StringComparison.Ordinal), Command = document.OpenRecentCommand, CommandParameter = path };
                 ToolTip.SetTip(item, path);
                 menu.Items.Add(item);
             }
@@ -187,23 +221,32 @@ public sealed partial class MainWindow : Window
             examples.Items.Add(item);
         }
         ExamplesButton.Flyout = examples;
-        FitButton.Click += (_, _) => { if (document.Layouts.IsLayout) Board.ZoomToFit(); else Canvas.ZoomToFit(); };
-        ZoomInButton.Click += (_, _) => { if (document.Layouts.IsLayout) Board.ZoomBy(1.25); else Canvas.ZoomBy(1.25); };
-        ZoomOutButton.Click += (_, _) => { if (document.Layouts.IsLayout) Board.ZoomBy(1 / 1.25); else Canvas.ZoomBy(1 / 1.25); };
+        void Zoom(double factor)
+        {
+            if (document.Layouts.IsSchematic) Canvas.ZoomBy(factor);
+            else if (document.Layouts.Show3D) View3D.ZoomBy(factor);
+            else Board.ZoomBy(factor);
+        }
+        FitButton.Click += (_, _) =>
+        {
+            if (document.Layouts.IsSchematic) Canvas.ZoomToFit();
+            else if (document.Layouts.Show3D) View3D.ResetView();
+            else Board.ZoomToFit();
+        };
+        ZoomInButton.Click += (_, _) => Zoom(1.25);
+        ZoomOutButton.Click += (_, _) => Zoom(1 / 1.25);
         // A layout tab opens the LAYOUT ribbon, the schematic tab the SCHEMATIC one (unless SIMULATE or VIEW is open).
         document.Layouts.PropertyChanged += (_, e) =>
         {
+            if (e.PropertyName == nameof(LayoutsViewModel.Show3D))
+            {
+                ActiveView(document).Focus();
+                return;
+            }
             if (e.PropertyName != nameof(LayoutsViewModel.Selected)) return;
-            if (document.Layouts.IsLayout)
-            {
-                Ribbon.SelectedItem = LayoutTab;
-                Board.Focus();
-            }
-            else
-            {
-                if (Ribbon.SelectedItem == LayoutTab) Ribbon.SelectedIndex = 0;
-                Canvas.Focus();
-            }
+            if (document.Layouts.IsLayout) Ribbon.SelectedItem = LayoutTab;
+            else if (Ribbon.SelectedItem == LayoutTab) Ribbon.SelectedIndex = 0;
+            ActiveView(document).Focus();
         };
         // A click on a tray part puts it on the place tool.
         TrayList.SelectionChanged += (_, _) =>
@@ -216,7 +259,11 @@ public sealed partial class MainWindow : Window
         // A click on a problem selects what it is about and pans to it.
         ProblemList.SelectionChanged += (_, _) =>
         {
-            if (ProblemList.SelectedItem is ProblemItem item) document.ShowProblemCommand.Execute(item);
+            if (ProblemList.SelectedItem is not ProblemItem item) return;
+            document.ShowProblemCommand.Execute(item);
+            // No selection is kept, so the same problem can be clicked again; the keys go on to the drawing.
+            ProblemList.SelectedItem = null;
+            ActiveView(document).Focus();
         };
         // A click on a part puts it on the place tool; the list keeps no selection, so the same part can be clicked again.
         PartList.SelectionChanged += (_, _) =>
@@ -229,6 +276,8 @@ public sealed partial class MainWindow : Window
         KeyDown += (_, e) =>
         {
             if (!e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Meta)) return;
+            // AltGr reports Ctrl+Alt: typing ń, ó or ś is not New, Open or Save.
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
             switch (e.Key)
             {
                 case Key.N:

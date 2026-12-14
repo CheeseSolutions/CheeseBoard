@@ -39,8 +39,8 @@ public sealed class BoardModelTests
         var layout = project.Layouts.Single();
         var scene = BoardModel.Build(project, layout);
         foreach (var c in project.Schematic.Components) Assert.Contains(scene.Meshes, m => m.Name.StartsWith(c.Designator + " ", StringComparison.Ordinal));
-        foreach (var mesh in scene.Meshes.Where(m => m.Name is not ("Holes" or "Copper"))) Assert.True(SignedVolume(mesh) > 0, $"{mesh.Name}: {SignedVolume(mesh)}");
-        Assert.InRange(scene.TriangleCount, 1000, 200_000);
+        foreach (var mesh in scene.Meshes.Where(m => m.Name != "Copper")) Assert.True(SignedVolume(mesh) > 0, $"{mesh.Name}: {SignedVolume(mesh)}");
+        Assert.InRange(scene.TriangleCount, 1000, 300_000);
     }
 
     [Fact]
@@ -130,5 +130,37 @@ public sealed class BoardModelTests
             Assert.True(((centre >> 16) & 0xff) > 4 * (centre & 0xff), $"centre {centre:X8}");
             Assert.True((edge & 0xff) > 4 * ((edge >> 16) & 0xff), $"edge {edge:X8}");
         }
+    }
+
+    [Fact]
+    public void The_holes_go_through_the_board_and_its_corners_are_round()
+    {
+        var project = Load("starter.cheeseboard");
+        var layout = project.Layouts.Single();
+        var board = BoardModel.Build(project, layout).Meshes.Single(m => m.Name == "Board");
+        var holes = layout.Board.Columns * layout.Board.Rows;
+        var slab = layout.Board.Columns * 2.54 * layout.Board.Rows * 2.54 * BoardModel.Thickness;
+        // A closed mesh's volume: the slab less a 1 mm hole per grid point (drawn with 12 sides) and the corners.
+        var volume = SignedVolume(board);
+        Assert.InRange(slab - volume, holes * 0.74 * BoardModel.Thickness, holes * 0.8 * BoardModel.Thickness + 3);
+        // No triangle lies over a hole's middle: one sees through it.
+        Assert.DoesNotContain(Enumerable.Range(0, board.TriangleCount), t =>
+        {
+            var (a, b, c) = (board.Corners[3 * t], board.Corners[3 * t + 1], board.Corners[3 * t + 2]);
+            var centre = (a + b + c) / 3;
+            return Math.Abs(board.Normal(t).Z) > 0.5 && Math.Abs(centre.X - 2.54) < 0.2 && Math.Abs(centre.Y + 2.54) < 0.2;
+        });
+    }
+
+    [Fact]
+    public void A_transistors_leads_run_into_its_body()
+    {
+        var project = Load("class-a-transistor.cheeseboard");
+        var scene = BoardModel.Build(project, project.Layouts.Single());
+        var body = Box(scene.Meshes.Single(m => m.Name == "Q1 body"));
+        var leads = Box(scene.Meshes.Single(m => m.Name == "Q1 leads"));
+        Assert.True(leads.Max.Z > body.Min.Z + 0.3, $"{leads.Max.Z} {body.Min.Z}");
+        Assert.True(leads.Min.X >= body.Min.X - 1 && leads.Max.X <= body.Max.X + 1);
+        Assert.True(leads.Min.Z < -BoardModel.Thickness);
     }
 }

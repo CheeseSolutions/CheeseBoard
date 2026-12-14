@@ -90,7 +90,8 @@ public sealed record Scene3(ImmutableArray<Mesh3> Meshes)
 /// <summary>
 /// Builds a mesh from primitives given in a local frame and mapped through <see cref="Transform"/> (so a part is drawn
 /// once and placed and turned anywhere). Each closed primitive turns its triangles to face away from its own centre, so
-/// the winding is right whatever the transform does, mirroring included. Primitives must be convex.
+/// the winding is right whatever the transform does, mirroring included. Primitives must be convex (but see
+/// <see cref="Triangle"/>).
 /// </summary>
 public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? transform = null)
 {
@@ -167,24 +168,160 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
         return Add(tris, @base + new Vec3(0, 0, height * 0.4));
     }
 
-    /// <summary>A convex polygon (in the XY plane) extruded from <paramref name="z0"/> to <paramref name="z1"/>.</summary>
-    public MeshBuilder Prism(IReadOnlyList<(double X, double Y)> polygon, double z0, double z1)
+    /// <summary>
+    /// A convex polygon (in the XY plane) extruded from <paramref name="z0"/> to <paramref name="z1"/>. With a
+    /// <paramref name="bevel"/> the top edge is cut back by that much (and the bottom edge too, with
+    /// <paramref name="bevelBottom"/>), which the renderer's smoothing turns into a rounded edge.
+    /// </summary>
+    public MeshBuilder Prism(IReadOnlyList<(double X, double Y)> polygon, double z0, double z1, double bevel = 0, bool bevelBottom = false)
     {
         var n = polygon.Count;
         if (n < 3) return this;
+        (z0, z1) = (Math.Min(z0, z1), Math.Max(z0, z1));
+        bevel = Math.Min(bevel, (z1 - z0) / 2.5);
+        var layers = new List<(IReadOnlyList<(double X, double Y)> Ring, double Z)>();
+        if (bevel > 0)
+        {
+            var inner = Inset(polygon, bevel);
+            if (bevelBottom) layers.Add((inner, z0));
+            layers.Add((polygon, bevelBottom ? z0 + bevel : z0));
+            layers.Add((polygon, z1 - bevel));
+            layers.Add((inner, z1));
+        }
+        else
+        {
+            layers.Add((polygon, z0));
+            layers.Add((polygon, z1));
+        }
         var cx = polygon.Average(p => p.X);
         var cy = polygon.Average(p => p.Y);
         var tris = new List<(Vec3, Vec3, Vec3)>();
-        Vec3 B(int i) => new(polygon[i % n].X, polygon[i % n].Y, z0);
-        Vec3 T(int i) => new(polygon[i % n].X, polygon[i % n].Y, z1);
+        Vec3 P(int layer, int i) => new(layers[layer].Ring[i % n].X, layers[layer].Ring[i % n].Y, layers[layer].Z);
         for (var i = 0; i < n; ++i)
         {
-            tris.Add((new(cx, cy, z0), B(i), B(i + 1)));
-            tris.Add((new(cx, cy, z1), T(i), T(i + 1)));
-            tris.Add((B(i), B(i + 1), T(i + 1)));
-            tris.Add((B(i), T(i + 1), T(i)));
+            tris.Add((new(cx, cy, z0), P(0, i), P(0, i + 1)));
+            tris.Add((new(cx, cy, z1), P(layers.Count - 1, i), P(layers.Count - 1, i + 1)));
+            for (var k = 0; k + 1 < layers.Count; ++k)
+            {
+                tris.Add((P(k, i), P(k, i + 1), P(k + 1, i + 1)));
+                tris.Add((P(k, i), P(k + 1, i + 1), P(k + 1, i)));
+            }
         }
         return Add(tris, new Vec3(cx, cy, (z0 + z1) / 2));
+    }
+
+    // A convex polygon moved inward by a distance: each corner along its bisector, so the edges stay parallel.
+    private static List<(double X, double Y)> Inset(IReadOnlyList<(double X, double Y)> polygon, double distance)
+    {
+        var n = polygon.Count;
+        var area = 0.0;
+        for (var i = 0; i < n; ++i) area += polygon[i].X * polygon[(i + 1) % n].Y - polygon[(i + 1) % n].X * polygon[i].Y;
+        var turn = area >= 0 ? 1 : -1;
+        (double X, double Y) Inward(int from)
+        {
+            var (a, b) = (polygon[(from + n) % n], polygon[(from + 1) % n]);
+            var (dx, dy) = (b.X - a.X, b.Y - a.Y);
+            var length = Math.Max(Math.Sqrt(dx * dx + dy * dy), 1e-12);
+            return (-dy / length * turn, dx / length * turn);
+        }
+        var result = new List<(double X, double Y)>(n);
+        for (var i = 0; i < n; ++i)
+        {
+            var (n1, n2) = (Inward(i - 1), Inward(i));
+            var k = distance / Math.Max(1 + n1.X * n2.X + n1.Y * n2.Y, 0.3);
+            result.Add((polygon[i].X + (n1.X + n2.X) * k, polygon[i].Y + (n1.Y + n2.Y) * k));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// A box standing on the XY plane with its upright edges rounded by <paramref name="radius"/> and its top edge (and
+    /// its bottom one, with <paramref name="bevelBottom"/>) by <paramref name="bevel"/>: a moulded plastic body.
+    /// </summary>
+    public MeshBuilder RoundedBox(Vec3 min, Vec3 max, double radius, double bevel = 0, bool bevelBottom = false)
+    {
+        var (a, b) = (Vec3.Min(min, max), Vec3.Max(min, max));
+        var r = Math.Min(radius, Math.Min(b.X - a.X, b.Y - a.Y) / 2 - 1e-3);
+        if (r <= 0.01) return Prism([(a.X, a.Y), (b.X, a.Y), (b.X, b.Y), (a.X, b.Y)], a.Z, b.Z, bevel, bevelBottom);
+        const int steps = 4;
+        var outline = new List<(double X, double Y)>();
+        (double X, double Y)[] centres = [(b.X - r, b.Y - r), (a.X + r, b.Y - r), (a.X + r, a.Y + r), (b.X - r, a.Y + r)];
+        for (var corner = 0; corner < 4; ++corner)
+        {
+            for (var i = 0; i <= steps; ++i)
+            {
+                var t = Math.PI / 2 * (corner + (double)i / steps);
+                outline.Add((centres[corner].X + r * Math.Cos(t), centres[corner].Y + r * Math.Sin(t)));
+            }
+        }
+        return Prism(outline, a.Z, b.Z, bevel, bevelBottom);
+    }
+
+    /// <summary>A round wire through the points, with a ball at each bend.</summary>
+    public MeshBuilder Tube(IReadOnlyList<Vec3> path, double radius, int segments = 8)
+    {
+        for (var i = 1; i < path.Count; ++i)
+        {
+            Cylinder(path[i - 1], path[i], radius, segments);
+            if (i + 1 < path.Count) Sphere(path[i], radius, segments);
+        }
+        return this;
+    }
+
+    /// <summary>
+    /// Part of a sleeve round the Z axis through <paramref name="centre"/>: between radii <paramref name="r0"/> and
+    /// <paramref name="r1"/>, heights <paramref name="z0"/> and <paramref name="z1"/>, and <paramref name="sweep"/>
+    /// radians centred on the angle <paramref name="toward"/> (a capacitor's stripe).
+    /// </summary>
+    public MeshBuilder Sector(Vec3 centre, double r0, double r1, double z0, double z1, double toward, double sweep, int segments = 6)
+    {
+        Vec3 P(double r, int i, double z)
+        {
+            var t = toward - sweep / 2 + sweep * i / segments;
+            return new(centre.X + r * Math.Cos(t), centre.Y + r * Math.Sin(t), z);
+        }
+        for (var i = 0; i < segments; ++i)
+        {
+            // Each slice is convex and faces away from its own middle; the faces between slices are left out.
+            var tris = new List<(Vec3, Vec3, Vec3)>();
+            void Quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d)
+            {
+                tris.Add((a, b, c));
+                tris.Add((a, c, d));
+            }
+            Quad(P(r1, i, z0), P(r1, i + 1, z0), P(r1, i + 1, z1), P(r1, i, z1));
+            Quad(P(r0, i, z0), P(r0, i + 1, z0), P(r0, i + 1, z1), P(r0, i, z1));
+            Quad(P(r0, i, z1), P(r0, i + 1, z1), P(r1, i + 1, z1), P(r1, i, z1));
+            Quad(P(r0, i, z0), P(r0, i + 1, z0), P(r1, i + 1, z0), P(r1, i, z0));
+            if (i == 0) Quad(P(r0, 0, z0), P(r1, 0, z0), P(r1, 0, z1), P(r0, 0, z1));
+            if (i == segments - 1) Quad(P(r0, segments, z0), P(r1, segments, z0), P(r1, segments, z1), P(r0, segments, z1));
+            Add(tris, (P((r0 + r1) / 2, i, (z0 + z1) / 2) + P((r0 + r1) / 2, i + 1, (z0 + z1) / 2)) / 2);
+        }
+        return this;
+    }
+
+    /// <summary>A flat ring facing along ±Z (a copper pad round its hole).</summary>
+    public MeshBuilder Ring(Vec3 centre, double inner, double outer, bool up, int segments = 12)
+    {
+        Vec3 P(double r, int i) => centre + new Vec3(r * Math.Cos(2 * Math.PI * i / segments), r * Math.Sin(2 * Math.PI * i / segments), 0);
+        var behind = Transform(centre) - Transform(centre + new Vec3(0, 0, up ? 1 : -1)) + Transform(centre);
+        for (var i = 0; i < segments; ++i)
+        {
+            Emit(Transform(P(inner, i)), Transform(P(outer, i)), Transform(P(outer, i + 1)), behind + (Transform(P(inner, i)) - Transform(centre)));
+            Emit(Transform(P(inner, i)), Transform(P(outer, i + 1)), Transform(P(inner, i + 1)), behind + (Transform(P(inner, i)) - Transform(centre)));
+        }
+        return this;
+    }
+
+    /// <summary>A triangle as given: counter-clockwise seen from outside (for shapes that are not convex).</summary>
+    public MeshBuilder Triangle(Vec3 a, Vec3 b, Vec3 c)
+    {
+        (a, b, c) = (Transform(a), Transform(b), Transform(c));
+        if (Vec3.Cross(b - a, c - a).Length < 1e-12) return this;
+        _corners.Add(a);
+        _corners.Add(b);
+        _corners.Add(c);
+        return this;
     }
 
     /// <summary>A ball (two domes), for the bends of a wire.</summary>

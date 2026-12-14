@@ -170,23 +170,29 @@ its renderer, and its 3D construction.
   (Skia underneath), with pan and zoom, grids, hit testing, selection, and tools as state machines (place, wire, move,
   route). Scene items are built from the immutable snapshot, so redraws are cheap and the code has no view-model
   per wire. Colours come from the theme, as the rules require. Part artwork is generated, not stored as bitmaps.
-- **3D model (`Core/ThreeD`):** `BoardModel.Build(project, layout)` gives a `Scene3` of coloured, flat-shaded
-  `Mesh3`es in millimetres (Z up, the board's top at z = 0): the board, every hole on both faces with a copper pad
-  underneath, solder on the used ones, bare wire under the board, jumpers lying on top, and each part generated from
-  its footprint id (axial with colour bands, radial, LED, TO-92, TO-220, DIP, trimmer, tube and socket, transformer,
-  off-board wires running side by side over the parts and off the board's edge; otherwise a box of the footprint's
-  size and height). `MeshBuilder` primitives (box, cylinder, frustum, dome, sphere, convex prism) orient their
-  triangles away from their own centre, so placement and mirroring never flip a face; a lathe (a waisted body of
-  revolution, the resistor's) and a flat disc (holes, pads) orient theirs per band and by a given normal. Formats writes
-  the scene as GLB (metres, Y up, a material per mesh), binary STL and 3MF (millimetres, colours);
-  `cheeseboard-cli export --3d`.
+- **3D model (`Core/ThreeD`):** `BoardModel.Build(project, layout)` gives a `Scene3` of coloured `Mesh3`es in
+  millimetres (Z up, the board's top at z = 0): the board as one closed mesh with every hole going through it (a tile
+  per hole: both faces round the hole, the hole's wall, the edge) and rounded corners, a copper ring under each hole,
+  solder on the used ones, bare wire under the board, jumpers lying on top, and each part generated from its
+  footprint id (axial lying or standing with colour bands, radial, LED, TO-92, TO-220, DIP, trimmer, pin header and
+  socket, terminal block, push button, crystal, tube and socket, transformer, off-board wires running side by side
+  over the parts and off the board's edge; otherwise a box of the footprint's size and height). Leads end inside
+  their bodies (a TO-92's are bent together under it, an IC's come out of its sides), and moulded bodies have rounded
+  edges. `MeshBuilder` primitives (box, rounded box, cylinder, frustum, dome, sphere, convex prism with bevelled
+  edges, tube along a path) orient their triangles away from their own centre, so placement and mirroring never flip
+  a face; a lathe (a body of revolution: the resistor, the capacitor's can), a sector, a ring and a disc orient
+  theirs per piece, and `Triangle` takes them as given (the board, which is not convex). Formats writes the scene as
+  GLB (metres, Y up, a material per mesh), binary STL and 3MF (millimetres, colours); `cheeseboard-cli export --3d`.
 - **3D view:** for now a software renderer (Core's `Rasterizer`, shown by `BoardView3D` as a bitmap): a depth buffer
-  (sorting whole triangles by depth cannot order a long lead against a hole mark or a band against its body), normals
-  smoothed across the facets of round shapes, per-pixel light, see-through meshes blended far to near after the solid
-  ones, 2×2 supersampling at rest and one sample while dragging or zooming; horizontal bands render in parallel. It
-  needs no GPU context and renders in headless tests; the 120k-triangle vibrato takes about 20 ms a quick frame and
-  40 to 75 ms a sharp one at 1700×1150. OpenGL through Avalonia's `OpenGlControlBase` with Silk.NET (CheeseCAD's
-  choice) stays the plan for when scenes outgrow it.
+  (sorting whole triangles by depth cannot order a long lead against a band on its body), normals smoothed across
+  the facets of round shapes and weighted by area (so a bevel between two flat faces reads as a rounded edge and the
+  faces stay flat), per-pixel light, see-through meshes blended far to near after the solid ones, 2×2 supersampling
+  and a contact shade (the depth buffer against its own blur: what lies just behind something nearer is darkened) at
+  rest, one plain sample while dragging or zooming; horizontal bands render in parallel. The view fits the model to
+  its own shape when it opens. It needs no GPU context and renders in headless tests; the 217k-triangle vibrato
+  takes about 20 ms a quick frame and 120 ms a sharp one at 1700×1200, and half a second to prepare after an edit.
+  OpenGL through Avalonia's `OpenGlControlBase` with Silk.NET (CheeseCAD's choice) stays the plan for when scenes
+  outgrow it.
 - View-models with compiled bindings wrap panels and dialogs. The canvases are not MVVM-per-item.
 
 ## Native file format (`.cheeseboard`)

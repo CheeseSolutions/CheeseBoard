@@ -102,6 +102,16 @@ public sealed class LayoutRenderTests : IDisposable
             using var png = File.Create(Path.Combine(dir, $"3d-{Path.GetFileNameWithoutExtension(file)}-{theme.ToLowerInvariant()}.png"));
             frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
+        // Close up: the parts' shapes, their leads and the holes.
+        view.ZoomBy(2.6);
+        var close = window.CaptureRenderedFrame();
+        Assert.NotNull(close);
+        if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } near)
+        {
+            using var png = File.Create(Path.Combine(near, $"3d-{Path.GetFileNameWithoutExtension(file)}-{theme.ToLowerInvariant()}-close.png"));
+            close.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        view.ZoomBy(1 / 2.6);
         // And from underneath: the solder side, the wire and the leads' ends.
         view.Orbit(0.4, -2.5);
         var below = window.CaptureRenderedFrame();

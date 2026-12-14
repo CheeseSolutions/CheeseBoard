@@ -3,12 +3,13 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-14)
-**M0 to M4 are built: the maturity goal is met** (main at #29, 426 tests, CI green). The user is testing the app;
+**M0 to M4 are built: the maturity goal is met** (main at #29 plus the polish pass, 433 tests). The user is testing the app;
 their findings come first. Open, in order:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
    Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
-   leads; deleting a layout (ribbon and tab menu, confirmed); board size spinners and LAYOUT > Crop.
+   leads; deleting a layout (ribbon and tab menu, confirmed); board size spinners and LAYOUT > Crop; the polish
+   pass (below).
 2. **App icon:** the user picks one of `work/icons/cheeseboard/concept-*.svg` (open `preview.html`); then finish it
    with the hub's `design-icon` skill (step 5: app sizes, `packaging/`, the window icon) and delete `work/icons/`.
    `make_icons.py` needs `shapely` (pip, in a scratch venv).
@@ -95,6 +96,21 @@ Known limits a tester may hit:
 - [x] README with what is built and screenshots (#24)
 - [ ] App icon: four concepts in `work/icons/cheeseboard/` (open `preview.html`), waiting for the user's choice
 - [ ] First preview release (needs the user's approval)
+
+## Polish pass (2026-12-14)
+- [x] 3D: holes through the board, rounded corners, leads into bodies (TO-92, DIP, TO-220, push button), rounded
+      plastic, real shapes for the electrolytic, ceramic, trimmer, header, terminal block, crystal and standing
+      axial; contact shade; the view fits the board, double click or Home resets, + and − zoom
+- [x] The board editor hides in 3D (its tools are off, Fit and Zoom drive the 3D view, a tray click returns to the
+      board); the LAYOUT ribbon fits 1280 px (status texts moved to the status bar, progress under the tray)
+- [x] Keys reach the drawing wherever the focus is (not while typing); Esc on the board drops the wire in hand, then
+      the tool, then the selection; Cmd works on the board; each layout keeps its zoom; Shift adds an area
+- [x] Labels turn with R; a renamed ground shows its name; simulation errors and netlist guesses reach the status
+      bar; Run clears a left-over Pause; probes of nets that are gone come off the scope
+- Left from the review, not done: commands that can do nothing stay enabled (Rotate, Lock, Crop with nothing to
+  act on); "Save changes?" is asked before the Open dialog, not after; the scope's voltage gutter may clip long
+  labels; "Saved x" stays in the status bar until the next message; the 3D prepare time after an edit (0.5 s on the
+  vibrato) could be cut by smoothing the board mesh once
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

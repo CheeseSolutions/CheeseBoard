@@ -94,6 +94,15 @@ public static class SchematicEdits
         },
     });
 
+    /// <summary>Turns net labels a quarter turn clockwise: the side of the point their text is on.</summary>
+    public static Edit RotateLabels(IReadOnlySet<ElementId> ids) => new("Rotate", p => p with
+    {
+        Schematic = p.Schematic with
+        {
+            Labels = Map(p.Schematic.Labels, l => ids.Contains(l.Id), l => l with { Rotation = l.Rotation.Clockwise() }),
+        },
+    });
+
     /// <summary>Mirrors components left/right in place.</summary>
     public static Edit Mirror(IReadOnlySet<ComponentId> ids) => new("Mirror", p => p with
     {
