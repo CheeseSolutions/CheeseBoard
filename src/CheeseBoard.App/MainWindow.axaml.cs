@@ -50,6 +50,7 @@ public sealed partial class MainWindow : Window
                 if (ThemeBox.IsDropDownOpen && item.DataContext is string choice) viewModel.PreviewTheme(choice);
             };
         };
+        SpeedSlider.DoubleTapped += (_, _) => viewModel.Document.Simulation.SpeedExponent = 0;
         ThemeBox.DropDownClosed += (_, _) => viewModel.PreviewTheme(null);
         viewModel.ThemeTick += () =>
         {

@@ -334,7 +334,8 @@ public sealed class SchematicCanvas : Control
         var selection = editor.Selection;
         var wirePen = new Pen(palette.Wire, 0.25, lineCap: PenLineCap.Round);
         var selectedWirePen = new Pen(palette.Selection, 0.45, lineCap: PenLineCap.Round);
-        var voltagePens = editor.Frame is { } frame ? VoltagePens(frame, palette) : null;
+        var voltages = editor.Frame is { } frame ? VoltageColours(frame, palette, Swings(frame)) : null;
+        var voltagePens = voltages is null ? null : VoltagePens(voltages);
         foreach (var w in s.Wires)
         {
             var pen = selection.Contains(w.Id) ? selectedWirePen
@@ -343,7 +344,11 @@ public sealed class SchematicCanvas : Control
         }
         foreach (var j in SchematicGeometry.Junctions(project))
         {
-            dc.DrawEllipse(palette.Wire, null, Mm(j), 0.5, 0.5);
+            // While it runs a junction has its wires' colour, not the accent's.
+            var brush = voltages is not null && s.Wires.FirstOrDefault(w => w.A == j || w.B == j) is { } at && _netlist.ElementNets.TryGetValue(at.Id, out var net)
+                ? new ImmutableSolidColorBrush(voltages(net))
+                : palette.Wire;
+            dc.DrawEllipse(brush, null, Mm(j), 0.5, 0.5);
         }
 
         foreach (var c in s.Components)
@@ -356,7 +361,11 @@ public sealed class SchematicCanvas : Control
                 var body = SchematicGeometry.Bounds(project, c).Inflate(Units.FromMm(0.6));
                 dc.DrawRectangle(palette.SelectionFill, null, new Rect(Mm(body.Min), Mm(body.Max)), 0.5, 0.5);
             }
-            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted);
+            // While it runs, pins and two-pin bodies show their voltages like the wires do (a selected part its selection).
+            Func<Core.Library.SymbolPin, Color?>? pinColour = voltages is null || selected ? null
+                : pin => _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name is { } net ? voltages(net) : null;
+            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted, pinColour: pinColour,
+                conduction: pinColour is null || editor.Frame is not { } now ? null : Conduction(now, c, part));
             DrawComponentTexts(dc, c, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c),
                 [.. SchematicGeometry.PinEnds(project, c).Select(e => e.At)], palette);
         }
@@ -378,7 +387,11 @@ public sealed class SchematicCanvas : Control
         }
         foreach (var o in s.Ports)
         {
-            DrawPort(dc, o.Net, o.Position, o.Style, selection.Contains(o.Id) ? palette.Selection : palette.Line);
+            // A supply or ground symbol shows its voltage too: the rail is the brightest thing on the drawing.
+            var brush = selection.Contains(o.Id) ? palette.Selection
+                : voltages is not null && _netlist.ElementNets.TryGetValue(o.Id, out var net) ? new ImmutableSolidColorBrush(voltages(net))
+                : palette.Line;
+            DrawPort(dc, o.Net, o.Position, o.Style, brush);
         }
     }
 
@@ -447,21 +460,91 @@ public sealed class SchematicCanvas : Control
         }
     }
 
-    // Falstad's colouring: a net's colour runs from neutral at 0 V to the success colour at the most positive voltage
-    // of the circuit and the danger colour at the most negative.
-    private static Func<string, IPen> VoltagePens(SimulationFrame frame, Palette palette)
+    // How open a transistor is, for its symbol: from the resistance it presents between collector and emitter (drain
+    // and source) right now, on a scale of decades: 30 Ω or less is fully open, 1 MΩ or more is shut. A class-A stage
+    // sits about half way; a switch jumps between the ends. Null for anything but a transistor.
+    private (string First, string Second, double Open)? Conduction(SimulationFrame frame, SchematicComponent c, Core.Library.Part part)
+    {
+        if (part.Spice is not { Kind: Core.Library.SpiceKind.Bjt or Core.Library.SpiceKind.Jfet or Core.Library.SpiceKind.Mosfet, Pins.Length: >= 3 } spice) return null;
+        var (first, second) = (spice.Pins[0], spice.Pins[2]);
+        double? Voltage(string name) => part.Symbol.Pins.FirstOrDefault(p => p.Name == name) is { } pin
+            && _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name is { } net && double.IsFinite(frame.Voltage(net)) ? frame.Voltage(net) : null;
+        if (Voltage(first) is not { } v1 || Voltage(second) is not { } v2
+            || part.Symbol.Pins.FirstOrDefault(p => p.Name == first) is not { } through
+            || !frame.PinCurrents.TryGetValue(new PinRef(c.Id, through.Number), out var current))
+        {
+            return null;
+        }
+        var amps = Math.Abs(current);
+        if (amps < 1e-9) return (first, second, 0);
+        var ohms = Math.Max(Math.Abs(v1 - v2), 1e-6) / amps;
+        return (first, second, Math.Clamp((6 - Math.Log10(ohms)) / (6 - Math.Log10(30)), 0, 1));
+    }
+
+    // Each net's recent lowest and highest voltage, followed from frame to frame: what its signal swings between.
+    private readonly Dictionary<string, (double Low, double High)> _swings = new(StringComparer.Ordinal);
+    private SimulationFrame? _swingsAt;
+
+    private Dictionary<string, (double Low, double High)> Swings(SimulationFrame frame)
+    {
+        if (ReferenceEquals(frame, _swingsAt)) return _swings;
+        // A new run (or its warm-up, while the capacitors charge) starts over.
+        if (frame.WarmingUp || _swingsAt is null || frame.Time < _swingsAt.Time) _swings.Clear();
+        _swingsAt = frame;
+        foreach (var (net, v) in frame.Voltages)
+        {
+            if (!double.IsFinite(v)) continue;
+            if (!_swings.TryGetValue(net, out var range))
+            {
+                _swings[net] = (v, v);
+                continue;
+            }
+            // The range closes in slowly, so it follows a signal that fades or a bias that settles.
+            var shrink = (range.High - range.Low) * 0.015;
+            _swings[net] = (Math.Min(v, range.Low + shrink), Math.Max(v, range.High - shrink));
+        }
+        return _swings;
+    }
+
+    // What the colours say while the circuit runs. A net that carries a signal shows the signal: green while it is
+    // above the middle of its own swing, red while below, however small the swing is beside the supply (so a 10 mV
+    // input and the 1 V output it becomes both show, and an inverting stage shows as opposite colours). A steady net
+    // shows its voltage as Falstad does: neutral at 0 V, green toward the most positive voltage of the circuit, red
+    // toward the most negative.
+    private static Func<string, Color> VoltageColours(SimulationFrame frame, Palette palette, Dictionary<string, (double Low, double High)> swings)
     {
         var scale = Math.Max(1, frame.Voltages.Values.Where(double.IsFinite).Select(Math.Abs).DefaultIfEmpty(0).Max());
         var neutral = Colour(palette.Muted);
         var (positive, negative) = (Colour(palette.Positive), Colour(palette.Unconnected));
+        var colours = new Dictionary<string, Color>();
+        return net =>
+        {
+            if (colours.TryGetValue(net, out var colour)) return colour;
+            var v = frame.Voltage(net);
+            if (!double.IsFinite(v))
+            {
+                colour = neutral;
+            }
+            else if (swings.TryGetValue(net, out var range) && range.High - range.Low > scale * 2e-5)
+            {
+                var side = Math.Clamp((2 * v - range.High - range.Low) / (range.High - range.Low), -1, 1);
+                colour = Lerp(neutral, side >= 0 ? positive : negative, Math.Pow(Math.Abs(side), 0.6));
+            }
+            else
+            {
+                colour = Lerp(neutral, v >= 0 ? positive : negative, Math.Pow(Math.Min(1, Math.Abs(v) / scale), 0.4));
+            }
+            colours[net] = colour;
+            return colour;
+        };
+    }
+
+    private static Func<string, IPen> VoltagePens(Func<string, Color> colours)
+    {
         var pens = new Dictionary<string, IPen>();
         return net =>
         {
-            if (pens.TryGetValue(net, out var pen)) return pen;
-            var v = frame.Voltage(net);
-            var colour = double.IsFinite(v) ? Lerp(neutral, v >= 0 ? positive : negative, Math.Min(1, Math.Abs(v) / scale)) : neutral;
-            pen = new ImmutablePen(new ImmutableSolidColorBrush(colour), 0.3, lineCap: PenLineCap.Round);
-            pens[net] = pen;
+            if (!pens.TryGetValue(net, out var pen)) pens[net] = pen = new ImmutablePen(new ImmutableSolidColorBrush(colours(net)), 0.3, lineCap: PenLineCap.Round);
             return pen;
         };
     }

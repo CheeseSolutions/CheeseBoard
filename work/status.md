@@ -107,6 +107,8 @@ Known limits a tester may hit:
       the tool, then the selection; Cmd works on the board; each layout keeps its zoom; Shift adds an area
 - [x] Labels turn with R; a renamed ground shows its name; simulation errors and netlist guesses reach the status
       bar; Run clears a left-over Pause; probes of nets that are gone come off the scope
+- [x] Simulation (stacked PR): speed slider (a power of ten, real time to 1/100 000); pins and two-pin bodies in
+      their voltage colours while running
 - Left from the review, not done: commands that can do nothing stay enabled (Rotate, Lock, Crop with nothing to
   act on); "Save changes?" is asked before the Open dialog, not after; the scope's voltage gutter may clip long
   labels; "Saved x" stays in the status bar until the next message; the 3D prepare time after an edit (0.5 s on the
