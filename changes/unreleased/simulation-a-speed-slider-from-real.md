@@ -1,4 +1,4 @@
 ---
 type: added
 ---
-Simulation: a speed slider, from real time down to 1/100 000 in fine steps (it stops at the round speeds; double-click for real time); while running, each part's pins take the colour of their voltage, and two-pin parts show it on their bodies: a capacitor's plates show which side is positive
+Simulation: a speed slider, from real time down to 1/100 000 in fine steps (it stops at the round speeds; double-click for real time); while running, wires, pins, supply symbols and two-pin parts show what they carry: a signal is green while above the middle of its own swing and red while below (so a 10 mV input and the output it becomes both show, and an inverting stage shows in opposite colours), a steady net is green for positive, red for negative and grey at 0 V

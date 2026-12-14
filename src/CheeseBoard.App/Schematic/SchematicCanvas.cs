@@ -334,7 +334,7 @@ public sealed class SchematicCanvas : Control
         var selection = editor.Selection;
         var wirePen = new Pen(palette.Wire, 0.25, lineCap: PenLineCap.Round);
         var selectedWirePen = new Pen(palette.Selection, 0.45, lineCap: PenLineCap.Round);
-        var voltages = editor.Frame is { } frame ? VoltageColours(frame, palette) : null;
+        var voltages = editor.Frame is { } frame ? VoltageColours(frame, palette, Swings(frame)) : null;
         var voltagePens = voltages is null ? null : VoltagePens(voltages);
         foreach (var w in s.Wires)
         {
@@ -459,10 +459,37 @@ public sealed class SchematicCanvas : Control
         }
     }
 
-    // Falstad's colouring: a net's colour runs from neutral at 0 V to the success colour at the most positive voltage
-    // of the circuit and the danger colour at the most negative. A root of the voltage (its power 0.4) sets how far: in a
-    // straight line a 1 V swing beside a 9 V rail is a tint nobody sees, and the signal is what one wants to watch.
-    private static Func<string, Color> VoltageColours(SimulationFrame frame, Palette palette)
+    // Each net's recent lowest and highest voltage, followed from frame to frame: what its signal swings between.
+    private readonly Dictionary<string, (double Low, double High)> _swings = new(StringComparer.Ordinal);
+    private SimulationFrame? _swingsAt;
+
+    private Dictionary<string, (double Low, double High)> Swings(SimulationFrame frame)
+    {
+        if (ReferenceEquals(frame, _swingsAt)) return _swings;
+        // A new run (or its warm-up, while the capacitors charge) starts over.
+        if (frame.WarmingUp || _swingsAt is null || frame.Time < _swingsAt.Time) _swings.Clear();
+        _swingsAt = frame;
+        foreach (var (net, v) in frame.Voltages)
+        {
+            if (!double.IsFinite(v)) continue;
+            if (!_swings.TryGetValue(net, out var range))
+            {
+                _swings[net] = (v, v);
+                continue;
+            }
+            // The range closes in slowly, so it follows a signal that fades or a bias that settles.
+            var shrink = (range.High - range.Low) * 0.015;
+            _swings[net] = (Math.Min(v, range.Low + shrink), Math.Max(v, range.High - shrink));
+        }
+        return _swings;
+    }
+
+    // What the colours say while the circuit runs. A net that carries a signal shows the signal: green while it is
+    // above the middle of its own swing, red while below, however small the swing is beside the supply (so a 10 mV
+    // input and the 1 V output it becomes both show, and an inverting stage shows as opposite colours). A steady net
+    // shows its voltage as Falstad does: neutral at 0 V, green toward the most positive voltage of the circuit, red
+    // toward the most negative.
+    private static Func<string, Color> VoltageColours(SimulationFrame frame, Palette palette, Dictionary<string, (double Low, double High)> swings)
     {
         var scale = Math.Max(1, frame.Voltages.Values.Where(double.IsFinite).Select(Math.Abs).DefaultIfEmpty(0).Max());
         var neutral = Colour(palette.Muted);
@@ -472,7 +499,19 @@ public sealed class SchematicCanvas : Control
         {
             if (colours.TryGetValue(net, out var colour)) return colour;
             var v = frame.Voltage(net);
-            colour = double.IsFinite(v) ? Lerp(neutral, v >= 0 ? positive : negative, Math.Pow(Math.Min(1, Math.Abs(v) / scale), 0.4)) : neutral;
+            if (!double.IsFinite(v))
+            {
+                colour = neutral;
+            }
+            else if (swings.TryGetValue(net, out var range) && range.High - range.Low > scale * 2e-5)
+            {
+                var side = Math.Clamp((2 * v - range.High - range.Low) / (range.High - range.Low), -1, 1);
+                colour = Lerp(neutral, side >= 0 ? positive : negative, Math.Pow(Math.Abs(side), 0.6));
+            }
+            else
+            {
+                colour = Lerp(neutral, v >= 0 ? positive : negative, Math.Pow(Math.Min(1, Math.Abs(v) / scale), 0.4));
+            }
             colours[net] = colour;
             return colour;
         };
