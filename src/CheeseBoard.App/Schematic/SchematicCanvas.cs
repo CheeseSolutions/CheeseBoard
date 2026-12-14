@@ -344,7 +344,11 @@ public sealed class SchematicCanvas : Control
         }
         foreach (var j in SchematicGeometry.Junctions(project))
         {
-            dc.DrawEllipse(palette.Wire, null, Mm(j), 0.5, 0.5);
+            // While it runs a junction has its wires' colour, not the accent's.
+            var brush = voltages is not null && s.Wires.FirstOrDefault(w => w.A == j || w.B == j) is { } at && _netlist.ElementNets.TryGetValue(at.Id, out var net)
+                ? new ImmutableSolidColorBrush(voltages(net))
+                : palette.Wire;
+            dc.DrawEllipse(brush, null, Mm(j), 0.5, 0.5);
         }
 
         foreach (var c in s.Components)
@@ -382,7 +386,11 @@ public sealed class SchematicCanvas : Control
         }
         foreach (var o in s.Ports)
         {
-            DrawPort(dc, o.Net, o.Position, o.Style, selection.Contains(o.Id) ? palette.Selection : palette.Line);
+            // A supply or ground symbol shows its voltage too: the rail is the brightest thing on the drawing.
+            var brush = selection.Contains(o.Id) ? palette.Selection
+                : voltages is not null && _netlist.ElementNets.TryGetValue(o.Id, out var net) ? new ImmutableSolidColorBrush(voltages(net))
+                : palette.Line;
+            DrawPort(dc, o.Net, o.Position, o.Style, brush);
         }
     }
 
@@ -452,7 +460,8 @@ public sealed class SchematicCanvas : Control
     }
 
     // Falstad's colouring: a net's colour runs from neutral at 0 V to the success colour at the most positive voltage
-    // of the circuit and the danger colour at the most negative.
+    // of the circuit and the danger colour at the most negative. A root of the voltage (its power 0.4) sets how far: in a
+    // straight line a 1 V swing beside a 9 V rail is a tint nobody sees, and the signal is what one wants to watch.
     private static Func<string, Color> VoltageColours(SimulationFrame frame, Palette palette)
     {
         var scale = Math.Max(1, frame.Voltages.Values.Where(double.IsFinite).Select(Math.Abs).DefaultIfEmpty(0).Max());
@@ -463,7 +472,7 @@ public sealed class SchematicCanvas : Control
         {
             if (colours.TryGetValue(net, out var colour)) return colour;
             var v = frame.Voltage(net);
-            colour = double.IsFinite(v) ? Lerp(neutral, v >= 0 ? positive : negative, Math.Min(1, Math.Abs(v) / scale)) : neutral;
+            colour = double.IsFinite(v) ? Lerp(neutral, v >= 0 ? positive : negative, Math.Pow(Math.Min(1, Math.Abs(v) / scale), 0.4)) : neutral;
             colours[net] = colour;
             return colour;
         };
