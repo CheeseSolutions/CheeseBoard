@@ -5,6 +5,7 @@ using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.Persistence;
+using CheeseBoard.Core.ThreeD;
 using CheeseBoard.Core.Values;
 using CheeseBoard.Formats;
 using CheeseBoard.Simulation;
@@ -25,6 +26,8 @@ const string Usage = """
                                 the design rules check of each layout (or one); exit code 1 on errors
       board <file.cheeseboard> [--layout <name>] [-o <out.svg>]
                                 a layout's printable build sheet: both sides at 1:1 as SVG
+      export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf> [--layout <name>]
+                                a layout's 3D model: the board and its parts, in millimetres
       --version                 the version
     """;
 
@@ -97,6 +100,15 @@ switch (args)
             foreach (var warning in result.Warnings) Console.Error.WriteLine($"warning: {warning}");
             if (Option(options, "-o") is { } output) File.WriteAllText(output, result.Text);
             else Console.Write(result.Text);
+        });
+    case ["export", var path, .. var options] when Option(options, "--3d") is { } output:
+        return Run(path, project =>
+        {
+            var exporter = ModelExporters.ForFile(output) ?? throw new ArgumentException($"unknown 3D format {Path.GetExtension(output)}: .glb, .stl or .3mf");
+            var layout = Layouts(project, Option(options, "--layout")).FirstOrDefault() ?? throw new ArgumentException("the project has no layout");
+            var scene = BoardModel.Build(project, layout);
+            File.WriteAllBytes(output, exporter.Export(scene));
+            Console.Error.WriteLine($"{layout.Name}: {scene.Meshes.Length} meshes, {scene.TriangleCount} triangles");
         });
     default:
         Console.Error.WriteLine(Usage);

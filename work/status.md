@@ -58,6 +58,14 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 - [x] The three goal circuits (and the starter) laid out and routed with zero DRC errors or warnings, in the samples
       (auto layout, written with `CHEESEBOARD_WRITE_SAMPLES=1`); `cheeseboard-cli drc`
 
+## M4: 3D and the maturity goal
+- [x] 3D generators for the board and every built-in package family (`BoardModel`)
+- [x] 3D view (LAYOUT > 3D; software renderer for now, see architecture) and glTF/GLB, STL and 3MF export (app and
+      `cheeseboard-cli export --3d`)
+- [x] End-to-end goal test in CI (`MaturityGoalTests`): open, ERC, simulate, finished perfboard, netlists, BOM, build
+      sheet, 3D in every format
+- [ ] README with screenshots; first preview release (needs the user's approval)
+
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,
       net renaming in properties, DC voltage source part, sample circuits in `samples/` and the Examples menu

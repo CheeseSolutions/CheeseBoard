@@ -167,8 +167,17 @@ its renderer, and its 3D construction.
   (Skia underneath), with pan and zoom, grids, hit testing, selection, and tools as state machines (place, wire, move,
   route). Scene items are built from the immutable snapshot, so redraws are cheap and the code has no view-model
   per wire. Colours come from the theme, as the rules require. Part artwork is generated, not stored as bitmaps.
-- **3D view:** OpenGL through Avalonia's `OpenGlControlBase` with Silk.NET (CheeseCAD's choice, so we can share
-  experience). It shows orbit, pan and zoom over the mesh that the Core generates.
+- **3D model (`Core/ThreeD`):** `BoardModel.Build(project, layout)` gives a `Scene3` of coloured, flat-shaded
+  `Mesh3`es in millimetres (Z up, the board's top at z = 0): the board, hole marks, copper and solder on used holes,
+  bare wire under the board, jumpers over it, and each part generated from its footprint id (axial with colour bands,
+  radial, LED, TO-92, TO-220, DIP, trimmer, tube and socket, transformer, off-board wires; otherwise a box of the
+  footprint's size and height). `MeshBuilder` primitives (box, cylinder, frustum, dome, convex prism) orient their
+  triangles away from their own centre, so placement and mirroring never flip a face. Formats writes the scene as GLB
+  (metres, Y up, a material per mesh), binary STL and 3MF (millimetres, colours); `cheeseboard-cli export --3d`.
+- **3D view:** for now a small software renderer (`BoardView3D`: back faces culled, the board drawn first as the
+  occluder of its far side, the rest in depth order, through the `DrawingContext`). It needs no GPU context, renders
+  in headless tests, and is quick enough for boards of tens of thousands of triangles. OpenGL through Avalonia's
+  `OpenGlControlBase` with Silk.NET (CheeseCAD's choice) stays the plan for when scenes outgrow it.
 - View-models with compiled bindings wrap panels and dialogs. The canvases are not MVVM-per-item.
 
 ## Native file format (`.cheeseboard`)
