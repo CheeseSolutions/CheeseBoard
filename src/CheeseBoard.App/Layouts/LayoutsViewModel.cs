@@ -20,7 +20,7 @@ public sealed partial class DocumentView(string name, LayoutEditor? editor, Acti
 
     public bool IsSchematic => Editor is null;
 
-    /// <summary>Deletes this layout (undoable); the schematic's tab has nothing to delete.</summary>
+    /// <summary>Deletes this layout after asking (undoable); the schematic's tab has nothing to delete.</summary>
     [RelayCommand(CanExecute = nameof(CanDelete))]
     private void Delete() => delete?.Invoke(this);
 
@@ -104,16 +104,23 @@ public sealed partial class LayoutsViewModel : ObservableObject
         Selected = Views.First(v => v.Editor?.LayoutId == layout.Id);
     }
 
-    /// <summary>Deletes the current layout (undoable).</summary>
-    [RelayCommand]
-    public void DeleteLayout()
-    {
-        if (Editor is { } editor) _schematic.Do(LayoutEdits.RemoveLayout(editor.LayoutId));
-    }
+    /// <summary>
+    /// Asks before a layout is deleted (the window shows a dialog; given the layout's name, true deletes). Unset, as in
+    /// tests, deletes without asking.
+    /// </summary>
+    public Func<string, Task<bool>>? ConfirmDelete { get; set; }
 
-    private void DeleteView(DocumentView view)
+    /// <summary>Deletes the current layout after asking (undoable).</summary>
+    [RelayCommand]
+    public Task DeleteLayoutAsync() => Selected is { Editor: not null } view ? DeleteViewAsync(view) : Task.CompletedTask;
+
+    private void DeleteView(DocumentView view) => _ = DeleteViewAsync(view);
+
+    private async Task DeleteViewAsync(DocumentView view)
     {
-        if (view.Editor is { } editor) _schematic.Do(LayoutEdits.RemoveLayout(editor.LayoutId));
+        if (view.Editor is not { } editor) return;
+        if (ConfirmDelete is { } confirm && !await confirm(view.Name)) return;
+        _schematic.Do(LayoutEdits.RemoveLayout(editor.LayoutId));
     }
 
     [RelayCommand]

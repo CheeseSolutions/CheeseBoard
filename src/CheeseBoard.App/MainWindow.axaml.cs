@@ -158,6 +158,8 @@ public sealed partial class MainWindow : Window
             return file?.TryGetLocalPath();
         };
         document.AskSaveChanges = name => SaveChangesDialog.AskAsync(this, name);
+        document.Layouts.ConfirmDelete = name => ConfirmDialog.AskAsync(this, $"Delete {name}?",
+            "The layout, its parts' places and its wires go; the schematic stays. Undo brings it back.", "Delete");
         RecentButton.Flyout = RecentMenu(document);
         // Closing with unsaved changes asks first; the close is retried once the user decided.
         var closeConfirmed = false;

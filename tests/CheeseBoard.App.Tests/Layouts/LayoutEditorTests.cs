@@ -171,12 +171,22 @@ public sealed class LayoutEditorTests
     }
 
     [Fact]
-    public void A_tab_deletes_its_own_layout_and_undo_brings_it_back()
+    public void A_tab_deletes_its_own_layout_after_asking_and_undo_brings_it_back()
     {
         _layouts.AddLayout();
         Assert.Equal(["Schematic", "Perfboard 1", "Perfboard 2"], _layouts.Views.Select(v => v.Name));
         Assert.False(_layouts.Views[0].DeleteCommand.CanExecute(null));
-        // Delete the first board's tab while the second is open.
+        // It asks first, naming the layout; No keeps it.
+        var asked = new List<string>();
+        _layouts.ConfirmDelete = name =>
+        {
+            asked.Add(name);
+            return Task.FromResult(asked.Count > 1);
+        };
+        _layouts.Views[1].DeleteCommand.Execute(null);
+        Assert.Equal(["Perfboard 1"], asked);
+        Assert.Equal(2, _schematic.Project.Layouts.Length);
+        // Yes: the first board's tab goes while the second is open.
         _layouts.Views[1].DeleteCommand.Execute(null);
         Assert.Equal(["Perfboard 2"], _schematic.Project.Layouts.Select(l => l.Name));
         Assert.Equal(["Schematic", "Perfboard 2"], _layouts.Views.Select(v => v.Name));

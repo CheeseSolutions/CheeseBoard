@@ -421,7 +421,6 @@
               <TextBlock Classes="heading" Text="Board" />
               <TextBlock Classes="muted" FontSize="12" Text="Name" />
               <TextBox Text="{Binding Document.Layouts.LayoutName}" />
-              <Button Classes="status" FontSize="11" Content="Delete this layout" Command="{Binding Document.Layouts.DeleteLayoutCommand}" ToolTip.Tip="Delete the layout (undo brings it back)" />
               <StackPanel Spacing="6" Margin="0,12,0,0" IsVisible="{Binding Document.Layouts.HasPartSelection}">
                 <TextBlock Classes="heading" Text="Part" />
                 <TextBlock Text="{Binding Document.Layouts.SelectedPartTitle}" TextWrapping="Wrap" />

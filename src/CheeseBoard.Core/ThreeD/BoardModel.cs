@@ -97,8 +97,43 @@ public static partial class BoardModel
         }
         meshes.AddRange(new[] { marks, copper, solder, wire }.Where(b => !b.IsEmpty).Select(b => b.Build()));
 
-        foreach (var part in analysis.Placed) meshes.AddRange(Part(part, p, board));
+        var flying = new List<FlyingLead>();
+        var parts = analysis.Placed.Select(part => (part.Component.Designator, Meshes: Part(part, p, board, flying).ToList())).ToList();
+        foreach (var (_, partMeshes) in parts) meshes.AddRange(partMeshes);
+        var obstacles = parts.SelectMany(x => x.Meshes.Select(m => (x.Designator, Bounds: new Scene3([m]).Bounds))).ToList();
+        foreach (var lead in flying) meshes.AddRange(Flying(lead, obstacles));
         return new([.. meshes]);
+    }
+
+    // An off-board wire: from its hole, Distance to the board's edge along Direction.
+    private sealed record FlyingLead(string Name, string Colour, Vec3 Pad, int Index, Vec3 Direction, double Distance);
+
+    // Up from the hole, level over every other part in its way, past the board's edge and down beside it, ending in a
+    // stripped tip below the board: the wire plainly goes somewhere else.
+    private static IEnumerable<Mesh3> Flying(FlyingLead lead, List<(string Designator, (Vec3 Min, Vec3 Max) Bounds)> obstacles)
+    {
+        const double radius = 0.6;
+        var (pad, along) = (lead.Pad, lead.Direction);
+        var designator = lead.Name[..lead.Name.IndexOf(' ', StringComparison.Ordinal)];
+        var far = pad + along * lead.Distance;
+        var (cx0, cx1) = (Math.Min(pad.X, far.X) - 1.5, Math.Max(pad.X, far.X) + 1.5);
+        var (cy0, cy1) = (Math.Min(pad.Y, far.Y) - 1.5, Math.Max(pad.Y, far.Y) + 1.5);
+        var clear = obstacles
+            .Where(o => o.Designator != designator && o.Bounds.Max.X > cx0 && o.Bounds.Min.X < cx1 && o.Bounds.Max.Y > cy0 && o.Bounds.Min.Y < cy1)
+            .Select(o => o.Bounds.Max.Z)
+            .DefaultIfEmpty(0)
+            .Max();
+        var height = Math.Max(2.5, clear + 1.5) + 1.3 * lead.Index;
+        var up = pad with { Z = height };
+        var over = up + along * (lead.Distance + 2);
+        var turn = over + along * 2.5 + new Vec3(0, 0, -2.5);
+        var down = turn with { Z = -Thickness - 8 };
+        var wire = new MeshBuilder(lead.Name, Rgba.Parse(lead.Colour));
+        wire.Cylinder(pad with { Z = 0 }, up, radius, 12).Sphere(up, radius, 12).Cylinder(up, over, radius, 12)
+            .Sphere(over, radius, 12).Cylinder(over, turn, radius, 12).Sphere(turn, radius, 12).Cylinder(turn, down, radius, 12);
+        var tip = new MeshBuilder($"{lead.Name} tip", CopperColour);
+        tip.Cylinder(down, down + new Vec3(0, 0, -2.5), 0.35, 8);
+        return [wire.Build(), tip.Build()];
     }
 
     // A solder joint: a low cone with a rounded flank, widest on the pad.
@@ -127,7 +162,7 @@ public static partial class BoardModel
     private static bool Collinear(GridPoint a, GridPoint b, GridPoint c) => (b.X - a.X) * (c.Y - b.Y) == (b.Y - a.Y) * (c.X - b.X);
 
     // A part from its footprint, built in the footprint's frame (millimetres, Y down like the footprint) and placed.
-    private static IEnumerable<Mesh3> Part(PlacedPart part, double p, BoardSpec board)
+    private static IEnumerable<Mesh3> Part(PlacedPart part, double p, BoardSpec board, List<FlyingLead> flying)
     {
         var placement = part.Placement;
         Vec3 Place(Vec3 local)
@@ -136,7 +171,6 @@ public static partial class BoardModel
             return new(at.X * p, -at.Y * p, local.Z);
         }
         var builders = new Dictionary<string, MeshBuilder>(StringComparer.Ordinal);
-        var extra = new List<Mesh3>();
         MeshBuilder B(string colour, string what = "")
         {
             var key = colour + what;
@@ -294,30 +328,26 @@ public static partial class BoardModel
         }
         else if (id.StartsWith("wires-", StringComparison.Ordinal))
         {
-            // Off-board parts: a short flying lead per pad, up from the hole and off toward the nearest edge of the board,
-            // ending in a stripped tip. Built in board coordinates: the direction is the board's, not the part's.
+            // Off-board parts: a flying lead per pad, off over the nearest edge of the board. Only noted here: the leads
+            // are drawn once every part stands, high enough to clear what they pass over.
             var world = pads.Select(Place).ToList();
             var centre = world.Aggregate(Vec3.Zero, (a, b) => a + b) / world.Count;
             var (x0, x1, y0, y1) = (-0.5 * p, (board.Columns - 0.5) * p, -(board.Rows - 0.5) * p, 0.5 * p);
-            var (direction, edge) = new[]
+            var direction = new[]
             {
                 (new Vec3(-1, 0, 0), centre.X - x0), (new Vec3(1, 0, 0), x1 - centre.X),
                 (new Vec3(0, 1, 0), y1 - centre.Y), (new Vec3(0, -1, 0), centre.Y - y0),
-            }.MinBy(e => e.Item2);
+            }.MinBy(e => e.Item2).Item1;
             for (var i = 0; i < pads.Count; ++i)
             {
-                var name = $"{part.Component.Designator} wire {footprint.Pads[i].Name}";
-                var b = new MeshBuilder(name, Rgba.Parse(WireHex(footprint.Pads[i].Name, i)));
                 var pad = world[i];
-                var height = 2.5 + 1.3 * i;
-                var bend = pad with { Z = height };
-                var reach = Math.Min(Vec3.Dot(centre - pad, direction) + edge + 8, 14);
-                var end = bend + direction * reach;
-                b.Cylinder(pad with { Z = 0 }, bend, 0.6, 12).Sphere(bend, 0.6, 12).Cylinder(bend, end, 0.6, 12);
-                var tip = new MeshBuilder($"{name} tip", CopperColour);
-                tip.Cylinder(end, end + direction * 2.5, 0.35, 8);
-                extra.Add(b.Build());
-                extra.Add(tip.Build());
+                var toEdge = direction.X switch
+                {
+                    < 0 => pad.X - x0,
+                    > 0 => x1 - pad.X,
+                    _ => direction.Y > 0 ? y1 - pad.Y : pad.Y - y0,
+                };
+                flying.Add(new($"{part.Component.Designator} wire {footprint.Pads[i].Name}", WireHex(footprint.Pads[i].Name, i), pad, i, direction, toEdge));
                 Lead(pads[i], 0, 0.3);
             }
         }
@@ -326,7 +356,7 @@ public static partial class BoardModel
             B(ArtColors.GenericBody, "body").Box(new(bx0, by0, 0.5), new(bx1, by1, Math.Max(footprint.Height, 1)));
             foreach (var pad in pads) Lead(pad, 0.5);
         }
-        return builders.Values.Where(b => !b.IsEmpty).Select(b => b.Build()).Concat(extra);
+        return builders.Values.Where(b => !b.IsEmpty).Select(b => b.Build());
     }
 
     private static double Num(string s) => double.Parse(s, CultureInfo.InvariantCulture);
