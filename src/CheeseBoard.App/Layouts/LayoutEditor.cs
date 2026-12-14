@@ -39,10 +39,15 @@ public sealed partial class LayoutEditor : ObservableObject
     {
         Schematic = schematic;
         LayoutId = layoutId;
-        schematic.PropertyChanged += (_, e) =>
-        {
-            if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.History)) ProjectChanged();
-        };
+        schematic.PropertyChanged += OnSchematicChanged;
+    }
+
+    /// <summary>Stops following the project (its tab is gone).</summary>
+    public void Detach() => Schematic.PropertyChanged -= OnSchematicChanged;
+
+    private void OnSchematicChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(SchematicEditor.Project) or nameof(SchematicEditor.History)) ProjectChanged();
     }
 
     public SchematicEditor Schematic { get; }

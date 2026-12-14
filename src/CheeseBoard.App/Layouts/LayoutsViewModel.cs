@@ -369,12 +369,12 @@ public sealed partial class LayoutsViewModel : ObservableObject
         var project = _schematic.Project;
         if (reset)
         {
-            foreach (var view in Views.Where(v => !v.IsSchematic).ToList()) Views.Remove(view);
+            foreach (var view in Views.Where(v => !v.IsSchematic).ToList()) Close(view);
         }
         foreach (var view in Views.Where(v => v.Editor is { } e && project.FindLayout(e.LayoutId) is null).ToList())
         {
             if (Selected == view) Selected = _schematicView;
-            Views.Remove(view);
+            Close(view);
         }
         for (var i = 0; i < project.Layouts.Length; ++i)
         {
@@ -389,6 +389,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
         }
         if (reset) Selected = _schematicView;
         Refresh();
+    }
+
+    private void Close(DocumentView view)
+    {
+        if (Selected == view) Selected = _schematicView;
+        view.Editor?.Detach();
+        Views.Remove(view);
     }
 
     private void Refresh()

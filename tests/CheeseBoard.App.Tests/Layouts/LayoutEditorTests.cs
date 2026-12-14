@@ -159,6 +159,18 @@ public sealed class LayoutEditorTests
     }
 
     [Fact]
+    public void A_closed_tab_stops_following_the_project()
+    {
+        var closed = Editor;
+        var redraws = 0;
+        closed.Invalidated += (_, _) => ++redraws;
+        _schematic.Undo();
+        redraws = 0;
+        _layouts.AddLayout();
+        Assert.Equal(0, redraws);
+    }
+
+    [Fact]
     public void Opening_another_document_resets_the_tabs()
     {
         _schematic.Load(Project.Empty);
