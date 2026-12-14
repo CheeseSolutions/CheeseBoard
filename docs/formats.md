@@ -6,14 +6,14 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 |---|---|---|---|
 | Native `.cheeseboard` (zip+JSON) | I/E | The project file | M0 (done) |
 | **SPICE netlist** (`.cir`/`.net`) | E (I later) | "Standard netlist" #1: simulators, verification | M1 (E done) |
-| **KiCad netlist** (`.net`, s-expr) | I/E | "Standard netlist" #2: PCB hand-off to KiCad; PerfCad has a reader and writer | M1 (E done; reader ready, import into a project with M3) |
+| **KiCad netlist** (`.net`, s-expr) | I/E | "Standard netlist" #2: PCB hand-off to KiCad; PerfCad has a reader and writer | M1 (E done; the reader is in Formats and tested, importing into a project is still open) |
 | SPICE models (`.lib`, `.mod`, `.subckt`) | I | Real-world parts from vendors | M6 |
 | KiCad symbol and footprint libraries (`.kicad_sym`, `.kicad_mod`) | I | A huge open library | M6 |
 | **STEP AP214** (`.step`) | E | 3D into CheeseCAD and every MCAD. Writable without OCCT, because board geometry is boxes, cylinders and extrusions: a small B-rep writer of our own | M7 |
-| glTF 2.0 / GLB | E | Viewers, web, Blender; trivial from meshes | M4 |
-| STL, 3MF | E | Printing, CheeseCAD's other formats; meshes | M4 |
+| glTF 2.0 / GLB | E | Viewers, web, Blender; trivial from meshes | M4 (done) |
+| STL, 3MF | E | Printing, CheeseCAD's other formats; meshes | M4 (done) |
 | BOM (CSV) | E | Buying parts | M1 (done) |
-| Printable layout (PDF/SVG, mirrored solder side) | E | Builders print it and solder from it | M3 |
+| Printable layout (PDF/SVG, mirrored solder side) | E | Builders print it and solder from it | M3 (done: SVG at 1:1; PDF by printing it from a browser or Inkscape) |
 | Gerber X2 + Excellon drill | E | Ordering PCBs | M11 |
 | KiCad schematic (`.kicad_sch`) | I (E later) | Import existing projects; the format is documented but large | not planned |
 | KiCad PCB (`.kicad_pcb`) | E | Hand a placed board to KiCad to finish it | not planned |
@@ -25,7 +25,8 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 | EDIF, Protel netlist, IPC-2581, ODB++ | — | Later or never; Protel is cheap, since PerfCad has it | — |
 
 **For the maturity goal (M0–M4):** native, SPICE netlist E, KiCad netlist I/E, BOM, printable layout, glTF/STL/3MF
-E. STEP for CheeseCAD follows in M7. KiCad schematic and PCB files are not planned (user decision, 2026-12-13).
+E. All done except the KiCad netlist import into a project (the goal itself only asks for the export). STEP for
+CheeseCAD follows in M7. KiCad schematic and PCB files are not planned (user decision, 2026-12-13).
 
 ## SPICE export
 - Each part says how it is simulated (`Part.Spice`: kind and pins by name); files saved before that take it from
