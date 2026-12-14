@@ -215,12 +215,26 @@
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="VIEW" IsVisible="{Binding Document.Layouts.IsLayout}">
-                    <ui:RibbonToggle Name="SolderSideToggle" Glyph="flip" Label="Solder side" IsChecked="{Binding Document.Layouts.Editor.SolderSide, FallbackValue=False}"
-                                     ToolTip.Tip="Look at the board from below, as you solder it (F)" />
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonToggle Name="SolderSideToggle" Glyph="flip" Label="Solder side" IsChecked="{Binding Document.Layouts.Editor.SolderSide, FallbackValue=False}"
+                                       ToolTip.Tip="Look at the board from below, as you solder it (F)" />
+                      <ui:RibbonToggle Name="View3DToggle" Glyph="cube" Label="3D" IsChecked="{Binding Document.Layouts.Show3D}"
+                                       ToolTip.Tip="The finished board in 3D: drag to turn it, right-drag to move, wheel to zoom, Home to reset" />
+                    </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="PRINT" IsVisible="{Binding Document.Layouts.IsLayout}">
-                    <ui:RibbonButton Glyph="print" Label="Build sheet" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.Layouts.SheetExporter}"
-                                     ToolTip.Tip="Both sides of the board at actual size (SVG): print at 100% and check the 10 mm bar, then build from it" />
+                  <ui:RibbonGroup Header="EXPORT" IsVisible="{Binding Document.Layouts.IsLayout}">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
+                      <ui:RibbonButton Glyph="print" Label="Build sheet" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.Layouts.SheetExporter}"
+                                       ToolTip.Tip="Both sides of the board at actual size (SVG): print at 100% and check the 10 mm bar, then build from it" />
+                      <StackPanel Spacing="1">
+                        <ui:RibbonSmallButton Glyph="cube" Label="3D: glTF" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.GlbExporter}"
+                                              ToolTip.Tip="The board's 3D model with colours (.glb): Blender, viewers, CheeseCAD" />
+                        <ui:RibbonSmallButton Glyph="cube" Label="3D: STL" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.StlExporter}"
+                                              ToolTip.Tip="The board's shape in millimetres (.stl), to design an enclosure around it" />
+                        <ui:RibbonSmallButton Glyph="cube" Label="3D: 3MF" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.ThreeMfExporter}"
+                                              ToolTip.Tip="The board's 3D model with colours in millimetres (.3mf), for slicers and CAD" />
+                      </StackPanel>
+                    </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="CHECK" IsVisible="{Binding Document.Layouts.IsLayout}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
@@ -490,6 +504,7 @@
           <Panel>
             <sch:SchematicCanvas Name="Canvas" Editor="{Binding Document.Editor}" IsVisible="{Binding Document.Layouts.IsSchematic}" />
             <lay:LayoutCanvas Name="Board" Editor="{Binding Document.Layouts.Editor}" IsVisible="{Binding Document.Layouts.IsLayout}" />
+            <lay:BoardView3D Name="View3D" Scene="{Binding Document.Layouts.Scene}" IsVisible="{Binding Document.Layouts.Scene, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </Panel>
         </DockPanel>
       </DockPanel>

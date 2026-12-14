@@ -1,0 +1,215 @@
+using System.Collections.Immutable;
+using System.Globalization;
+
+namespace CheeseBoard.Core.ThreeD;
+
+/// <summary>A point or direction in millimetres; Z is up (out of the board's component side).</summary>
+public readonly record struct Vec3(double X, double Y, double Z)
+{
+    public static Vec3 Zero => default;
+
+    public static Vec3 operator +(Vec3 a, Vec3 b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+
+    public static Vec3 operator -(Vec3 a, Vec3 b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
+
+    public static Vec3 operator -(Vec3 a) => new(-a.X, -a.Y, -a.Z);
+
+    public static Vec3 operator *(Vec3 a, double k) => new(a.X * k, a.Y * k, a.Z * k);
+
+    public static Vec3 operator /(Vec3 a, double k) => new(a.X / k, a.Y / k, a.Z / k);
+
+    public double Length => Math.Sqrt(X * X + Y * Y + Z * Z);
+
+    public Vec3 Normalized => Length > 1e-12 ? this / Length : new(0, 0, 1);
+
+    public static double Dot(Vec3 a, Vec3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
+
+    public static Vec3 Cross(Vec3 a, Vec3 b) => new(a.Y * b.Z - a.Z * b.Y, a.Z * b.X - a.X * b.Z, a.X * b.Y - a.Y * b.X);
+
+    public static Vec3 Min(Vec3 a, Vec3 b) => new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Min(a.Z, b.Z));
+
+    public static Vec3 Max(Vec3 a, Vec3 b) => new(Math.Max(a.X, b.X), Math.Max(a.Y, b.Y), Math.Max(a.Z, b.Z));
+}
+
+/// <summary>A colour with alpha (glass is see-through).</summary>
+public readonly record struct Rgba(byte R, byte G, byte B, byte A = 255)
+{
+    /// <summary>From <c>#rrggbb</c> or <c>#aarrggbb</c>; grey if it is neither.</summary>
+    public static Rgba Parse(string hex)
+    {
+        var h = hex.TrimStart('#');
+        static byte At(string s, int i) => byte.Parse(s.AsSpan(i, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        return h.Length switch
+        {
+            6 when IsHex(h) => new(At(h, 0), At(h, 2), At(h, 4)),
+            8 when IsHex(h) => new(At(h, 2), At(h, 4), At(h, 6), At(h, 0)),
+            _ => new(128, 128, 128),
+        };
+    }
+
+    private static bool IsHex(string s) => s.All(Uri.IsHexDigit);
+
+    public string Hex => A == 255 ? $"#{R:X2}{G:X2}{B:X2}" : $"#{R:X2}{G:X2}{B:X2}{A:X2}";
+}
+
+/// <summary>
+/// A triangle mesh of one colour: three corners per triangle, counter-clockwise seen from outside, in millimetres.
+/// Flat shaded: <see cref="Normal"/> is the triangle's face normal.
+/// </summary>
+public sealed record Mesh3(string Name, Rgba Color, ImmutableArray<Vec3> Corners)
+{
+    public int TriangleCount => Corners.Length / 3;
+
+    public Vec3 Normal(int triangle)
+    {
+        var (a, b, c) = (Corners[3 * triangle], Corners[3 * triangle + 1], Corners[3 * triangle + 2]);
+        return Vec3.Cross(b - a, c - a).Normalized;
+    }
+}
+
+/// <summary>A model: meshes, each with its own colour.</summary>
+public sealed record Scene3(ImmutableArray<Mesh3> Meshes)
+{
+    public int TriangleCount => Meshes.Sum(m => m.TriangleCount);
+
+    /// <summary>The bounding box of every corner (zero for an empty scene).</summary>
+    public (Vec3 Min, Vec3 Max) Bounds
+    {
+        get
+        {
+            var corners = Meshes.SelectMany(m => m.Corners).ToList();
+            if (corners.Count == 0) return (Vec3.Zero, Vec3.Zero);
+            return (corners.Aggregate(Vec3.Min), corners.Aggregate(Vec3.Max));
+        }
+    }
+}
+
+/// <summary>
+/// Builds a mesh from primitives given in a local frame and mapped through <see cref="Transform"/> (so a part is drawn
+/// once and placed and turned anywhere). Each closed primitive turns its triangles to face away from its own centre, so
+/// the winding is right whatever the transform does, mirroring included. Primitives must be convex.
+/// </summary>
+public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? transform = null)
+{
+    private readonly List<Vec3> _corners = [];
+
+    public Func<Vec3, Vec3> Transform { get; } = transform ?? (v => v);
+
+    public bool IsEmpty => _corners.Count == 0;
+
+    public Mesh3 Build() => new(name, color, [.. _corners]);
+
+    /// <summary>A box between two corners.</summary>
+    public MeshBuilder Box(Vec3 min, Vec3 max)
+    {
+        var (a, b) = (Vec3.Min(min, max), Vec3.Max(min, max));
+        Vec3 P(int i) => new((i & 1) == 0 ? a.X : b.X, (i & 2) == 0 ? a.Y : b.Y, (i & 4) == 0 ? a.Z : b.Z);
+        int[][] faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
+        var tris = new List<(Vec3, Vec3, Vec3)>();
+        foreach (var f in faces)
+        {
+            tris.Add((P(f[0]), P(f[1]), P(f[2])));
+            tris.Add((P(f[0]), P(f[2]), P(f[3])));
+        }
+        return Add(tris, (a + b) / 2);
+    }
+
+    /// <summary>A cylinder from <paramref name="from"/> to <paramref name="to"/> (end centres), closed at both ends.</summary>
+    public MeshBuilder Cylinder(Vec3 from, Vec3 to, double radius, int segments = 12) => Frustum(from, to, radius, radius, segments);
+
+    /// <summary>A cone cut flat: radius <paramref name="r0"/> at <paramref name="from"/>, <paramref name="r1"/> at <paramref name="to"/>.</summary>
+    public MeshBuilder Frustum(Vec3 from, Vec3 to, double r0, double r1, int segments = 12)
+    {
+        var axis = (to - from).Normalized;
+        var helper = Math.Abs(axis.Z) < 0.9 ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
+        var u = Vec3.Cross(axis, helper).Normalized;
+        var v = Vec3.Cross(axis, u);
+        Vec3 Ring(Vec3 c, double r, int i)
+        {
+            var t = 2 * Math.PI * i / segments;
+            return c + u * (r * Math.Cos(t)) + v * (r * Math.Sin(t));
+        }
+        var tris = new List<(Vec3, Vec3, Vec3)>();
+        for (var i = 0; i < segments; ++i)
+        {
+            var (a0, a1, b0, b1) = (Ring(from, r0, i), Ring(from, r0, i + 1), Ring(to, r1, i), Ring(to, r1, i + 1));
+            if (r0 > 0) tris.Add((from, a0, a1));
+            if (r1 > 0) tris.Add((to, b0, b1));
+            if (r0 > 0) tris.Add((a0, a1, b1));
+            if (r1 > 0) tris.Add((a0, b1, b0));
+        }
+        return Add(tris, (from + to) / 2);
+    }
+
+    /// <summary>A dome (half a sphere) on <paramref name="base"/>, bulging along +Z by <paramref name="height"/>.</summary>
+    public MeshBuilder Dome(Vec3 @base, double radius, double height, int segments = 12, int rings = 4)
+    {
+        var tris = new List<(Vec3, Vec3, Vec3)>();
+        Vec3 P(int ring, int i)
+        {
+            var phi = Math.PI / 2 * ring / rings;
+            var t = 2 * Math.PI * i / segments;
+            var r = radius * Math.Cos(phi);
+            return @base + new Vec3(r * Math.Cos(t), r * Math.Sin(t), height * Math.Sin(phi));
+        }
+        for (var i = 0; i < segments; ++i)
+        {
+            tris.Add((@base, P(0, i), P(0, i + 1)));
+            for (var ring = 0; ring < rings; ++ring)
+            {
+                tris.Add((P(ring, i), P(ring, i + 1), P(ring + 1, i + 1)));
+                if (ring < rings - 1) tris.Add((P(ring, i), P(ring + 1, i + 1), P(ring + 1, i)));
+            }
+        }
+        return Add(tris, @base + new Vec3(0, 0, height * 0.4));
+    }
+
+    /// <summary>A convex polygon (in the XY plane) extruded from <paramref name="z0"/> to <paramref name="z1"/>.</summary>
+    public MeshBuilder Prism(IReadOnlyList<(double X, double Y)> polygon, double z0, double z1)
+    {
+        var n = polygon.Count;
+        if (n < 3) return this;
+        var cx = polygon.Average(p => p.X);
+        var cy = polygon.Average(p => p.Y);
+        var tris = new List<(Vec3, Vec3, Vec3)>();
+        Vec3 B(int i) => new(polygon[i % n].X, polygon[i % n].Y, z0);
+        Vec3 T(int i) => new(polygon[i % n].X, polygon[i % n].Y, z1);
+        for (var i = 0; i < n; ++i)
+        {
+            tris.Add((new(cx, cy, z0), B(i), B(i + 1)));
+            tris.Add((new(cx, cy, z1), T(i), T(i + 1)));
+            tris.Add((B(i), B(i + 1), T(i + 1)));
+            tris.Add((B(i), T(i + 1), T(i)));
+        }
+        return Add(tris, new Vec3(cx, cy, (z0 + z1) / 2));
+    }
+
+    /// <summary>A flat square facing <paramref name="normal"/> (a hole's mark on the board).</summary>
+    public MeshBuilder Square(Vec3 centre, double size, Vec3 normal)
+    {
+        var h = size / 2;
+        var (a, b, c, d) = (centre + new Vec3(-h, -h, 0), centre + new Vec3(h, -h, 0), centre + new Vec3(h, h, 0), centre + new Vec3(-h, h, 0));
+        var behind = Transform(centre) - Transform(centre + normal) + Transform(centre);
+        foreach (var (p, q, r) in new[] { (a, b, c), (a, c, d) }) Emit(Transform(p), Transform(q), Transform(r), behind);
+        return this;
+    }
+
+    private MeshBuilder Add(List<(Vec3 A, Vec3 B, Vec3 C)> triangles, Vec3 centre)
+    {
+        var inside = Transform(centre);
+        foreach (var (a, b, c) in triangles) Emit(Transform(a), Transform(b), Transform(c), inside);
+        return this;
+    }
+
+    // Keeps the triangle facing away from the inside point; drops degenerate ones.
+    private void Emit(Vec3 a, Vec3 b, Vec3 c, Vec3 inside)
+    {
+        var n = Vec3.Cross(b - a, c - a);
+        if (n.Length < 1e-12) return;
+        var centroid = (a + b + c) / 3;
+        if (Vec3.Dot(n, centroid - inside) < 0) (b, c) = (c, b);
+        _corners.Add(a);
+        _corners.Add(b);
+        _corners.Add(c);
+    }
+}

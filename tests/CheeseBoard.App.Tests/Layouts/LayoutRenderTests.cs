@@ -75,6 +75,39 @@ public sealed class LayoutRenderTests : IDisposable
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData("class-a-transistor.cheeseboard", "Dark")]
+    [InlineData("class-a-tube.cheeseboard", "Dark")]
+    [InlineData("vibrato.cheeseboard", "Light")]
+    public void Renders_in_3d(string file, string theme)
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        var layouts = viewModel.Document.Layouts;
+        viewModel.Document.Editor.Load(Example.All.Single(e => e.File == file).Load());
+        layouts.Selected = layouts.Views[1];
+        layouts.Show3D = true;
+        Assert.NotNull(layouts.Scene);
+        var view = window.FindControl<BoardView3D>("View3D")!;
+        Assert.True(view.IsVisible);
+        var frame = window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } dir)
+        {
+            Directory.CreateDirectory(dir);
+            using var png = File.Create(Path.Combine(dir, $"3d-{Path.GetFileNameWithoutExtension(file)}-{theme.ToLowerInvariant()}.png"));
+            frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+        }
+        // Exports from the app write the file.
+        var glb = Path.Combine(_home, "board.glb");
+        Assert.True(layouts.Export3D(layouts.GlbExporter, glb));
+        Assert.True(new FileInfo(glb).Length > 1000);
+        window.Close();
+    }
+
     // Runs the UI thread's queue until the task is done (its continuations need that thread).
     private static void Pump(Task task)
     {

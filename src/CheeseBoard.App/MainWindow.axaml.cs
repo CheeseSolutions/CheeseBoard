@@ -145,6 +145,18 @@ public sealed partial class MainWindow : Window
             });
             return file?.TryGetLocalPath();
         };
+        document.Layouts.PickModelPath = async (name, exporter) =>
+        {
+            var type = new FilePickerFileType(exporter.Name) { Patterns = ["*" + exporter.Extension] };
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export " + exporter.Name,
+                SuggestedFileName = name + exporter.Extension,
+                DefaultExtension = exporter.Extension,
+                FileTypeChoices = [type],
+            });
+            return file?.TryGetLocalPath();
+        };
         document.AskSaveChanges = name => SaveChangesDialog.AskAsync(this, name);
         RecentButton.Flyout = RecentMenu(document);
         // Closing with unsaved changes asks first; the close is retried once the user decided.

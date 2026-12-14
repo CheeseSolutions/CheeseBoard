@@ -17,19 +17,28 @@ CheeseBoard takes a home electronics project from idea to finished board: draw t
 interactive simulation, then lay it out on a breadboard, perfboard, stripboard or PCB, and export a 3D model for the
 enclosure. It aims to be visual and approachable, and to use standard open formats.
 
-Early development: the features below are the plan, not yet built.
+Early development, before the first release. Built so far:
 
 ## Features
-- Schematic editor with labels, auto-layout and an extensible component library (ideal and real-world parts)
-- Several physical layouts per schematic: breadboard, perfboard, stripboard and PCB, with auto-placement and autorouting
-- Realistic footprints, such as upright resistors and colour bands
-- Interactive circuit simulation
-- Reusable snippets for common circuit patterns
-- Basic checks, such as floating pins
-- 3D view and 3D model export; standard netlist export
+- **Schematic editor**: parts library (passives, diodes, BJTs, JFETs, MOSFETs, op-amps, triodes and pentodes,
+  sources, switches, jacks), wires, net labels, supply rails, copy and paste, undo, autosave and recovery
+- **Live simulation** (SpiceSharp): voltage colours and moving current dots on the wires, readouts on hover, pots and
+  switches you operate on the drawing, a signal generator, and a scope with a lane per probed net
+- **Checks**: an electrical rules check on the schematic and a design rules check on each board, marked on the
+  drawing
+- **Perfboard layouts** (several per schematic): a tray of parts, drag and rotate, bare wire and jumpers, a mirrored
+  solder-side view, realistic footprints with colour bands, and Quick place, Autoroute and Auto layout
+- **Output**: SPICE and KiCad netlists, a bill of materials, a printable build sheet (both sides at actual size), and
+  the board in 3D, viewed in the app or exported as glTF, STL or 3MF (for enclosure design in CheeseCAD)
+- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, board, export --3d
+- Sample circuits: a starter, class-A transistor and tube stages, and a JFET/BJT vibrato, each with a finished board
+
+Planned: stripboard, breadboard and PCB layouts, scripting, snippets, STEP export (see `docs/milestones.md`).
 
 ## Screenshots
-Not yet.
+![Live simulation of the vibrato, with the scope](docs/images/simulation.png)
+![The vibrato on a perfboard, autorouted](docs/images/perfboard.png)
+![The vibrato's board in 3D](docs/images/3d.png)
 
 ## Install
 <!-- cheese:install -->

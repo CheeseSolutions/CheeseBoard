@@ -2,6 +2,8 @@ using System.Collections.ObjectModel;
 using CheeseBoard.App.Schematic;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Layouts;
+using CheeseBoard.Core.ThreeD;
+using CheeseBoard.Formats;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -196,8 +198,66 @@ public sealed partial class LayoutsViewModel : ObservableObject
         }
     }
 
+    /// <summary>Whether the open layout shows in 3D instead of the board editor.</summary>
+    [ObservableProperty]
+    public partial bool Show3D { get; set; }
+
+    partial void OnShow3DChanged(bool value) => OnPropertyChanged(nameof(Scene));
+
+    private (Project Project, ElementId Layout, Scene3 Scene)? _scene;
+
+    /// <summary>The open layout's 3D model while <see cref="Show3D"/> is on (built when first asked for after a change).</summary>
+    public Scene3? Scene
+    {
+        get
+        {
+            if (!Show3D || Editor?.Layout is not { } layout) return null;
+            if (_scene is not { } cached || !ReferenceEquals(cached.Project, _schematic.Project) || cached.Layout != layout.Id)
+            {
+                _scene = (_schematic.Project, layout.Id, BoardModel.Build(_schematic.Project, layout));
+            }
+            return _scene.Value.Scene;
+        }
+    }
+
+    /// <summary>Asks where to save a 3D model (the window's file dialog); null means cancelled.</summary>
+    public Func<string, IModelExporter, Task<string?>>? PickModelPath { get; set; }
+
+    /// <summary>Exports the open layout's 3D model in a format the user picks a file for.</summary>
+    [RelayCommand]
+    public async Task Export3DAsync(IModelExporter? exporter)
+    {
+        if (exporter is null || Editor?.Layout is not { } layout || PickModelPath is null) return;
+        if (await PickModelPath($"{_schematic.Project.Name} {layout.Name}", exporter) is not { } path) return;
+        Export3D(exporter, path);
+    }
+
+    /// <summary>Writes the open layout's 3D model to a path, reporting in <see cref="AutoStatus"/>.</summary>
+    public bool Export3D(IModelExporter exporter, string path)
+    {
+        if (Editor?.Layout is not { } layout) return false;
+        try
+        {
+            var scene = BoardModel.Build(_schematic.Project, layout);
+            File.WriteAllBytes(path, exporter.Export(scene));
+            AutoStatus = $"Exported {Path.GetFileName(path)} ({scene.TriangleCount:N0} triangles)";
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            AutoStatus = $"Could not export to {Path.GetFileName(path)}: {e.Message}";
+            return false;
+        }
+    }
+
+    public IModelExporter GlbExporter { get; } = new GlbExporter();
+
+    public IModelExporter StlExporter { get; } = new StlExporter();
+
+    public IModelExporter ThreeMfExporter { get; } = new ThreeMfExporter();
+
     /// <summary>The open layout's build sheet exporter, for Print sheet; null on the schematic.</summary>
-    public CheeseBoard.Formats.IExporter? SheetExporter => Editor is { } editor ? new CheeseBoard.Formats.BoardSheetExporter(editor.LayoutId) : null;
+    public IExporter? SheetExporter => Editor is { } editor ? new BoardSheetExporter(editor.LayoutId) : null;
 
     /// <summary>Stops auto layout early; it keeps the best layout so far.</summary>
     [RelayCommand]
@@ -353,5 +413,6 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedFootprint));
         OnPropertyChanged(nameof(SelectedPartLocked));
         OnPropertyChanged(nameof(Progress));
+        OnPropertyChanged(nameof(Scene));
     }
 }
