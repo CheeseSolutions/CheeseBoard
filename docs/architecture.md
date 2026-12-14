@@ -175,7 +175,8 @@ its renderer, and its 3D construction.
   size and height). `MeshBuilder` primitives (box, cylinder, frustum, dome, sphere, convex prism) orient their
   triangles away from their own centre, so placement and mirroring never flip a face; a lathe (a waisted body of
   revolution, the resistor's) and a flat disc (holes, pads) orient theirs per band and by a given normal. Formats writes
-  the scene as GLB (metres, Y up, a material per mesh), binary STL and 3MF (millimetres, colours); `cheeseboard-cli export --3d`.
+  the scene as GLB (metres, Y up, a material per mesh), binary STL and 3MF (millimetres, colours);
+  `cheeseboard-cli export --3d`.
 - **3D view:** for now a software renderer (Core's `Rasterizer`, shown by `BoardView3D` as a bitmap): a depth buffer
   (sorting whole triangles by depth cannot order a long lead against a hole mark or a band against its body), normals
   smoothed across the facets of round shapes, per-pixel light, see-through meshes blended far to near after the solid
