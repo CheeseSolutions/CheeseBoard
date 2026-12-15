@@ -124,6 +124,11 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   (`ScopeBuffer`, 4096 samples spread over twice the timebase), so traces are evenly spaced whatever the pace. The
   scope panel draws a lane per probe, each scaled to its own range. The UI draws voltage colours on wires, animated current dots and live readouts,
   and **scopes** (ring buffers per probe) in a dockable panel.
+- **Listening** (`AudioRenderer`, `AudioClip`): a net is simulated offline from power-on, as fast as it goes, so a
+  circuit too heavy for real time still sounds right. Each 48 kHz sample is the mean over its interval of the solver's
+  points (joined by lines), then a 10 Hz high-pass takes out the DC. The WAV is normalised; the peak in volts is shown
+  beside it. The app plays it through the system (`SystemAudioPlayer`: PlaySound, afplay, or pw-play, paplay, aplay), so
+  it ships no audio library.
 - Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes.
 - An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, stored reference waveforms of the goal
   circuits (`tests/CheeseBoard.Simulation.Tests/References`) guard the simulation; they come from SpiceSharp and

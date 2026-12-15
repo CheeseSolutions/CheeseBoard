@@ -20,6 +20,8 @@ const string Usage = """
                                 a SPICE (default) or KiCad netlist, to the file or standard output
       simulate <file.cheeseboard> [--time 50ms] [--probe <net>]... [--interval 100us] [--step 10us] [--power-on] [-o <out>]
                                 a time simulation as CSV: time and the probed nets' voltages (default: the named nets)
+      listen <file.cheeseboard> -o <out.wav> [--probe <net>] [--time 3s]
+                                a net's signal as sound (default: OUT), normalised, as a WAV
       bom <file.cheeseboard> [-o <out>]
                                 the bill of materials as CSV
       drc <file.cheeseboard> [--layout <name>]
@@ -73,6 +75,8 @@ switch (args)
         return Export(path, Option(options, "--format") ?? "spice", Option(options, "-o"), ["spice", "kicad"]);
     case ["simulate", var path, .. var options]:
         return Simulate(path, options);
+    case ["listen", var path, .. var options]:
+        return Listen(path, options);
     case ["bom", var path, .. var options]:
         return Export(path, "bom", Option(options, "-o"), ["bom"]);
     case ["drc", var path, .. var options]:
@@ -155,6 +159,33 @@ int Simulate(string path, string[] options)
     {
         Console.Error.WriteLine(e.Message);
         return e is ArgumentException ? 2 : 1;
+    }
+}
+
+// Renders a net as sound into a WAV.
+int Listen(string path, string[] options)
+{
+    try
+    {
+        return Run(path, project =>
+        {
+            var output = Option(options, "-o") ?? throw new ArgumentException("listen needs an output file: -o <out.wav>");
+            var text = Option(options, "--time") ?? "3s";
+            if (!ValueText.TryParse(text, Unit.Second, out var seconds) || seconds is not (> 0 and <= 600)) throw new ArgumentException($"--time {text} is not a time up to 600s (like 3s)");
+            var nets = AudioRenderer.Nets(project);
+            var net = Option(options, "--probe") ?? AudioRenderer.DefaultNet(nets) ?? throw new ArgumentException("the schematic has no nets");
+            if (!nets.Contains(net)) throw new ArgumentException($"no net called {net}; the nets are {string.Join(", ", nets)}");
+            var render = AudioRenderer.Render(project, net, seconds);
+            foreach (var warning in render.Warnings) Console.Error.WriteLine($"warning: {warning}");
+            if (render.Clip.IsSilent) Console.Error.WriteLine($"warning: {net} is silent");
+            render.Clip.SaveWav(output);
+            Console.Error.WriteLine($"{net}: {ValueText.Format(render.Clip.Seconds, Unit.Second)}, peak {ValueText.Format(render.Clip.Peak, Unit.Volt)}");
+        });
+    }
+    catch (SimulationException e)
+    {
+        Console.Error.WriteLine(e.Message);
+        return 1;
     }
 }
 

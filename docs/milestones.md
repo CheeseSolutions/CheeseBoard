@@ -73,5 +73,5 @@ netlist. Not planned now: KiCad schematic/PCB import or export, a browser build,
 | M7 | STEP export | Our own AP214 B-rep writer for boxes, cylinders and extrusions, checked by import into CheeseCAD |
 | M8 | Stripboard | Strips, track cuts, wire links, a stripboard placer and router, Falstad and DIYLC import (optional) |
 | M9 | Breadboard | Rows and rails, ICs straddling the gap, colour-coded jumpers, a breadboard router |
-| M10 | Analyses and audio | Optional ngspice engine: `.op`, AC/Bode, sweeps; WAV in and out through the circuit; LTspice `.asc` import |
+| M10 | Analyses and audio | Optional ngspice engine: `.op`, AC/Bode, sweeps; WAV in through the circuit (listening to a net and WAV out are built); LTspice `.asc` import |
 | M11 | PCB | Layers, pads, tracks, vias, zones, clearance DRC, Gerber X2 and Excellon, Specctra DSN/SES for Freerouting |
