@@ -1,4 +1,5 @@
 using System.Globalization;
+using CheeseBoard.Core.Library;
 
 namespace CheeseBoard.Formats;
 
@@ -82,6 +83,31 @@ internal static class SpiceModels
     /// <param name="pins">How many pins the part maps onto the subcircuit (3 triode, 4 pentode, 5 op-amp).</param>
     public static string? Subcircuit(string name, int pins)
     {
+        if (pins == 3 && (name.StartsWith("LM317", StringComparison.Ordinal) ? 1.25 : Pinouts.RegulatorVolts(name)) is { } volts)
+        {
+            // X is the lower of the set voltage and what the input leaves after the dropout, picked by two diodes from a
+            // small current, so that it never jumps; the output current comes out of the input. A negative one is the same
+            // with the polarities turned round.
+            var negative = volts < 0;
+            var (high, low) = negative ? ("REF", "IN") : ("IN", "REF");
+            return $"""
+                * Voltage regulator {name}: {F(volts)} V, 1.8 V dropout
+                .subckt {name} IN REF OUT
+                VSET SET REF {F(Math.Abs(volts))}
+                BROOM ROOM REF V=V({high},{low})-1.8
+                RROOM ROOM LIMIT 100
+                IX REF X 100u
+                RX X REF 100meg
+                DSET X SET DPICK
+                DROOM X LIMIT DPICK
+                DZERO REF X DPICK
+                {(negative ? "EBUF REF BUF X REF 1" : "EBUF BUF REF X REF 1")}
+                BOUT IN OUT I=20*V(BUF,OUT)
+                RQ IN REF {(name.StartsWith("LM317", StringComparison.Ordinal) ? "200k" : "3k")}
+                .model DPICK D(IS=100n N=0.05)
+                .ends {name}
+                """;
+        }
         if (pins == 3 && Triodes.TryGetValue(name, out var t))
         {
             return $"""

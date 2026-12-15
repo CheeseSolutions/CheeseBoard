@@ -20,7 +20,8 @@ public static partial class BuiltInParts
         Resistor(), Potentiometer(), DualPotentiometer(), Trimmer(), Capacitor(), ElectrolyticCapacitor(), Inductor(), Transformer(), LightResistor(), Thermistor(),
         Diode(DiodeKind.Rectifier), Diode(DiodeKind.Zener), Diode(DiodeKind.Led),
         Bjt(pnp: false), Bjt(pnp: true), Jfet(pChannel: false), Jfet(pChannel: true, "DGS"), Mosfet(), Mosfet("DGS", pChannel: true),
-        OpAmp(), DualOpAmp(), Triode(), Pentode(),
+        OpAmp(), DualOpAmp(), Timer555(), Lm386(), Triode(), DualTriode(), Pentode(),
+        Regulator(), Regulator("GIO"), AdjustableRegulator(), BridgeRectifier(),
         VoltageSource(), Battery(), SignalSource(),
         Switch(), SwitchSpdt(), SwitchDpdt(), FootSwitch(), PushButton(normallyClosed: false), PushButton(normallyClosed: true),
         .. RotarySizes.Select(r => RotarySwitch(r.Poles, r.Throws)),
@@ -34,7 +35,7 @@ public static partial class BuiltInParts
         {
             if (part.Id == id) return part;
         }
-        // A transistor with its leads in another order: cb:npn:CBE.
+        // A transistor or regulator with its leads in another order: cb:npn:CBE.
         var split = id.LastIndexOf(':');
         if (split < Prefix.Length) return null;
         var leads = id[(split + 1)..];
@@ -43,6 +44,7 @@ public static partial class BuiltInParts
             "npn" or "pnp" => Bjt(id.StartsWith(Prefix + "pnp", StringComparison.Ordinal), leads),
             "njfet" or "pjfet" => Jfet(id.StartsWith(Prefix + "pjfet", StringComparison.Ordinal), leads),
             "nmos" or "pmos" => Mosfet(leads, id.StartsWith(Prefix + "pmos", StringComparison.Ordinal)),
+            "regulator" => Regulator(leads),
             _ => null,
         };
         return found?.Id == id ? found : null;

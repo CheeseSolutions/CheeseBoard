@@ -1,12 +1,13 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 
 namespace CheeseBoard.Core.Library;
 
 /// <summary>
-/// The lead order of common transistors by part number, in pad order (TO-92 flat side towards you and leads down, TO-220
+/// The lead order of common transistors and regulators by part number, in pad order (TO-92 flat side towards you and leads down, TO-220
 /// and TO-126 from the front). Symbols do not show it, and a wrong one is only found on the finished board.
 /// </summary>
-public static class Pinouts
+public static partial class Pinouts
 {
     // The number has to match up to its letters: BC547 covers BC547B and BC547-40, not BC5470.
     private static readonly (SpiceKind Kind, string Pinout, string[] Numbers)[] Known =
@@ -42,10 +43,11 @@ public static class Pinouts
     private static readonly Dictionary<string, (SpiceKind Kind, string Pinout)> ByNumber =
         Known.SelectMany(k => k.Numbers.Select(n => (n, k.Kind, k.Pinout))).ToDictionary(k => k.n, k => (k.Kind, k.Pinout), StringComparer.Ordinal);
 
-    /// <summary>The lead order of a transistor by its part number (BC547B → CBE), or null if it is not known.</summary>
+    /// <summary>The lead order of a transistor (BC547B → CBE) or fixed regulator (78L05 → OGI) by its part number, or null if it is not known.</summary>
     public static string? Find(SpiceKind kind, string value)
     {
         var number = Normalize(value);
+        if (kind == SpiceKind.Subcircuit) return Regulator().Match(number) is { Success: true } r ? r.Groups[1].Value == "79" ? "GIO" : r.Groups[2].Value == "L" ? "OGI" : "IGO" : null;
         for (var length = number.Length; length >= 4; --length)
         {
             if (length < number.Length && char.IsAsciiDigit(number[length])) continue;
@@ -59,12 +61,13 @@ public static class Pinouts
 
     /// <summary>The lead order of a built-in transistor (EBC), or null for any other part.</summary>
     public static string? PinoutOf(Part part) =>
-        part.Id.StartsWith(BuiltInParts.Prefix, StringComparison.Ordinal) && part.Spice?.Kind is SpiceKind.Bjt or SpiceKind.Jfet or SpiceKind.Mosfet
+        part.Id.StartsWith(BuiltInParts.Prefix, StringComparison.Ordinal) && (part.Spice?.Kind is SpiceKind.Bjt or SpiceKind.Jfet or SpiceKind.Mosfet || part.Id.StartsWith(BuiltInParts.Prefix + "regulator:", StringComparison.Ordinal))
             && part.Id.LastIndexOf(':') is var at && at >= BuiltInParts.Prefix.Length ? part.Id[(at + 1)..] : null;
 
     /// <summary>The lead orders a built-in transistor can have.</summary>
     public static ImmutableArray<string> Choices(Part part) => PinoutOf(part) is null ? [] : part.Spice!.Kind switch
     {
+        SpiceKind.Subcircuit => ["IGO", "OGI", "GIO"],
         SpiceKind.Bjt => ["EBC", "CBE", "ECB", "BCE", "BEC", "CEB"],
         _ => ["DSG", "DGS", "SGD", "GSD", "GDS", "SDG"],
     };
@@ -72,10 +75,18 @@ public static class Pinouts
     /// <summary>The same built-in transistor with its leads in another order; its symbol looks the same.</summary>
     public static Part With(Part part, string pinout) => PinoutOf(part) is null ? part : part.Spice!.Kind switch
     {
+        SpiceKind.Subcircuit => BuiltInParts.Regulator(pinout),
         SpiceKind.Bjt => BuiltInParts.Bjt(part.Spice.Polarity == "PNP", pinout),
         SpiceKind.Jfet => BuiltInParts.Jfet(part.Spice.Polarity == "PJF", pinout),
         _ => BuiltInParts.Mosfet(pinout, part.Spice.Polarity == "PMOS"),
     };
+
+    /// <summary>The output voltage of a fixed regulator by its number (7805 → 5, 79L12 → −12), or null.</summary>
+    public static double? RegulatorVolts(string value) => Regulator().Match(Normalize(value)) is { Success: true } r
+        ? double.Parse(r.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture) * (r.Groups[1].Value == "79" ? -1 : 1) : null;
+
+    [GeneratedRegex(@"^(?:[A-Z]{1,3})?(78|79)(L|M|S|T)?(\d\d)[A-Z]*$")]
+    private static partial Regex Regulator();
 
     private static string Normalize(string value) => value.Trim().Replace(" ", "", StringComparison.Ordinal).ToUpperInvariant();
 }

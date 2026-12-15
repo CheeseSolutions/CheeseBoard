@@ -323,6 +323,8 @@ public sealed class SpiceNetlistExporter : IExporter
         private string Subcircuit(SchematicComponent c, int pins)
         {
             var name = ModelName(c.Value, "SUBCKT");
+            // A name of only digits (7805) would be read as a number.
+            if (name.All(char.IsAsciiDigit)) name = "U" + name;
             if (_modelNames.Add(name))
             {
                 if (SpiceModels.Subcircuit(name, pins) is { } body)
@@ -441,6 +443,11 @@ public sealed class SpiceNetlistExporter : IExporter
             {
                 var part = project.FindPart(c.PartId);
                 var spice = project.SpiceOf(c);
+                // A regulator makes the supply its output is named: no ideal source beside it.
+                foreach (var pin in (part?.Symbol.Pins ?? []).Where(p => p.Type == PinType.PowerOut && spice is not null))
+                {
+                    if (_netlist.NetOf(new PinRef(c.Id, pin.Number)) is { } net) driven.UnionWith(net.Names);
+                }
                 if (part is null || spice?.Kind is not (SpiceKind.VoltageSource or SpiceKind.SignalSource or SpiceKind.Diode or SpiceKind.Inductor)) continue;
                 string? NetOf(string pinName) =>
                     part.Symbol.Pins.FirstOrDefault(p => p.Name == pinName || p.Number == pinName) is { } pin ? _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name : null;

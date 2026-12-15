@@ -60,7 +60,7 @@ public sealed class DocumentViewModelTests : IDisposable
     {
         var doc = new DocumentViewModel("0.0.0-test");
         doc.Library.Search = "12AX7";
-        Assert.Equal(["Triode"], doc.Library.Parts.Select(p => p.Name));
+        Assert.Equal(["Triode", "Dual triode"], doc.Library.Parts.Select(p => p.Name));
         doc.Library.Search = "cap";
         Assert.Equal(2, doc.Library.Parts.Count);
     }

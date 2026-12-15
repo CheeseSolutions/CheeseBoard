@@ -100,6 +100,8 @@ public static partial class Footprints
             };
         }
         if (id == "speaker") return "wires-2";
+        if (id.StartsWith("regulator", StringComparison.Ordinal)) return PackageFor(value);
+        if (id == "bridge") return "bridge-kbp";
         return kind switch
         {
             SpiceKind.Resistor => "axial-r-4",
@@ -238,7 +240,7 @@ public static partial class Footprints
     [GeneratedRegex("^BD(13[5-9]|140|23[3-8])")]
     private static partial Regex SmallBd();
 
-    [GeneratedRegex(@"^(TIP|IRF|IRL|MJE|BD\d|BUZ|LM317|LM337|LM78|LM79|78\d\d|79\d\d|L78\d|L79\d|LM1117)")]
+    [GeneratedRegex(@"^(TIP|IRF|IRL|MJE|BD\d|BUZ|LM317(?!L)|LM337(?!L)|LM78(?!L)|LM79(?!L)|78\d\d|79\d\d|L78\d|L79\d|LM1117)")]
     private static partial Regex PowerPart();
 
     [GeneratedRegex(@"^led-([\d.]+)$")]

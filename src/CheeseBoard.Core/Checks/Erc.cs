@@ -229,6 +229,8 @@ public sealed class Erc : ICheck
             if (plus is not null) sourced.Add(plus);
             if (minus is not null) sourced.Add(minus);
         }
+        // A regulator's output is a supply too.
+        sourced.UnionWith(c.Netlist.Nets.Where(n => n.Pins.Any(p => c.Pin(p)?.Pin.Type == PinType.PowerOut)));
         foreach (var net in c.Netlist.Nets)
         {
             if (Context.IsGround(net) || c.SupplyNames.Overlaps(net.Names) || sourced.Contains(net)) continue;
@@ -325,6 +327,7 @@ public sealed class Erc : ICheck
         {
             foreach (var name in (plus?.Names ?? []).Concat(minus?.Names ?? [])) driven.Add(name);
         }
+        foreach (var net in c.Netlist.Nets.Where(n => n.Pins.Any(p => c.Pin(p)?.Pin.Type == PinType.PowerOut))) driven.UnionWith(net.Names);
         foreach (var port in c.Schematic.Ports.Where(p => p.Style == PowerStyle.Rail).DistinctBy(p => p.Net))
         {
             if (driven.Contains(port.Net) || ValueText.TryParse(port.Net, Unit.Volt, out _)) continue;
