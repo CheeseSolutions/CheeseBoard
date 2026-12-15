@@ -65,12 +65,27 @@ netlist. Not planned now: KiCad schematic/PCB import or export, a browser build,
 - The end-to-end goal test runs in CI: open the sample projects, check, simulate, export the netlists and 3D.
 - **Exit:** the maturity goal is met. Suggested: icon (`design-icon`), README, first preview release.
 
-## After the goal (order to be confirmed then)
+## M4.5: Input devices
+Every part a person operates on the real thing can be operated in the simulation (asked for by the user after the EA
+Tremolo, 2026-12-15). Built so far: linear pots and SPST/SPDT switches, on the drawing and in the Controls panel.
+- **Pot tapers:** linear (B), log (A) and reverse-log (C), set in the properties and read from values like `A100k`
+  and `C100k`. The position stays the knob's rotation; the taper maps it to the resistance, the same in the live
+  simulation, Listen and the SPICE export. Files without a taper stay linear.
+- **More controls:** momentary push buttons (held while pressed, normally open or closed), DPDT and 3PDT foot switches
+  (one control for all poles), rotary switches, dual-gang pots, trimmers.
+- **Sensors as knobs:** an LDR by light and a thermistor by temperature.
+- **Signal sources while running:** amplitude, frequency and waveform change without a restart.
+- Each of them has a symbol, a footprint and a 3D body, works on the drawing and in the Controls panel, and keeps its
+  position with "Save positions".
+- **Exit:** the EA Tremolo has its real pots (SPEED C100k, VOL A100k), with SPEED spread evenly over the knob, and its
+  foot switch; a test operates every input device during a run.
+
+## After that (order to be confirmed)
 | # | Milestone | Highlights |
 |---|---|---|
 | M5 | Scripting | Roslyn host, public API, script-defined parts and generators, macros, trust prompts |
 | M6 | Library and snippets | Snippets (sub-schematic plus layout fragments), KiCad `.kicad_sym`/`.kicad_mod` import, SPICE model import, user library manager, schematic tidy/auto-layout (PerfCad's drafter) |
-| M7 | STEP export | Our own AP214 B-rep writer for boxes, cylinders and extrusions, checked by import into CheeseCAD |
+| M7 | STEP export | Our own AP214 B-rep writer for boxes, cylinders and extrusions, checked by import into CheeseCAD. CheeseCAD imports only STEP and BREP, so no board reaches it before this. Suggested first step: a simplified export for enclosures (board outline and holes, part bodies as boxes and cylinders) |
 | M8 | Stripboard | Strips, track cuts, wire links, a stripboard placer and router, Falstad and DIYLC import (optional) |
 | M9 | Breadboard | Rows and rails, ICs straddling the gap, colour-coded jumpers, a breadboard router |
 | M10 | Analyses and audio | Optional ngspice engine: `.op`, AC/Bode, sweeps; WAV in through the circuit (listening to a net and WAV out are built); LTspice `.asc` import |

@@ -2,9 +2,13 @@
 
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
-## Pick up here (2026-12-14)
-**M0 to M4 are built: the maturity goal is met** (main at #29 plus the polish pass, 433 tests). The user is testing the app;
-their findings come first. Open, in order:
+## Pick up here (2026-12-15)
+**M0 to M4 are built: the maturity goal is met.** The user is testing the app; their findings come first. Since the
+polish pass: Listen (#32), JFETs that conduct (#33) and the EA Tremolo example (#34), which the user heard and found
+right. Next session: start on the remaining milestones (`docs/milestones.md`), **M4.5 (input devices, pot tapers
+first)** being the newest wish. The order after it is not confirmed; suggested to the user: the ngspice cross-check (the
+JFET bug showed that references made by our own simulator prove little), the simplified STEP export (M7), WAV input (M10),
+M6, then M5. Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
    Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
@@ -18,7 +22,7 @@ their findings come first. Open, in order:
 4. **Leftovers** (open boxes below): ngspice cross-check of the reference waveforms and netlists (ngspice was not
    installed); the canvas speed spike; KiCad netlist *import* (`KiCadNetlist.Parse` exists and is tested in Formats,
    but nothing in the app or CLI uses it yet); OpenGL 3D, only if the software view gets too slow.
-5. **Then M5 (scripting)**, after the user confirms the order of M5 to M11 (`docs/milestones.md`).
+5. **The milestones** from M4.5 on, after the user confirms the order of M5 to M11 (`docs/milestones.md`).
 
 Known limits a tester may hit:
 - Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes, and
@@ -117,7 +121,7 @@ Known limits a tester may hit:
       power-on, so direct-coupled oscillators start
 - [x] EA Tremolo example (JFET buffer, BJT stage, LFO on a second JFET), asked for by the user as a simulation test: gain and
       depth match hand calculation, about 10 dB at 3.5 Hz. It shows that pots need tapers (log, reverse-log): its SPEED does
-      nearly everything in the last quarter. Not built yet
+      nearly everything in the last quarter. Planned as M4.5
 - Left from the review, not done: commands that can do nothing stay enabled (Rotate, Lock, Crop with nothing to
   act on); "Save changes?" is asked before the Open dialog, not after; the scope's voltage gutter may clip long
   labels; "Saved x" stays in the status bar until the next message; the 3D prepare time after an edit (0.5 s on the
