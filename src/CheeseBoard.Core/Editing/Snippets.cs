@@ -137,7 +137,8 @@ public static class Snippets
     private static Layout Join(Project project, Layout layout, Project snippet, Layout piece, ImmutableDictionary<ComponentId, ComponentId> ids)
     {
         var parts = piece.Parts.Where(p => ids.ContainsKey(p.Component)).Select(p => p with { Component = ids[p.Component], Locked = false }).ToList();
-        if (Room(project, layout, snippet, piece) is not { } by)
+        // On strips the piece would join whatever shares its rows.
+        if (layout.Kind != LayoutKind.Perfboard || Room(project, layout, snippet, piece) is not { } by)
         {
             // The footprints at least.
             return layout with { Parts = layout.Parts.AddRange(parts.Where(p => p.Footprint is not null).Select(p => p with { Placement = null })) };

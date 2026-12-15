@@ -41,7 +41,7 @@ public sealed record FootprintChoice(string? Id, string Name)
 
 /// <summary>
 /// The layouts of the document: the tabs (schematic first, then each layout), the current layout's editor, its tray,
-/// the board size and the selected part's footprint. Follows the project: undoing "Add perfboard" takes its tab away.
+/// the board size and the selected part's footprint. Follows the project: undoing "New board" takes its tab away.
 /// </summary>
 public sealed partial class LayoutsViewModel : ObservableObject
 {
@@ -80,6 +80,8 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSchematic));
         OnPropertyChanged(nameof(IsLayout));
         OnPropertyChanged(nameof(IsBoard));
+        OnPropertyChanged(nameof(IsStripboard));
+        OnPropertyChanged(nameof(JumperLabel));
         OnPropertyChanged(nameof(EditorHint));
         OnPropertyChanged(nameof(SheetExporter));
         Refresh();
@@ -91,6 +93,12 @@ public sealed partial class LayoutsViewModel : ObservableObject
     public bool IsSchematic => Editor is null;
 
     public bool IsLayout => Editor is not null;
+
+    /// <summary>Whether the open layout is a stripboard: it has cuts, and no bare wire.</summary>
+    public bool IsStripboard => Editor?.IsStripboard == true;
+
+    /// <summary>What a wire on the component side is called on this board.</summary>
+    public string JumperLabel => IsStripboard ? "Link" : "Jumper";
 
     /// <summary>Whether the board editor shows: a layout is open, and not in 3D.</summary>
     public bool IsBoard => IsLayout && !Show3D;
@@ -105,14 +113,14 @@ public sealed partial class LayoutsViewModel : ObservableObject
 
     public bool TrayIsEmpty => Tray.Count == 0;
 
-    /// <summary>Adds a perfboard layout and opens it.</summary>
+    /// <summary>Adds a layout on a kind of board and opens it.</summary>
     [RelayCommand]
-    public void AddLayout()
+    public void AddLayout(LayoutKind kind = LayoutKind.Perfboard)
     {
         var names = _schematic.Project.Layouts.Select(l => l.Name).ToHashSet();
         var n = 1;
-        while (names.Contains($"Perfboard {n}")) ++n;
-        var layout = Layout.Create($"Perfboard {n}");
+        while (names.Contains($"{kind} {n}")) ++n;
+        var layout = Layout.Create($"{kind} {n}", kind: kind);
         _schematic.Do(LayoutEdits.AddLayout(layout));
         Selected = Views.First(v => v.Editor?.LayoutId == layout.Id);
     }
@@ -180,7 +188,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         AutoStatus = $"Placed {placements.Count} part(s)" + (left > 0 ? $"; {left} did not fit: make the board bigger" : "");
     }
 
-    /// <summary>Wires the unrouted nets: bare wire where it can, jumpers where it must. Manual wires stay.</summary>
+    /// <summary>Wires the unrouted nets: bare wire where it can, jumpers where it must; links and cuts on strips. Manual wires stay.</summary>
     [RelayCommand(CanExecute = nameof(CanAuto))]
     public async Task AutorouteAsync()
     {
@@ -198,7 +206,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
             }
             _schematic.Do(LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires));
             AutoStatus = result.IsComplete
-                ? $"Routed every net ({result.Jumpers} jumper{(result.Jumpers == 1 ? "" : "s")})"
+                ? $"Routed every net ({Count(result.Jumpers, layout.Kind == LayoutKind.Stripboard ? "link" : "jumper")}{(layout.Kind == LayoutKind.Stripboard ? ", " + Count(result.Cuts, "cut") : "")})"
                 : $"Could not route {string.Join(", ", result.FailedNets)}: move parts apart or make the board bigger";
         }
         finally
@@ -206,6 +214,8 @@ public sealed partial class LayoutsViewModel : ObservableObject
             IsBusy = false;
         }
     }
+
+    private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 
     /// <summary>Searches for a placement that routes with short wires and few jumpers, then places and routes it.</summary>
     [RelayCommand(CanExecute = nameof(CanAuto))]

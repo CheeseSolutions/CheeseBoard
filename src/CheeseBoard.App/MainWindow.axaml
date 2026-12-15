@@ -7,6 +7,7 @@
         xmlns:lib="using:CheeseBoard.Core.Library"
         xmlns:ui="using:CheeseBoard.App.Ui"
         xmlns:lay="using:CheeseBoard.App.Layouts"
+        xmlns:core="using:CheeseBoard.Core.Layouts"
         x:Class="CheeseBoard.App.MainWindow"
         x:DataType="local:MainViewModel"
         Title="CheeseBoard" Width="1280" Height="800" MinWidth="720" MinHeight="480"
@@ -203,11 +204,17 @@
                 <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
                   <ui:RibbonGroup Header="BOARD">
                     <StackPanel Orientation="Horizontal" Spacing="1">
-                      <ui:RibbonButton Name="AddPerfboardButton" Glyph="perfboard" Label="New perfboard" Command="{Binding Document.Layouts.AddLayoutCommand}"
-                                       ToolTip.Tip="Lay the schematic out on a perfboard: a new tab with every part in the tray" />
-                      <ui:RibbonButton Name="DeleteLayoutButton" Glyph="delete" Label="Delete board" Command="{Binding Document.Layouts.DeleteLayoutCommand}"
-                                       IsVisible="{Binding Document.Layouts.IsLayout}"
-                                       ToolTip.Tip="Delete this layout (Undo brings it back; right-click a tab to delete that one)" />
+                      <ui:RibbonButton Name="AddBoardButton" Glyph="perfboard" Label="New board ▾"
+                                       ToolTip.Tip="Lay the schematic out on a perfboard or a stripboard: a new tab with every part in the tray">
+                        <ui:RibbonButton.Flyout>
+                          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuItem Header="Perfboard" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Perfboard}"
+                                      ToolTip.Tip="Single holes, joined by bare wire underneath and jumpers on top" />
+                            <MenuItem Header="Stripboard (veroboard)" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Stripboard}"
+                                      ToolTip.Tip="Copper strips along the rows: cut where they must not join, linked by wires on top" />
+                          </MenuFlyout>
+                        </ui:RibbonButton.Flyout>
+                      </ui:RibbonButton>
                       <StackPanel Spacing="3" Margin="6,2,4,0" IsVisible="{Binding Document.Layouts.IsLayout}" VerticalAlignment="Top">
                         <StackPanel Orientation="Horizontal" Spacing="4">
                           <NumericUpDown Value="{Binding Document.Layouts.BoardColumns}" Minimum="2" Maximum="200" Increment="1" FormatString="0" Width="76" Classes="compact"
@@ -218,9 +225,12 @@
                         </StackPanel>
                         <TextBlock Classes="muted" FontSize="11" Text="{Binding Document.Layouts.BoardSize}" />
                       </StackPanel>
-                      <ui:RibbonButton Name="CropBoardButton" Glyph="crop" Label="Crop" Command="{Binding Document.Layouts.CropCommand}"
-                                       IsVisible="{Binding Document.Layouts.IsLayout}"
-                                       ToolTip.Tip="Shrink the board to just what its parts and wires need, moved to the corner: the smallest board for this layout" />
+                      <StackPanel Spacing="1" IsVisible="{Binding Document.Layouts.IsLayout}">
+                        <ui:RibbonSmallButton Name="CropBoardButton" Glyph="crop" Label="Crop" Command="{Binding Document.Layouts.CropCommand}"
+                                           ToolTip.Tip="Shrink the board to just what its parts and wires need, moved to the corner: the smallest board for this layout" />
+                        <ui:RibbonSmallButton Name="DeleteLayoutButton" Glyph="delete" Label="Delete board" Command="{Binding Document.Layouts.DeleteLayoutCommand}"
+                                           ToolTip.Tip="Delete this layout (Undo brings it back; right-click a tab to delete that one)" />
+                      </StackPanel>
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="TOOLS" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.IsBoard}">
@@ -228,12 +238,15 @@
                       <ui:RibbonToggle Glyph="select" Label="Select" IsChecked="{Binding Document.Layouts.Editor.IsSelectTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Select}"
                                        ToolTip.Tip="Select and drag parts and wires (Esc). Drag on empty board to select an area." />
-                      <ui:RibbonToggle Name="TraceTool" Glyph="trace" Label="Wire" IsChecked="{Binding Document.Layouts.Editor.IsTraceTool, Mode=OneWay, FallbackValue=False}"
+                      <ui:RibbonToggle Name="TraceTool" Glyph="trace" Label="Wire" IsVisible="{Binding !Document.Layouts.IsStripboard}" IsChecked="{Binding Document.Layouts.Editor.IsTraceTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Trace}"
                                        ToolTip.Tip="Bare wire on the solder side (T): click holes, it ends on a lead or another wire" />
-                      <ui:RibbonToggle Glyph="jumper" Label="Jumper" IsChecked="{Binding Document.Layouts.Editor.IsJumperTool, Mode=OneWay, FallbackValue=False}"
+                      <ui:RibbonToggle Glyph="jumper" Label="{Binding Document.Layouts.JumperLabel}" IsChecked="{Binding Document.Layouts.Editor.IsJumperTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Jumper}"
                                        ToolTip.Tip="Insulated jumper on the component side (J): click its two holes; it may cross other wires" />
+                      <ui:RibbonToggle Name="CutTool" Glyph="cut" Label="Cut" IsVisible="{Binding Document.Layouts.IsStripboard}" IsChecked="{Binding Document.Layouts.Editor.IsCutTool, Mode=OneWay, FallbackValue=False}"
+                                       Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Cut}"
+                                       ToolTip.Tip="Cut the strip at a hole (C): what is left and right of it comes apart. Click a cut to close it." />
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="AUTOMATIC" IsVisible="{Binding Document.Layouts.IsLayout}">
@@ -241,7 +254,7 @@
                       <ui:RibbonButton Name="QuickPlaceButton" Glyph="quick-place" Label="Quick place" Command="{Binding Document.Layouts.QuickPlaceCommand}"
                                        ToolTip.Tip="Put every part from the tray on the board, next to the parts it connects to" />
                       <ui:RibbonButton Name="AutorouteButton" Glyph="autoroute" Label="Autoroute" Command="{Binding Document.Layouts.AutorouteCommand}"
-                                       ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must. Your own wires stay." />
+                                       ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must; on a stripboard, links and cuts. Your own wires stay." />
                       <ui:RibbonButton Glyph="auto-layout" Label="Auto layout" Command="{Binding Document.Layouts.AutoLayoutCommand}"
                                        ToolTip.Tip="Try many placements (up to 15 s) and keep the one with the shortest wiring and fewest jumpers. Locked parts stay." />
                       <ui:RibbonButton Name="StopAutoButton" Glyph="pause" Label="Stop" Command="{Binding Document.Layouts.StopAutoCommand}" IsVisible="{Binding Document.Layouts.IsBusy}"
@@ -718,7 +731,15 @@
                   </DataTemplate>
                 </ListBox.ItemTemplate>
               </ListBox>
-              <Button Classes="quick" Command="{Binding Document.Layouts.AddLayoutCommand}" ToolTip.Tip="New perfboard layout" VerticalAlignment="Center">
+              <Button Classes="quick" ToolTip.Tip="New board layout" VerticalAlignment="Center">
+                <Button.Flyout>
+                  <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                    <MenuItem Header="Perfboard" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Perfboard}"
+                              ToolTip.Tip="Single holes, joined by bare wire underneath and jumpers on top" />
+                    <MenuItem Header="Stripboard (veroboard)" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Stripboard}"
+                              ToolTip.Tip="Copper strips along the rows: cut where they must not join, linked by wires on top" />
+                  </MenuFlyout>
+                </Button.Flyout>
                 <TextBlock Text="+" FontSize="14" HorizontalAlignment="Center" />
               </Button>
             </StackPanel>

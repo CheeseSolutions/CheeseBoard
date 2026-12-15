@@ -31,18 +31,20 @@ public readonly record struct RatsnestLine(string Net, GridPoint A, GridPoint B)
 
 /// <summary>
 /// What a layout's physical state means: which holes are connected (leads, wires, touching diagonals), each net's
-/// status, the air wires still to route, and the DRC problems (DRC001–DRC013). Derived from the snapshot, never stored.
+/// status, the air wires still to route, and the DRC problems (DRC001–DRC014). Derived from the snapshot, never stored.
 /// </summary>
 public sealed class BoardAnalysis
 {
     private readonly UnionFind<GridPoint> _connected;
     private readonly Dictionary<GridPoint, HashSet<string>> _rootNets;
+    private readonly BoardConductors _conductors;
 
-    private BoardAnalysis(Layout layout, UnionFind<GridPoint> connected, Dictionary<GridPoint, HashSet<string>> rootNets, ImmutableArray<PlacedPart> placed,
+    private BoardAnalysis(Layout layout, BoardConductors conductors, UnionFind<GridPoint> connected, Dictionary<GridPoint, HashSet<string>> rootNets, ImmutableArray<PlacedPart> placed,
         ImmutableArray<ComponentId> unplaced, Dictionary<GridPoint, List<PlacedPad>> padsByHole, Dictionary<(ComponentId, string), string> padNets,
         ImmutableArray<NetStatus> nets, ImmutableArray<RatsnestLine> ratsnest, ImmutableArray<Diagnostic> problems)
     {
         Layout = layout;
+        _conductors = conductors;
         _connected = connected;
         _rootNets = rootNets;
         Placed = placed;
@@ -77,21 +79,33 @@ public sealed class BoardAnalysis
     /// <summary>Everything placed, every net complete, no errors.</summary>
     public bool IsDone => Unplaced.IsEmpty && Nets.All(n => n.IsComplete) && Problems.All(p => p.Severity != Severity.Error);
 
-    public bool AreConnected(GridPoint a, GridPoint b) => _connected.Contains(a) && _connected.Contains(b) && _connected.Connected(a, b);
+    public bool AreConnected(GridPoint a, GridPoint b) => Used(a) is { } x && Used(b) is { } y && _connected.Connected(x, y);
+
+    // The hole itself if something is in it, else one that its strip joins it to.
+    private GridPoint? Used(GridPoint hole)
+    {
+        if (_connected.Contains(hole)) return hole;
+        foreach (var h in _conductors.At(hole))
+        {
+            if (_connected.Contains(h)) return h;
+        }
+        return null;
+    }
 
     /// <summary>The nets present at a hole: none, one, or several (a short).</summary>
     public IReadOnlyCollection<string> NetsAt(GridPoint hole) =>
-        _connected.Contains(hole) && _rootNets.TryGetValue(_connected.Find(hole), out var nets) ? nets : [];
+        Used(hole) is { } used && _rootNets.TryGetValue(_connected.Find(used), out var nets) ? nets : [];
 
     /// <summary>True if a lead or wire uses the hole.</summary>
     public bool IsUsed(GridPoint hole) => _connected.Contains(hole);
 
-    /// <summary>Every hole connected to this one (itself included, if used).</summary>
+    /// <summary>Every hole connected to this one (itself included, if used), strips with all their holes.</summary>
     public IEnumerable<GridPoint> ConnectedHoles(GridPoint hole)
     {
-        if (!_connected.Contains(hole)) return [];
-        var root = _connected.Find(hole);
-        return _connected.Keys.Where(k => _connected.Find(k) == root);
+        if (Used(hole) is not { } used) return _conductors.At(hole);
+        var root = _connected.Find(used);
+        var holes = _connected.Keys.Where(k => _connected.Find(k) == root);
+        return _conductors.Pieces.Count == 0 ? holes : holes.SelectMany(h => _conductors.At(h).Append(h)).Distinct();
     }
 
     /// <summary>The placed parts of a layout, footprints resolved (unknown footprints are left out).</summary>
@@ -179,8 +193,19 @@ public sealed class BoardAnalysis
         // The wires.
         var jumperEnds = new Dictionary<GridPoint, int>();
         var diagonals = new Dictionary<(GridPoint Cell, bool Backslash), GridPoint>();
+        var conductors = BoardConductors.Of(layout);
+        var cuts = new HashSet<GridPoint>();
+        if (layout.Kind == LayoutKind.Stripboard)
+        {
+            foreach (var cut in layout.Wires.OfType<TrackCut>())
+            {
+                cuts.Add(cut.Hole);
+                if (!board.Contains(cut.Hole)) Add(Severity.Error, "DRC005", "A track cut is off the board", [cut.Hole], wire: cut.Id);
+            }
+        }
         foreach (var wire in layout.Wires)
         {
+            if (wire is TrackCut) continue;
             if (wire is Trace bad && !bad.IsWellFormed())
             {
                 Add(Severity.Error, "DRC004", "A trace has a segment that is neither straight nor 45°", bad.Path, wire: wire.Id);
@@ -226,6 +251,24 @@ public sealed class BoardAnalysis
         foreach (var (hole, count) in jumperEnds)
         {
             if (count > 1) Add(Severity.Warning, "DRC007", $"{count} jumper ends share hole {BoardSpec.HoleLabel(hole)}", [hole]);
+        }
+
+        // The strips join what is in their holes; in a cut there is no copper to solder to.
+        foreach (var piece in conductors.Pieces)
+        {
+            GridPoint? first = null;
+            foreach (var hole in piece)
+            {
+                if (!uf.Contains(hole)) continue;
+                if (first is { } f) uf.Union(f, hole);
+                else first = hole;
+            }
+        }
+        foreach (var hole in cuts)
+        {
+            if (!uf.Contains(hole)) continue;
+            var lead = padsByHole.TryGetValue(hole, out var pads) ? pads[0] : null;
+            Add(Severity.Error, "DRC014", $"The strip is cut at {BoardSpec.HoleLabel(hole)}, where {(lead is null ? "a wire" : $"{lead.Designator}'s lead")} is: nothing holds it there", [hole], lead?.Component);
         }
 
         // The schematic's nets on the pads.
@@ -298,7 +341,7 @@ public sealed class BoardAnalysis
             statuses.Add(new(net.Name, net.Pins.Length, placedPins, roots.Count, shorted));
             if (roots.Count > 1)
             {
-                var lines = SpanningLines(net.Name, [.. roots.Select(r => holesByRoot[r])]).ToList();
+                var lines = SpanningLines(net.Name, [.. roots.Select(r => conductors.Pieces.Count == 0 ? holesByRoot[r] : holesByRoot[r].SelectMany(h => conductors.At(h).Append(h)).Distinct().ToList())]).ToList();
                 ratsnest.AddRange(lines);
                 Add(Severity.Error, "DRC011", $"Net {net.Name} is not connected yet ({roots.Count} separate pieces)", lines.SelectMany(l => new[] { l.A, l.B }).Distinct());
             }
@@ -309,7 +352,7 @@ public sealed class BoardAnalysis
         {
             Add(Severity.Info, "DRC012", $"{unplaced.Count} part(s) not on the board yet: {string.Join(", ", unplaced.Take(12).Select(c => c.Designator))}{(unplaced.Count > 12 ? ", …" : "")}", []);
         }
-        return new(layout, uf, rootNets, [.. placed], [.. unplaced.Select(c => c.Id)], padsByHole, padNets, statuses.ToImmutable(), ratsnest.ToImmutable(),
+        return new(layout, conductors, uf, rootNets, [.. placed], [.. unplaced.Select(c => c.Id)], padsByHole, padNets, statuses.ToImmutable(), ratsnest.ToImmutable(),
             [.. problems.OrderByDescending(p => p.Severity)]);
     }
 

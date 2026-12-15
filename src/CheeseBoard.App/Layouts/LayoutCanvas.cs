@@ -244,6 +244,9 @@ public sealed class LayoutCanvas : Control
             case Key.J when e.KeyModifiers == KeyModifiers.None:
                 editor.SelectTool(LayoutTool.Jumper);
                 break;
+            case Key.C when e.KeyModifiers == KeyModifiers.None:
+                editor.SelectTool(LayoutTool.Cut);
+                break;
             case Key.F when e.KeyModifiers == KeyModifiers.None:
                 editor.SolderSide = !editor.SolderSide;
                 break;
@@ -281,7 +284,8 @@ public sealed class LayoutCanvas : Control
         // The board, its holes and pads, and the edge labels.
         var outline = new Rect(ToScreen(board.Outline.Min), ToScreen(board.Outline.Max)).Normalize();
         context.DrawRectangle(BoardBrush, new Pen(BoardEdge, Math.Max(1, Zoom * 0.06)), outline, Zoom * 0.25, Zoom * 0.25);
-        DrawHoles(context, board, analysis);
+        if (layout.Kind == LayoutKind.Stripboard) DrawStrips(context, layout, analysis);
+        else DrawHoles(context, board, analysis);
         DrawEdgeLabels(context, board, palette);
 
         // Back to front: the far side faintly, then the near side.
@@ -289,6 +293,7 @@ public sealed class LayoutCanvas : Control
         {
             DrawPartOutlines(context, analysis, palette);
             DrawTraces(context, layout, opacity: 1);
+            foreach (var pad in analysis.Placed.SelectMany(p => p.Pads)) context.DrawEllipse(SolderBrush, null, ToScreen(pad.Hole), Zoom * 0.24, Zoom * 0.24);
             DrawJumpers(context, layout, endsOnly: true);
         }
         else
@@ -318,6 +323,42 @@ public sealed class LayoutCanvas : Control
                 if (!analysis.IsUsed(new(x, y))) dc.DrawEllipse(HoleBrush, null, at, holeRadius, holeRadius);
             }
         }
+    }
+
+    // Copper on the solder side, shining through the board from above; cut holes are drilled out, crossed out from above.
+    private void DrawStrips(DrawingContext dc, Layout layout, BoardAnalysis analysis)
+    {
+        using (Mirrored ? default : dc.PushOpacity(0.45))
+        {
+            foreach (var strip in BoardConductors.Of(layout).Pieces)
+            {
+                var bar = new Rect(ToScreen(new Vec2(strip[0].X - 0.46, strip[0].Y - 0.36)), ToScreen(new Vec2(strip[^1].X + 0.46, strip[0].Y + 0.36))).Normalize();
+                dc.DrawRectangle(CopperBrush, null, bar, Zoom * 0.06, Zoom * 0.06);
+            }
+        }
+        var holeRadius = Zoom * 0.14;
+        for (var y = 0; y < layout.Board.Rows; ++y)
+        {
+            for (var x = 0; x < layout.Board.Columns; ++x)
+            {
+                if (!analysis.IsUsed(new(x, y))) dc.DrawEllipse(HoleBrush, null, ToScreen(new Vec2(x, y)), holeRadius, holeRadius);
+            }
+        }
+        foreach (var cut in layout.Wires.OfType<TrackCut>()) DrawCut(dc, cut.Hole);
+    }
+
+    private void DrawCut(DrawingContext dc, GridPoint hole)
+    {
+        var at = ToScreen(hole);
+        if (Mirrored)
+        {
+            dc.DrawEllipse(BoardBrush, new Pen(BoardEdge, Math.Max(1, Zoom * 0.05)), at, Zoom * 0.48, Zoom * 0.48);
+            dc.DrawEllipse(HoleBrush, null, at, Zoom * 0.14, Zoom * 0.14);
+            return;
+        }
+        var (pen, d) = (new Pen(InkBrush, Math.Max(1.5, Zoom * 0.09), lineCap: PenLineCap.Round), Zoom * 0.27);
+        dc.DrawLine(pen, at + new Point(-d, -d), at + new Point(d, d));
+        dc.DrawLine(pen, at + new Point(-d, d), at + new Point(d, -d));
     }
 
     private void DrawEdgeLabels(DrawingContext dc, BoardSpec board, Palette palette)
@@ -381,7 +422,9 @@ public sealed class LayoutCanvas : Control
         {
             var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
             dc.DrawRectangle(null, pen, body, Zoom * 0.1, Zoom * 0.1);
-            Text(dc, part.Component.Designator, body.Center, Math.Clamp(Zoom * 0.4, 8, 14), InkBrush);
+            // Between two rows of holes, where nothing covers it.
+            var middle = part.Body.Center;
+            Text(dc, part.Component.Designator, ToScreen(new Vec2(middle.X, Math.Floor(middle.Y) + 0.5)), Math.Clamp(Zoom * 0.4, 8, 14), InkBrush);
         }
     }
 
@@ -415,6 +458,11 @@ public sealed class LayoutCanvas : Control
         }
         foreach (var wire in layout.Wires.Where(w => editor.SelectedWires.Contains(w.Id)))
         {
+            if (wire is TrackCut cut)
+            {
+                dc.DrawEllipse(palette.SelectionFill, pen, ToScreen(cut.Hole), Zoom * 0.45, Zoom * 0.45);
+                continue;
+            }
             var holes = wire is Trace t ? t.Path.Select(p => ToScreen(p)).ToList() : [ToScreen(wire.Ends.A), ToScreen(wire.Ends.B)];
             var glow = new Pen(palette.SelectionFill, Zoom * 0.45, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             for (var i = 1; i < holes.Count; ++i) dc.DrawLine(glow, holes[i - 1], holes[i]);
@@ -457,11 +505,14 @@ public sealed class LayoutCanvas : Control
                     for (var i = 1; i < path.Count; ++i) dc.DrawLine(preview, ToScreen(path[i - 1]), ToScreen(path[i]));
                 }
                 break;
+            case LayoutTool.Cut:
+                using (dc.PushOpacity(0.6)) DrawCut(dc, cursor);
+                break;
             case LayoutTool.Jumper when editor.JumperStart is { } start:
                 dc.DrawLine(new Pen(FootprintPainter.Brush(JumperColours[0]), Zoom * 0.24, lineCap: PenLineCap.Round), ToScreen(start), ToScreen(cursor));
                 break;
         }
-        if (editor.Tool is LayoutTool.Trace or LayoutTool.Jumper or LayoutTool.Place) dc.DrawEllipse(null, accent, ToScreen(cursor), Zoom * 0.4, Zoom * 0.4);
+        if (editor.Tool is LayoutTool.Trace or LayoutTool.Jumper or LayoutTool.Place or LayoutTool.Cut) dc.DrawEllipse(null, accent, ToScreen(cursor), Zoom * 0.4, Zoom * 0.4);
         if (editor.RubberBand is { } band)
         {
             var r = new Rect(ToScreen(band.A), ToScreen(band.B)).Normalize();

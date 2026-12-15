@@ -8,7 +8,7 @@ export the finished board in 3D (e.g. for enclosure design in CheeseCAD). Stack:
 with CheeseSolutions.Avalonia (suite theme, icons, window chrome, update banner). No Native AOT: Roslyn
 scripting (M5) needs the JIT, so releases are self-contained and untrimmed (the suite exception, hub app profile).
 
-## Status: M0–M7 and M10 done; stripboard, breadboard and PCB layouts are next
+## Status: M0–M8 and M10 done; breadboard and PCB layouts are next
 The design is in `docs/architecture.md`, the milestones in `docs/milestones.md`, the formats in `docs/formats.md`;
 progress, open decisions and where to pick up in `work/status.md`. Maturity goal (end of M4): design a class-A amp (transistor and tube) and a JFET/BJT
 vibrato, simulate them live, lay them out on a perfboard and export a 3D model and a SPICE and KiCad netlist.

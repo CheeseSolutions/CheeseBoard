@@ -8,7 +8,8 @@ namespace CheeseBoard.Core.Layouts;
 
 /// <summary>
 /// A printable build sheet of a layout as SVG at 1:1 (millimetres): the component side and, beside it, the solder side
-/// mirrored as you see it when soldering, both with hole labels, in black line art for any printer. A 10 mm bar checks
+/// mirrored as you see it when soldering, both with hole labels, in black line art for any printer. On a stripboard the solder side has
+/// the strips, and both sides the cuts as crosses. A 10 mm bar checks
 /// the print's scale (print at 100%, not "fit to page").
 /// </summary>
 public static class BoardPrint
@@ -30,7 +31,7 @@ public static class BoardPrint
         svg.Append(F($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{pageWidth:0.###}mm\" height=\"{pageHeight:0.###}mm\" viewBox=\"0 0 {pageWidth:0.###} {pageHeight:0.###}\" font-family=\"sans-serif\">\n"));
         svg.Append(F($"<rect width=\"{pageWidth:0.###}\" height=\"{pageHeight:0.###}\" fill=\"white\"/>\n"));
         Text(svg, Margin, Margin - 4, 4, $"{project.Name}: {layout.Name}", "start", bold: true);
-        Text(svg, Margin, Margin + 1, 2.6, F($"{board.Columns} × {board.Rows} holes, {board.Columns * pitch:0.#} × {board.Rows * pitch:0.#} mm, {pitch:0.##} mm pitch"), "start");
+        Text(svg, Margin, Margin + 1, 2.6, F($"{board.Columns} × {board.Rows} holes, {board.Columns * pitch:0.#} × {board.Rows * pitch:0.#} mm, {pitch:0.##} mm pitch") + Wiring(layout), "start");
         var top = Margin + 10;
         Side(svg, project, layout, parts, Margin, top, mirrored: false);
         Side(svg, project, layout, parts, Margin + width + Gap, top, mirrored: true);
@@ -41,6 +42,10 @@ public static class BoardPrint
         svg.Append("</svg>\n");
         return svg.ToString();
     }
+
+    // What to cut to length and to drill, on a stripboard.
+    private static string Wiring(Layout layout) => layout.Kind != LayoutKind.Stripboard ? ""
+        : F($"; {layout.Wires.Count(w => w is Jumper)} links, {layout.Wires.Count(w => w is TrackCut)} cuts (×)");
 
     private static void Side(StringBuilder svg, Project project, Layout layout, List<PlacedPart> parts, double left, double top, bool mirrored)
     {
@@ -59,12 +64,25 @@ public static class BoardPrint
         {
             Text(svg, left + LabelBand - 2, Y(r) + 0.6, 1.8, BoardSpec.RowLabel(r), "middle");
         }
+        if (mirrored)
+        {
+            foreach (var strip in BoardConductors.Of(layout).Pieces)
+            {
+                var (x0, x1) = (X(strip[0].X), X(strip[^1].X));
+                svg.Append(F($"<rect x=\"{Math.Min(x0, x1) - 0.45 * pitch:0.###}\" y=\"{Y(strip[0].Y) - 0.31 * pitch:0.###}\" width=\"{Math.Abs(x1 - x0) + 0.9 * pitch:0.###}\" height=\"{0.62 * pitch:0.###}\" fill=\"#d6d6d6\"/>\n"));
+            }
+        }
         var holes = new StringBuilder();
         for (var r = 0; r < board.Rows; ++r)
         {
             for (var c = 0; c < board.Columns; ++c) holes.Append(F($"M{X(c) - 0.35:0.###},{Y(r):0.###} a0.35,0.35 0 1,0 0.7,0 a0.35,0.35 0 1,0 -0.7,0 "));
         }
         svg.Append(F($"<path d=\"{holes}\" fill=\"#bbbbbb\"/>\n"));
+        foreach (var cut in layout.Wires.OfType<TrackCut>())
+        {
+            var (x, y) = (X(cut.Hole.X), Y(cut.Hole.Y));
+            svg.Append(F($"<path d=\"M{x - 0.8:0.###},{y - 0.8:0.###} l1.6,1.6 m0,-1.6 l-1.6,1.6\" stroke=\"black\" stroke-width=\"{(mirrored ? 0.5 : 0.3):0.###}\" fill=\"none\"/>\n"));
+        }
 
         if (mirrored)
         {
