@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -328,6 +329,9 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
             ? "Warming up"
             : $"t = {ValueText.Format(frame.Time, Unit.Second)}" + (IsPaused ? " · paused" : frame.Rate < Speed.Speed * 0.7 ? $" · slower than {Speed.Label}: the circuit is heavy" : "");
     }
+
+    /// <summary>Where the pots and switches were last left while running (empty before the first run: the file's positions hold).</summary>
+    public ImmutableDictionary<ComponentId, double> Positions => _positions.ToImmutableDictionary();
 
     private void FillControls()
     {

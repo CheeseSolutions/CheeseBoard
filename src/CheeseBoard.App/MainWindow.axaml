@@ -163,6 +163,23 @@
                             ToolTip.Tip="Simulated time per real second, from real time (right) down to 1/100 000 (left): slow it down to watch a 1 kHz signal move. Double-click for real time." />
                   </StackPanel>
                 </ui:RibbonGroup>
+                <ui:RibbonGroup Header="LISTEN">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <ui:RibbonButton Name="ListenButton" Glyph="{Binding Document.Listen.Glyph}" Label="{Binding Document.Listen.Label}" Command="{Binding Document.Listen.ListenCommand}"
+                                     ToolTip.Tip="Hear a net: simulates it first, as long as that takes, then plays it at a normal volume, however weak or strong the signal. Uses the knobs as they are now." />
+                    <ui:RibbonButton Name="SaveWavButton" Glyph="save-wav" Label="Save WAV" Command="{Binding Document.Listen.SaveWavCommand}" IsEnabled="{Binding Document.Listen.IsIdle}"
+                                     ToolTip.Tip="Save the net's signal as a WAV file" />
+                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="6,0,4,0">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <ComboBox Name="ListenNetBox" Width="110" ItemsSource="{Binding Document.Listen.Nets}" SelectedItem="{Binding Document.Listen.Net}" IsEnabled="{Binding Document.Listen.IsIdle}"
+                                  ToolTip.Tip="The net to listen to" />
+                        <ComboBox Name="ListenLengthBox" Width="76" ItemsSource="{Binding Document.Listen.Lengths}" SelectedItem="{Binding Document.Listen.Length}" IsEnabled="{Binding Document.Listen.IsIdle}"
+                                  ToolTip.Tip="How much to listen to" />
+                      </StackPanel>
+                      <TextBlock Name="ListenStatus" Classes="muted" FontSize="11" Text="{Binding Document.Listen.Status}" />
+                    </StackPanel>
+                  </StackPanel>
+                </ui:RibbonGroup>
               </StackPanel>
             </TabItem>
             <TabItem Header="LAYOUT" Name="LayoutTab">

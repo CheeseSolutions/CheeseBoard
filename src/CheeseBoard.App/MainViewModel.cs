@@ -24,6 +24,7 @@ internal sealed class MainViewModel : INotifyPropertyChanged, IUpdateHost
             Recent = new(app.Settings.Settings.RecentFiles, () => app.Settings.Save()),
             Autosave = new Autosave(AutosaveFolder(app.Paths)),
         };
+        Document.Listen.Player = new Audio.SystemAudioPlayer(Path.Combine(app.Paths.Cache, "audio"));
         Updates = new UpdateBannerViewModel(AppMain.UpdaterOptions, app.Updates, this);
         MenuEntry = new DesktopEntryViewModel(LauncherEntry, typeof(MainViewModel).Assembly, Notify);
     }

@@ -96,6 +96,14 @@ public sealed class CircuitSimulation : IDisposable
         while (!_ended && _transient.Time < time) Pull();
     }
 
+    /// <summary>Runs one step of the simulator's own choosing (at most <see cref="SimulationSettings.MaxStep"/>); false once it ended.</summary>
+    /// <exception cref="SimulationException">The simulator could not find a solution.</exception>
+    public bool Step()
+    {
+        if (!_ended) Pull();
+        return !_ended;
+    }
+
     private void Pull()
     {
         try

@@ -25,6 +25,11 @@ public sealed partial class DocumentViewModel : ObservableObject
         Editor = new SchematicEditor(Project.Empty);
         Library = new PartLibraryViewModel(BuiltInParts.All);
         Simulation = new SimulationViewModel(Editor);
+        Listen = new ListenViewModel(Editor, () => Simulation.Positions);
+        Listen.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ListenViewModel.Message) && Listen.Message is { } message) Message = message;
+        };
         Layouts = new CheeseBoard.App.Layouts.LayoutsViewModel(Editor);
         Layouts.DocumentName = () => FilePath is null ? DisplayName(Editor.Project) : Path.GetFileNameWithoutExtension(FilePath);
         // What the board's automatic steps and exports did, and why a simulation stopped, go to the status bar.
@@ -90,6 +95,9 @@ public sealed partial class DocumentViewModel : ObservableObject
 
     /// <summary>The live simulation: run, pause, speed, the controls.</summary>
     public SimulationViewModel Simulation { get; }
+
+    /// <summary>Listening to a net: render, play, save as a WAV.</summary>
+    public ListenViewModel Listen { get; }
 
     /// <summary>The recent files list (in the settings in the app).</summary>
     public RecentFiles Recent { get; init; } = RecentFiles.InMemory();

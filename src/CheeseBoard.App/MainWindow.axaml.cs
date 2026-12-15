@@ -65,7 +65,11 @@ public sealed partial class MainWindow : Window
         autosave.Start();
         // The live simulation's frames reach the canvas through this poll (about 30 a second).
         var simulation = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
-        simulation.Tick += (_, _) => viewModel.Document.Simulation.Poll();
+        simulation.Tick += (_, _) =>
+        {
+            viewModel.Document.Simulation.Poll();
+            viewModel.Document.Listen.Refresh();
+        };
         simulation.Start();
         KeyDown += (_, e) =>
         {
@@ -105,6 +109,7 @@ public sealed partial class MainWindow : Window
         {
             simulation.Stop();
             viewModel.Document.Simulation.Dispose();
+            viewModel.Document.Listen.Dispose();
             autosave.Stop();
             viewModel.Document.Autosave?.Dispose();
         };
@@ -195,6 +200,17 @@ public sealed partial class MainWindow : Window
                 SuggestedFileName = name + exporter.Extension,
                 DefaultExtension = exporter.Extension,
                 FileTypeChoices = [type],
+            });
+            return file?.TryGetLocalPath();
+        };
+        document.Listen.PickWavPath = async name =>
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save the sound",
+                SuggestedFileName = name + ".wav",
+                DefaultExtension = ".wav",
+                FileTypeChoices = [new FilePickerFileType("WAV sound") { Patterns = ["*.wav"] }],
             });
             return file?.TryGetLocalPath();
         };
