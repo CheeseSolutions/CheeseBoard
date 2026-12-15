@@ -26,12 +26,13 @@ public interface IModelExporter
 /// <summary>The 3D formats.</summary>
 public static class ModelExporters
 {
-    public static ImmutableArray<IModelExporter> All { get; } = [new GlbExporter(), new StlExporter(), new ThreeMfExporter()];
+    public static ImmutableArray<IModelExporter> All { get; } = [new GlbExporter(), new StlExporter(), new ThreeMfExporter(), new StepExporter(), new StepExporter(detailed: true)];
 
     /// <summary>The exporter for a file name's extension (or an id), or null.</summary>
     public static IModelExporter? ForFile(string path)
     {
         var extension = Path.GetExtension(path);
+        if (string.Equals(extension, ".stp", StringComparison.OrdinalIgnoreCase)) extension = ".step";
         return All.FirstOrDefault(e => string.Equals(e.Extension, extension, StringComparison.OrdinalIgnoreCase) || string.Equals(e.Id, path, StringComparison.OrdinalIgnoreCase));
     }
 }

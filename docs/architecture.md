@@ -24,7 +24,7 @@ CheeseBoard.Cli ───┤──► CheeseBoard.Formats ─────► Che
 | Project | Contents | Dependencies |
 |---|---|---|
 | `CheeseBoard.Core` | Document model, edits and history, library and part definitions, connectivity and netlist derivation, schematic ↔ layout sync, checks (ERC/DRC), layout kinds, placers and routers, 3D model generation (meshes), the native file format | none beyond the BCL |
-| `CheeseBoard.Formats` | Importers and exporters behind `IImporter`/`IExporter`: SPICE netlist, KiCad netlist, glTF/STL/3MF, BOM, printable layout (SVG/PDF); later STEP, Gerber, KiCad libraries, LTspice, DIYLC, Falstad | Core |
+| `CheeseBoard.Formats` | Importers and exporters behind `IImporter`/`IExporter`: SPICE netlist, KiCad netlist, glTF/STL/3MF/STEP, BOM, printable layout (SVG/PDF); later Gerber, KiCad libraries, LTspice, DIYLC, Falstad | Core |
 | `CheeseBoard.Simulation` | The simulator: the schematic compiled through the SPICE export into SpiceSharp (`CircuitSimulation`), the live simulation loop, probes and scopes | Core, Formats (its SPICE netlist and models), SpiceSharp, SpiceSharpBehavioral and SpiceSharp-Parser (all MIT) |
 | `CheeseBoard.Scripting` (M5) | The Roslyn host and the public scripting API (part behaviours, parametric footprints and 3D, macros) | Core, Simulation, Roslyn |
 | `CheeseBoard.App` | Avalonia UI: shell, canvas framework, schematic and layout editors, simulation overlays, 3D view | everything above |
@@ -248,7 +248,9 @@ Compiled bindings and source-generated JSON stay the rule.
 - **Programmable parts:** an expression mini-language, Lua or WASM plugins were considered for an AOT app; Roslyn won
   once AOT was dropped.
 - **3D:** bundling OCCT (as CheeseCAD does) is too heavy for what is boxes, cylinders and extrusions; meshes are
-  generated in the Core, STEP is written by our own small B-rep writer (M7).
+  generated in the Core, STEP is written by our own small B-rep writer (`StepExporter`) from
+  the exact solids `MeshBuilder` records next to its triangles (`Mesh3.Solids`); `Mesh3.IsDetail` marks what the plain
+  export leaves out. The plain export also drops the hole grid: OpenCASCADE takes over 10 s to draw a face with 1500 holes.
 - **PerfCad** (the author's earlier perfboard CAD) is the source of the ported domain pieces (geometry, connectivity,
   footprint generators, netlist I/O, router, auto layout); its UI is not reused.
 

@@ -259,6 +259,12 @@
                         <ui:RibbonSmallButton Glyph="cube" Label="3D: 3MF" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.ThreeMfExporter}"
                                               ToolTip.Tip="The board's 3D model with colours in millimetres (.3mf), for slicers and CAD" />
                       </StackPanel>
+                      <StackPanel Spacing="1">
+                        <ui:RibbonSmallButton Glyph="cube" Label="STEP" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.StepExporter}"
+                                              ToolTip.Tip="The board's outline and the parts' bodies as exact solids (.step), to design an enclosure around it in CheeseCAD or another CAD" />
+                        <ui:RibbonSmallButton Glyph="cube" Label="STEP, all" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.DetailedStepExporter}"
+                                              ToolTip.Tip="The same with the board's holes and every lead, wire, solder joint and colour band: a bigger file that CAD programs take much longer to open" />
+                      </StackPanel>
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="CHECK" IsVisible="{Binding Document.Layouts.IsLayout}">

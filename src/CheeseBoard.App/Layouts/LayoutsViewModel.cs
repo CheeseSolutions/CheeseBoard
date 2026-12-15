@@ -290,7 +290,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         {
             var scene = BoardModel.Build(_schematic.Project, layout);
             File.WriteAllBytes(path, exporter.Export(scene));
-            AutoStatus = $"Exported {Path.GetFileName(path)} ({scene.TriangleCount:N0} triangles)";
+            AutoStatus = $"Exported {Path.GetFileName(path)} ({new FileInfo(path).Length / 1024.0:N0} KB)";
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -305,6 +305,10 @@ public sealed partial class LayoutsViewModel : ObservableObject
     public IModelExporter StlExporter { get; } = new StlExporter();
 
     public IModelExporter ThreeMfExporter { get; } = new ThreeMfExporter();
+
+    public IModelExporter StepExporter { get; } = new StepExporter();
+
+    public IModelExporter DetailedStepExporter { get; } = new StepExporter(detailed: true);
 
     /// <summary>The open layout's build sheet exporter, for Print sheet; null on the schematic.</summary>
     public IExporter? SheetExporter => Editor is { } editor ? new BoardSheetExporter(editor.LayoutId) : null;

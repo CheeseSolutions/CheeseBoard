@@ -3,7 +3,7 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-15)
-**M0 to M4 and M4.5 are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
+**M0 to M4, M4.5 and M7 (STEP) are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
 without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
 afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
@@ -25,7 +25,8 @@ Known limits a tester may hit:
   shrink it back to what the layout needs with LAYOUT > Crop.
 - Auto layout runs 15 s at most; the vibrato needs a 48×32 board to route completely.
 - The 3D view is a software renderer (z-buffer, see architecture): smooth on the samples, but untried on boards much
-  bigger than the vibrato; exports are checked field by field in tests, not yet opened in Blender or CheeseCAD.
+  bigger than the vibrato; exports are checked field by field in tests, not yet opened in Blender; STEP files were
+  checked with CheeseCAD's kernel (every solid of every sample valid), not yet opened in its window.
 - Tube pins have no current dots (SpiceSharp's behavioural tube model hides pin currents).
 
 ## M0: foundations
