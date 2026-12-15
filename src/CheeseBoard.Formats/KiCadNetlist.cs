@@ -7,9 +7,21 @@ using CheeseBoard.Core.Documents;
 namespace CheeseBoard.Formats;
 
 /// <summary>A KiCad netlist's content: components and the nets between their pins (by designator and pad number).</summary>
-public sealed record KiCadNetlistData(ImmutableArray<KiCadComponent> Components, ImmutableArray<KiCadNet> Nets);
+public sealed record KiCadNetlistData(ImmutableArray<KiCadComponent> Components, ImmutableArray<KiCadNet> Nets)
+{
+    /// <summary>The names of the components' pins where the netlist tells them, by designator and number.</summary>
+    public ImmutableDictionary<(string Reference, string Pin), string> PinNames { get; init; } = ImmutableDictionary<(string, string), string>.Empty;
+}
 
-public sealed record KiCadComponent(string Reference, string Value, string Footprint);
+public sealed record KiCadComponent(string Reference, string Value, string Footprint)
+{
+    /// <summary>The symbol library and the symbol's name in it.</summary>
+    public string Library { get; init; } = "";
+
+    public string Symbol { get; init; } = "";
+
+    public string Description { get; init; } = "";
+}
 
 public sealed record KiCadNet(string Name, ImmutableArray<(string Reference, string Pin)> Nodes);
 
@@ -31,7 +43,26 @@ public static class KiCadNetlist
         foreach (var comp in root.Child("components")?.Children("comp") ?? [])
         {
             var reference = comp.Value("ref") ?? throw new FormatException("a component without (ref ...)");
-            components.Add(new(reference, comp.Value("value") ?? "", comp.Value("footprint") ?? ""));
+            components.Add(new(reference, comp.Value("value") ?? "", comp.Value("footprint") ?? "")
+            {
+                Library = comp.Child("libsource")?.Value("lib") ?? "",
+                Symbol = comp.Child("libsource")?.Value("part") ?? "",
+                Description = comp.Child("libsource")?.Value("description") ?? "",
+            });
+        }
+        // The symbols' pins, then what the nets say of them.
+        var symbolPins = (root.Child("libparts")?.Children("libpart") ?? []).GroupBy(l => (l.Value("lib"), l.Value("part"))).ToDictionary(g => g.Key, g => g.First().Child("pins")?.Children("pin").ToList() ?? []);
+        var pinNames = ImmutableDictionary.CreateBuilder<(string, string), string>();
+        foreach (var c in components)
+        {
+            foreach (var pin in symbolPins.GetValueOrDefault((c.Library, c.Symbol)) ?? [])
+            {
+                if (pin.Value("num") is { } number) pinNames[(c.Reference, number)] = pin.Value("name") ?? "";
+            }
+        }
+        foreach (var node in (root.Child("nets")?.Children("net") ?? []).SelectMany(n => n.Children("node")))
+        {
+            if (node.Value("ref") is { } reference && node.Value("pin") is { } pin && node.Value("pinfunction") is { Length: > 0 } function) pinNames[(reference, pin)] = function;
         }
         var nets = ImmutableArray.CreateBuilder<KiCadNet>();
         var names = new HashSet<string>();
@@ -48,7 +79,7 @@ public static class KiCadNetlist
             for (var i = 2; !names.Add(unique); ++i) unique = $"{name}_{i}";
             nets.Add(new(unique, nodes));
         }
-        return new(components.ToImmutable(), nets.ToImmutable());
+        return new(components.ToImmutable(), nets.ToImmutable()) { PinNames = pinNames.ToImmutable() };
     }
 
     /// <summary>Writes a project's schematic as a KiCad netlist (footprints are empty until layouts assign them).</summary>

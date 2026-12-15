@@ -24,6 +24,7 @@ internal static class SpiceModels
         ["J175"] = "PJF(VTO=-4.5 BETA=1.8m LAMBDA=10m CGS=10p CGD=10p PB=1 IS=10f)",
         ["2N7000"] = "NMOS(LEVEL=1 VTO=2.1 KP=0.1 LAMBDA=0.01 RD=1 RS=0.5 CGSO=20p CGDO=5p)",
         ["BS170"] = "NMOS(LEVEL=1 VTO=1.8 KP=0.12 LAMBDA=0.01 RD=1 RS=0.5 CGSO=24p CGDO=5p)",
+        ["BS250"] = "PMOS(LEVEL=1 VTO=-2.5 KP=0.05 LAMBDA=0.01 RD=5 RS=1 CGSO=30p CGDO=8p)",
         ["1N4148"] = "D(IS=2.52n RS=0.568 N=1.752 CJO=4p M=0.4 TT=20n BV=100 IBV=100u)",
         ["1N4001"] = "D(IS=14.11n N=1.984 RS=33.89m CJO=25.89p M=0.44 VJ=0.3245 BV=75 IBV=10u TT=5.7u)",
         ["1N5817"] = "D(IS=31.7u RS=51m N=1.373 CJO=190p M=0.3 VJ=0.35 BV=20 IBV=1m)",
@@ -112,13 +113,22 @@ internal static class SpiceModels
         }
         if (pins == 5)
         {
-            // A generic op-amp: 100 dB of gain, outputs clamped 1.5 V inside the rails, 75 Ω out.
+            // A generic op-amp: 100 dB of gain, limited about 1.5 V inside the rails, 75 Ω out. The limits are diodes,
+            // not a formula: a formula that saturates has the solver jump from rail to rail, and it finds no operating
+            // point for as little as a follower.
             return $"""
                 * Generic op-amp standing in for {name}
                 .subckt {name} INP INN OUT VCC VEE
                 RIN INP INN 1e12
-                BOUT INT 0 V=max(min(1e5*(V(INP)-V(INN)),V(VCC)-1.5),V(VEE)+1.5)
-                ROUT INT OUT 75
+                GA 0 INT INP INN 1m
+                RA INT 0 100meg
+                BHI HI 0 V=V(VCC)-2
+                BLO LO 0 V=V(VEE)+2
+                DHI INT HI DLIMIT
+                DLO LO INT DLIMIT
+                EOUT BUF 0 INT 0 1
+                ROUT BUF OUT 75
+                .model DLIMIT D(IS=1p RS=100)
                 .ends {name}
                 """;
         }

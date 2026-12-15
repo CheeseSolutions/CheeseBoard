@@ -238,8 +238,7 @@ public sealed class SpiceNetlistExporter : IExporter
         // A model the part brings along. Two parts may bring different ones of the same name: the first one wins.
         private string Embedded(SchematicComponent c, EmbeddedModel model)
         {
-            // The simulator's JFET conducts nothing with a resistance at its drain or source (see SpiceModels).
-            var text = tieIslands ? SpiceLibrary.WithoutJfetResistance(model.Text) : model.Text;
+            var text = tieIslands ? SpiceLibrary.ForSimulator(model.Text) : model.Text;
             text = SpiceLibrary.WithLetters(text, out var names);
             foreach (var (name, definition) in SpiceLibrary.Split(text))
             {

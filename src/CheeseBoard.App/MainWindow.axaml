@@ -26,7 +26,7 @@
             <!-- Quick access: file and undo, whichever ribbon tab is open. -->
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="1" Margin="4,0">
               <Button Classes="quick" Command="{Binding Document.NewCommand}" ToolTip.Tip="New (Ctrl+N)"><ui:ToolIcon Glyph="new" Width="17" Height="17" /></Button>
-              <Button Classes="quick" Command="{Binding Document.OpenCommand}" ToolTip.Tip="Open (Ctrl+O)"><ui:ToolIcon Glyph="open" Width="17" Height="17" /></Button>
+              <Button Classes="quick" Command="{Binding Document.OpenCommand}" ToolTip.Tip="Open (Ctrl+O): a project, an LTspice schematic or a KiCad netlist"><ui:ToolIcon Glyph="open" Width="17" Height="17" /></Button>
               <Button Name="RecentButton" Classes="quick" Width="14" Padding="0" ToolTip.Tip="Recent files"><TextBlock Text="▾" FontSize="10" HorizontalAlignment="Center" /></Button>
               <Button Classes="quick" Command="{Binding Document.SaveCommand}" ToolTip.Tip="Save (Ctrl+S; Save as: Ctrl+Shift+S)"><ui:ToolIcon Glyph="save" Width="17" Height="17" /></Button>
               <Border Width="1" Margin="5,9" Background="{DynamicResource Border}" />
@@ -98,10 +98,14 @@
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="MODIFY" IsEnabled="{Binding Document.Layouts.IsSchematic}">
+                    <StackPanel Orientation="Horizontal" Spacing="1">
                     <StackPanel Spacing="1">
                       <ui:RibbonSmallButton Glyph="rotate" Label="Rotate" Command="{Binding Document.RotateCommand}" ToolTip.Tip="Rotate the selection, the part being placed or a label's text (R)" />
                       <ui:RibbonSmallButton Glyph="mirror" Label="Mirror" Command="{Binding Document.MirrorCommand}" ToolTip.Tip="Mirror the selection or the part being placed (X)" />
                       <ui:RibbonSmallButton Glyph="delete" Label="Delete" Command="{Binding Document.DeleteCommand}" ToolTip.Tip="Delete the selection (Del)" />
+                    </StackPanel>
+                      <ui:RibbonButton Name="RedrawButton" Glyph="redraw" Label="Redraw" MinWidth="44" Command="{Binding Document.RedrawCommand}"
+                                       ToolTip.Tip="Draw the whole schematic anew from its connections: small parts at the pins of transistors and ICs, labels for the rest. Undo brings yours back." />
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="CHECK">
@@ -114,7 +118,7 @@
                                        ToolTip.Tip="SPICE netlist (.cir) for ngspice, LTspice and others: parts, supplies from the +9V-style names, models, .op" />
                       <ui:RibbonSmallButton Glyph="export-kicad" Label="KiCad netlist" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.KiCadExporter}"
                                        ToolTip.Tip="KiCad netlist (.net) to carry the circuit into KiCad's PCB editor" />
-                      <ui:RibbonSmallButton Glyph="export-bom" Label="Parts list (BOM)" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.BomExporter}"
+                      <ui:RibbonSmallButton Glyph="export-bom" Label="Parts list" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.BomExporter}"
                                        ToolTip.Tip="Bill of materials (.csv): what to buy, grouped by part and value" />
                     </StackPanel>
                   </ui:RibbonGroup>

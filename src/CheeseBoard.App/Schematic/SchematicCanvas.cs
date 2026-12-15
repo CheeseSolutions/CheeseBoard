@@ -410,9 +410,9 @@ public sealed class SchematicCanvas : Control
         // Pins leaving at the top or bottom (an upright part, a transistor) put the text at the side; pins only at the
         // sides (a part lying down) put it above and below.
         var upright = pins.Any(p => p.Y < body.Min.Y || p.Y > body.Max.Y) || (pins.Count == 0 && body.Height >= body.Width);
-        if (upright && pins.Any(p => p.X > body.Max.X && Math.Abs(p.Y - body.Center.Y) < Units.FromMm(3)) && body.Width > Units.FromMm(4))
+        if (upright && pins.Any(p => p.X >= body.Max.X && Math.Abs(p.Y - body.Center.Y) < Units.FromMm(p.X > body.Max.X ? 3 : 1)) && body.Width > Units.FromMm(4))
         {
-            // Pins on every side (an IC box): at the right corners, clear of them all.
+            // Pins on every side (an IC box, an op-amp with its supplies): at the right corners, clear of them all.
             var x = Mm(body.Max.X) + 0.2;
             DrawText(dc, c.Designator, new Point(x, Mm(body.Min.Y) - 0.2), size, palette.Text, TextAnchor.BottomLeft);
             DrawText(dc, c.Value, new Point(x, Mm(body.Max.Y) + 0.2), size, palette.Muted, TextAnchor.TopLeft);
