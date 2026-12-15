@@ -97,6 +97,11 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public bool IsCutTool => Tool == LayoutTool.Cut;
 
+    /// <summary>Whether bare wire can be soldered under the board: only a perfboard is wired so.</summary>
+    public bool HasTraces => Layout?.Kind is null or LayoutKind.Perfboard;
+
+    public bool IsBreadboard => Layout?.Kind == LayoutKind.Breadboard;
+
     /// <summary>Whether the board has strips: links and cuts make its wiring, not bare wire.</summary>
     public bool IsStripboard => Layout?.Kind == LayoutKind.Stripboard;
 
@@ -138,7 +143,12 @@ public sealed partial class LayoutEditor : ObservableObject
     [ObservableProperty]
     public partial bool SolderSide { get; set; }
 
-    partial void OnSolderSideChanged(bool value) => Invalidate();
+    partial void OnSolderSideChanged(bool value)
+    {
+        // Nothing to see under a breadboard.
+        if (value && IsBreadboard) SolderSide = false;
+        else Invalidate();
+    }
 
     /// <summary>What the current tool does, for the status bar.</summary>
     [ObservableProperty]
@@ -146,7 +156,7 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public void SelectTool(LayoutTool tool)
     {
-        if (tool == (IsStripboard ? LayoutTool.Trace : LayoutTool.Cut)) return;
+        if ((tool == LayoutTool.Trace && !HasTraces) || (tool == LayoutTool.Cut && !IsStripboard)) return;
         Cancel();
         Tool = tool;
         UpdateHint();
@@ -440,8 +450,9 @@ public sealed partial class LayoutEditor : ObservableObject
         LayoutTool.Trace when TracePath.IsEmpty => "Click a hole to start bare wire (solder side)",
         LayoutTool.Trace => "Click holes to bend; click a lead or wire (or double-click) to finish · Enter finish · Esc drop it",
         LayoutTool.Cut => "Click a hole to cut the strip there; click a cut to close it · Esc done",
-        LayoutTool.Jumper when JumperStart is null => $"Click the hole where the {(IsStripboard ? "link" : "jumper")} starts",
+        LayoutTool.Jumper when JumperStart is null => $"Click the hole where the {(IsStripboard ? "link" : IsBreadboard ? "wire" : "jumper")} starts",
         LayoutTool.Jumper => "Click the hole where it ends · Esc cancel",
+        _ when IsBreadboard => "Drag parts and wires · R rotate · Del back to the tray · L lock · J wire",
         _ when IsStripboard => "Drag parts, links and cuts · R rotate · Del back to the tray · L lock · J link · C cut · F flip to the strips",
         _ => "Drag parts and wires · R rotate · Del back to the tray · L lock · T wire · J jumper · F flip to the solder side",
     };

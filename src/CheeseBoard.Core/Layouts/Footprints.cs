@@ -59,6 +59,18 @@ public static partial class Footprints
     ];
 
     /// <summary>The footprint a component gets on a grid board unless the layout says otherwise.</summary>
+    public static string DefaultFor(Part part, SchematicComponent component, LayoutKind board)
+    {
+        var id = DefaultFor(part, component);
+        if (board != LayoutKind.Breadboard || Find(id) is not { } footprint || Breadboard.Fits(footprint)) return id;
+        // It stands beside the breadboard, on wires.
+        var pins = part.Symbol.Pins;
+        var names = pins.Select(p => p.Name).Distinct().Count() == pins.Length && pins.All(p => p.Name.Length > 0 && !p.Name.AsSpan().ContainsAny(',', ':'))
+            ? pins.Select(p => p.Name) : pins.Select(p => p.Number);
+        return $"wires-{pins.Length}:{string.Join(',', names)}";
+    }
+
+    /// <summary>The footprint a component gets by itself, whatever the board.</summary>
     public static string DefaultFor(Part part, SchematicComponent component)
     {
         if (part.Footprint is { } own && Find(own) is not null) return own;

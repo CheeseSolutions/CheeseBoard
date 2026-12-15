@@ -32,33 +32,8 @@ internal static class StripRouter
         var start = options.RipUpAutoWires ? Autorouter.RipUp(project, layout, netlist, options.Nets) : layout;
         var kept = start.Wires.Where(w => w.Origin == WireOrigin.Auto).ToImmutableArray();
         var context = new Context(project, start, netlist, options.AllowJumpers);
-        var targets = context.Nets.Where(n => options.Nets?.Contains(n) != false).ToList();
-        var rng = new Random(options.Seed);
-        Attempt? best = null;
-        var (order, attempts, tried) = (targets, 0, new HashSet<string>(StringComparer.Ordinal));
-        for (var i = 0; i < Math.Max(1, options.Attempts); ++i)
-        {
-            cancel.ThrowIfCancellationRequested();
-            if (tried.Add(string.Join('\u0001', order)))
-            {
-                var attempt = context.Run(order, cancel);
-                ++attempts;
-                if (best is null || (attempt.Failed.Count, attempt.Cost).CompareTo((best.Failed.Count, best.Cost)) < 0) best = attempt;
-                if (best.Failed.Count == 0 && attempts >= Math.Min(6, options.Attempts)) break;
-                if (attempt.Failed.Count > 0)
-                {
-                    var first = attempt.Failed.ToHashSet(StringComparer.Ordinal);
-                    order = [.. attempt.Failed, .. order.Where(n => !first.Contains(n))];
-                    continue;
-                }
-            }
-            order = [.. order.OrderBy(_ => rng.Next())];
-        }
-        var failed = best!.Failed.ToHashSet(StringComparer.Ordinal);
-        return new([.. kept, .. best.Wires], [.. targets.Where(t => !failed.Contains(t))], [.. best.Failed], best.Wires.Count(w => w is Jumper), attempts);
+        return RouteOrders.Best([.. context.Nets.Where(n => options.Nets?.Contains(n) != false)], kept, options, order => context.Run(order, cancel), cancel);
     }
-
-    private sealed record Attempt(List<BoardWire> Wires, List<string> Failed, double Cost);
 
     private sealed class Context
     {
@@ -104,13 +79,9 @@ internal static class StripRouter
                     if (!_pads.TryGetValue(net, out var pads)) _pads[net] = pads = [];
                     pads.Add(h);
                 }
-                var body = at.Apply(part.Footprint.Body);
-                for (var y = Math.Max(0, (int)Math.Ceiling(body.Min.Y)); y <= Math.Min(_rows - 1, (int)Math.Floor(body.Max.Y)); ++y)
+                foreach (var hole in part.Covered(at))
                 {
-                    for (var x = Math.Max(0, (int)Math.Ceiling(body.Min.X)); x <= Math.Min(_cols - 1, (int)Math.Floor(body.Max.X)); ++x)
-                    {
-                        if (x > body.Min.X && x < body.Max.X && y > body.Min.Y && y < body.Max.Y) _taken[(y * _cols) + x] = _body[(y * _cols) + x] = true;
-                    }
+                    if (layout.Board.Contains(hole)) _taken[Index(hole)] = _body[Index(hole)] = true;
                 }
             }
             foreach (var wire in layout.Wires)
@@ -194,7 +165,7 @@ internal static class StripRouter
             foreach (var h in GridPoint.Line(p, q)) (p.Y == q.Y ? along : across)[Index(h)] = true;
         }
 
-        public Attempt Run(IReadOnlyList<string> order, CancellationToken cancel)
+        public RouteAttempt Run(IReadOnlyList<string> order, CancellationToken cancel)
         {
             var (owner, parent, taken) = ((int[])_owner.Clone(), (int[])_parent.Clone(), (bool[])_taken.Clone());
             var (across, along) = ((bool[])_across.Clone(), (bool[])_along.Clone());

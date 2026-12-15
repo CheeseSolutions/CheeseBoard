@@ -38,12 +38,13 @@ Early development, before the first release. Built so far:
 - **Perfboard layouts** (several per schematic): a tray of parts, drag and rotate, bare wire and jumpers, a mirrored
   solder-side view, realistic footprints with colour bands, and Quick place, Autoroute and Auto layout
 - **Stripboard layouts**: copper strips with track cuts and wire links, placed and routed automatically too
+- **Breadboard layouts**: rails, ICs over the gap and wires coloured by net, with a printable list of the wires
 - **Output**: SPICE and KiCad netlists, a bill of materials, a printable build sheet (both sides at actual size), and
   the board in 3D, viewed in the app or exported as glTF, STL, 3MF or STEP (for enclosure design in CheeseCAD)
 - **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, response, rest, listen, board, export --3d, import, parts, script, part
 - Sample circuits: a starter, class-A transistor and tube stages, and a JFET/BJT vibrato, each with a finished board
 
-Planned: breadboard and PCB layouts (see `docs/milestones.md`).
+Planned: PCB layouts (see `docs/milestones.md`).
 
 ## Screenshots
 ![Live simulation of the vibrato, with the scope](docs/images/simulation.png)

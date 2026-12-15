@@ -3,9 +3,9 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-15)
-**M0 to M8 (with M4.5) and M10 are built; M9 and M11 are left.** The user asked (2026-12-15) for all the remaining milestones to be worked through
+**M0 to M10 (with M4.5) are built; M11 is left.** The user asked (2026-12-15) for all the remaining milestones to be worked through
 without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
-afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #42, then stripboard.
+afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #43, then breadboard.
 For the user to decide: the licence of the scripting API (architecture, Scripting); no ngspice engine (M10). Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
@@ -168,3 +168,11 @@ Known limits a tester may hit:
 - [x] Router (`StripRouter`), quick place and auto layout for strips: all five samples finish from scratch
 - [x] Editor (Cut tool, C), both sides, 3D, build sheet, `AddStripboard` in scripts
 - [ ] Optional, not made: Falstad and DIYLC import; a snippet's board on a stripboard (its parts go to the tray)
+
+## M9: breadboard
+- [x] Grid with rails and gap, half columns as conductors, checks (one lead or wire to a hole)
+- [x] Router (rails for ground and supply), quick place and auto layout; all five samples finish (the vibrato and the
+      tremolo on 126 columns: two boards end to end)
+- [x] Editor, 3D, build sheet with the list of wires, colours by net, `AddBreadboard` in scripts
+- [ ] Maybe later: breadboards side by side; parts' leads straight into the rails by the placer; link the top and bottom
+      rails instead of long wires over the parts

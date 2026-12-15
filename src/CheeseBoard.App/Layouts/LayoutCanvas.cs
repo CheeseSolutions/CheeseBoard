@@ -34,7 +34,12 @@ public sealed class LayoutCanvas : Control
     private static readonly IBrush SolderBrush = FootprintPainter.Brush("#b8bcc2");
     private static readonly IBrush InkBrush = FootprintPainter.Brush("#2a1c0c");
     private static readonly IBrush OutlineBrush = FootprintPainter.Brush("#994a3415");
-    private static readonly string[] JumperColours = ["#d8423a", "#2f6fd6", "#2e9e4f", "#e0a12a", "#8a49c9", "#222222"];
+    private static readonly IBrush BreadBrush = FootprintPainter.Brush("#eeece4");
+    private static readonly IBrush BreadEdge = FootprintPainter.Brush("#c9c6ba");
+    private static readonly IBrush GrooveBrush = FootprintPainter.Brush("#d6d3c7");
+    private static readonly IBrush BreadHoleBrush = FootprintPainter.Brush("#3f3f42");
+    private static readonly IBrush PlusBrush = FootprintPainter.Brush("#d8423a");
+    private static readonly IBrush MinusBrush = FootprintPainter.Brush("#2f5fb8");
 
     private Point _offset;
     private Point? _panFrom;
@@ -283,10 +288,12 @@ public sealed class LayoutCanvas : Control
 
         // The board, its holes and pads, and the edge labels.
         var outline = new Rect(ToScreen(board.Outline.Min), ToScreen(board.Outline.Max)).Normalize();
-        context.DrawRectangle(BoardBrush, new Pen(BoardEdge, Math.Max(1, Zoom * 0.06)), outline, Zoom * 0.25, Zoom * 0.25);
-        if (layout.Kind == LayoutKind.Stripboard) DrawStrips(context, layout, analysis);
+        var bread = layout.Kind == LayoutKind.Breadboard;
+        context.DrawRectangle(bread ? BreadBrush : BoardBrush, new Pen(bread ? BreadEdge : BoardEdge, Math.Max(1, Zoom * 0.06)), outline, Zoom * 0.25, Zoom * 0.25);
+        if (bread) DrawBreadboard(context, layout, outline);
+        else if (layout.Kind == LayoutKind.Stripboard) DrawStrips(context, layout, analysis);
         else DrawHoles(context, board, analysis);
-        DrawEdgeLabels(context, board, palette);
+        DrawEdgeLabels(context, layout, palette);
 
         // Back to front: the far side faintly, then the near side.
         if (mirrored)
@@ -294,13 +301,13 @@ public sealed class LayoutCanvas : Control
             DrawPartOutlines(context, analysis, palette);
             DrawTraces(context, layout, opacity: 1);
             foreach (var pad in analysis.Placed.SelectMany(p => p.Pads)) context.DrawEllipse(SolderBrush, null, ToScreen(pad.Hole), Zoom * 0.24, Zoom * 0.24);
-            DrawJumpers(context, layout, endsOnly: true);
+            DrawJumpers(context, layout, analysis, endsOnly: true);
         }
         else
         {
             DrawTraces(context, layout, opacity: 0.35);
             foreach (var part in analysis.Placed) FootprintPainter.Draw(context, part.Footprint, part.Placement, ToScreen, Zoom, part.Component.Designator, part.Component.Value);
-            DrawJumpers(context, layout, endsOnly: false);
+            DrawJumpers(context, layout, analysis, endsOnly: false);
         }
 
         DrawHoverNet(context, analysis, palette);
@@ -321,6 +328,27 @@ public sealed class LayoutCanvas : Control
                 var at = ToScreen(new Vec2(x, y));
                 dc.DrawEllipse(CopperBrush, null, at, padRadius, padRadius);
                 if (!analysis.IsUsed(new(x, y))) dc.DrawEllipse(HoleBrush, null, at, holeRadius, holeRadius);
+            }
+        }
+    }
+
+    // White plastic: the groove, the rails' lines and the holes.
+    private void DrawBreadboard(DrawingContext dc, Layout layout, Rect outline)
+    {
+        var (top, bottom) = (ToScreen(new Vec2(0, Breadboard.UpperRow + Breadboard.HalfRows - 0.25)).Y, ToScreen(new Vec2(0, Breadboard.LowerRow - 0.75)).Y);
+        dc.FillRectangle(GrooveBrush, new Rect(outline.X + 1, top, outline.Width - 2, bottom - top));
+        foreach (var row in Breadboard.RailRows)
+        {
+            // Outside the + holes and the − holes of each pair.
+            var y = row + (Breadboard.IsPlus(row) ? -0.4 : 0.4);
+            dc.DrawLine(new Pen(Breadboard.IsPlus(row) ? PlusBrush : MinusBrush, Math.Max(1, Zoom * 0.07)), ToScreen(new Vec2(0, y)), ToScreen(new Vec2(layout.Board.Columns - 1, y)));
+        }
+        var half = Zoom * 0.17;
+        for (var y = 0; y < layout.Board.Rows; ++y)
+        {
+            for (var x = 0; x < layout.Board.Columns; ++x)
+            {
+                if (layout.HasHole(new(x, y))) dc.FillRectangle(BreadHoleBrush, new Rect(ToScreen(new Vec2(x, y)) - new Point(half, half), new Size(2 * half, 2 * half)));
             }
         }
     }
@@ -361,8 +389,9 @@ public sealed class LayoutCanvas : Control
         dc.DrawLine(pen, at + new Point(-d, d), at + new Point(d, -d));
     }
 
-    private void DrawEdgeLabels(DrawingContext dc, BoardSpec board, Palette palette)
+    private void DrawEdgeLabels(DrawingContext dc, Layout layout, Palette palette)
     {
+        var board = layout.Board;
         if (Zoom < 10) return;
         var size = Math.Clamp(Zoom * 0.38, 8, 13);
         for (var x = 0; x < board.Columns; ++x)
@@ -373,7 +402,7 @@ public sealed class LayoutCanvas : Control
         for (var y = 0; y < board.Rows; ++y)
         {
             var side = Mirrored ? board.Columns : -1.05;
-            Text(dc, BoardSpec.RowLabel(y), ToScreen(new Vec2(side, y)), size, palette.Muted);
+            Text(dc, layout.RowLabel(y), ToScreen(new Vec2(side, y)), size, palette.Muted);
         }
     }
 
@@ -393,9 +422,9 @@ public sealed class LayoutCanvas : Control
         }
     }
 
-    private void DrawJumpers(DrawingContext dc, Layout layout, bool endsOnly)
+    private void DrawJumpers(DrawingContext dc, Layout layout, BoardAnalysis analysis, bool endsOnly)
     {
-        var index = 0;
+        var colours = WireColours.Of(layout, analysis);
         foreach (var jumper in layout.Wires.OfType<Jumper>())
         {
             var (a, b) = (ToScreen(jumper.A), ToScreen(jumper.B));
@@ -405,7 +434,7 @@ public sealed class LayoutCanvas : Control
                 dc.DrawEllipse(SolderBrush, null, b, Zoom * 0.24, Zoom * 0.24);
                 continue;
             }
-            var colour = FootprintPainter.Brush(JumperColours[index++ % JumperColours.Length]);
+            var colour = FootprintPainter.Brush(colours[jumper.Id]);
             dc.DrawLine(new Pen(FootprintPainter.Brush("#55000000"), Zoom * 0.3, lineCap: PenLineCap.Round), a + new Point(Zoom * 0.05, Zoom * 0.07), b + new Point(Zoom * 0.05, Zoom * 0.07));
             dc.DrawLine(new Pen(colour, Zoom * 0.24, lineCap: PenLineCap.Round), a, b);
             dc.DrawEllipse(WireBrush, null, a, Zoom * 0.1, Zoom * 0.1);
@@ -509,7 +538,7 @@ public sealed class LayoutCanvas : Control
                 using (dc.PushOpacity(0.6)) DrawCut(dc, cursor);
                 break;
             case LayoutTool.Jumper when editor.JumperStart is { } start:
-                dc.DrawLine(new Pen(FootprintPainter.Brush(JumperColours[0]), Zoom * 0.24, lineCap: PenLineCap.Round), ToScreen(start), ToScreen(cursor));
+                dc.DrawLine(new Pen(FootprintPainter.Brush(WireColours.At(0)), Zoom * 0.24, lineCap: PenLineCap.Round), ToScreen(start), ToScreen(cursor));
                 break;
         }
         if (editor.Tool is LayoutTool.Trace or LayoutTool.Jumper or LayoutTool.Place or LayoutTool.Cut) dc.DrawEllipse(null, accent, ToScreen(cursor), Zoom * 0.4, Zoom * 0.4);

@@ -82,6 +82,8 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsBoard));
         OnPropertyChanged(nameof(IsStripboard));
         OnPropertyChanged(nameof(JumperLabel));
+        OnPropertyChanged(nameof(IsBreadboard));
+        OnPropertyChanged(nameof(HasTraces));
         OnPropertyChanged(nameof(EditorHint));
         OnPropertyChanged(nameof(SheetExporter));
         Refresh();
@@ -98,7 +100,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
     public bool IsStripboard => Editor?.IsStripboard == true;
 
     /// <summary>What a wire on the component side is called on this board.</summary>
-    public string JumperLabel => IsStripboard ? "Link" : "Jumper";
+    public string JumperLabel => IsStripboard ? "Link" : IsBreadboard ? "Wire" : "Jumper";
+
+    /// <summary>Whether the open layout is a breadboard: nothing to solder, and its height is given.</summary>
+    public bool IsBreadboard => Editor?.IsBreadboard == true;
+
+    /// <summary>Whether the open board can be wired with bare wire.</summary>
+    public bool HasTraces => Editor?.HasTraces == true;
 
     /// <summary>Whether the board editor shows: a layout is open, and not in 3D.</summary>
     public bool IsBoard => IsLayout && !Show3D;
@@ -206,7 +214,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
             }
             _schematic.Do(LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires));
             AutoStatus = result.IsComplete
-                ? $"Routed every net ({Count(result.Jumpers, layout.Kind == LayoutKind.Stripboard ? "link" : "jumper")}{(layout.Kind == LayoutKind.Stripboard ? ", " + Count(result.Cuts, "cut") : "")})"
+                ? $"Routed every net ({Count(result.Jumpers, layout.Kind switch { LayoutKind.Stripboard => "link", LayoutKind.Breadboard => "wire", _ => "jumper" })}{(layout.Kind == LayoutKind.Stripboard ? ", " + Count(result.Cuts, "cut") : "")})"
                 : $"Could not route {string.Join(", ", result.FailedNets)}: move parts apart or make the board bigger";
         }
         finally
@@ -389,7 +397,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         get
         {
             if (Editor?.SelectedPart is not { } selected) return [];
-            var fallback = Footprints.Find(Footprints.DefaultFor(selected.Part, selected.Component));
+            var fallback = Footprints.Find(Footprints.DefaultFor(selected.Part, selected.Component, Editor.Layout?.Kind ?? LayoutKind.Perfboard));
             var choices = new List<FootprintChoice> { new(null, $"Default: {fallback?.Name ?? "none"}") };
             foreach (var f in MyFootprints().Select(Footprints.Find).OfType<Footprint>().Concat(Footprints.Presets).Where(f => selected.Part.Symbol.Pins.All(pin => f.PadsFor(pin.Number, pin.Name).Count > 0)))
             {

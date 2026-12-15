@@ -122,7 +122,7 @@ public sealed class BoardAnalysis
     public static Footprint? FootprintOf(Project project, Layout layout, SchematicComponent component)
     {
         var id = layout.Find(component.Id)?.Footprint;
-        if (id is null && project.FindPart(component.PartId) is { } part) id = Footprints.DefaultFor(part, component);
+        if (id is null && project.FindPart(component.PartId) is { } part) id = Footprints.DefaultFor(part, component, layout.Kind);
         return id is null ? null : Footprints.Find(id);
     }
 
@@ -132,7 +132,9 @@ public sealed class BoardAnalysis
     {
         var problems = new List<Diagnostic>();
         var uf = new UnionFind<GridPoint>();
-        var board = layout.Board;
+        var bread = layout.Kind == LayoutKind.Breadboard;
+        // Soldered together it works, if untidily; a breadboard's hole takes one.
+        var sharing = bread ? Severity.Error : Severity.Warning;
         void Add(Severity severity, string code, string message, IEnumerable<GridPoint> holes, ComponentId? component = null, ElementId? wire = null) =>
             problems.Add(new(severity, code, message, null)
             {
@@ -166,9 +168,9 @@ public sealed class BoardAnalysis
                 var key = (part.Component.Id, pad.Pad.Name);
                 if (!padsByName.TryGetValue(key, out var holes)) padsByName[key] = holes = [];
                 holes.Add(pad.Hole);
-                if (!board.Contains(pad.Hole)) offBoard.Add(pad.Hole);
+                if (!layout.HasHole(pad.Hole)) offBoard.Add(pad.Hole);
             }
-            if (offBoard.Count > 0) Add(Severity.Error, "DRC001", $"{part.Component.Designator} is (partly) off the board", offBoard, part.Component.Id);
+            if (offBoard.Count > 0) Add(Severity.Error, "DRC001", bread && offBoard.All(layout.Board.Contains) ? $"{part.Component.Designator} has leads where there are no holes" : $"{part.Component.Designator} is (partly) off the board", offBoard, part.Component.Id);
         }
         // Pads of one part with the same name are connected inside it.
         foreach (var holes in padsByName.Values)
@@ -178,7 +180,7 @@ public sealed class BoardAnalysis
         foreach (var (hole, pads) in padsByHole)
         {
             if (pads.Count < 2) continue;
-            Add(Severity.Error, "DRC002", $"Several leads in hole {BoardSpec.HoleLabel(hole)}: {string.Join(", ", pads.Select(p => $"{p.Designator} pin {p.Pad.Name}"))}", [hole], pads[0].Component);
+            Add(Severity.Error, "DRC002", $"Several leads in hole {layout.HoleLabel(hole)}: {string.Join(", ", pads.Select(p => $"{p.Designator} pin {p.Pad.Name}"))}", [hole], pads[0].Component);
         }
         for (var i = 0; i < placed.Count; ++i)
         {
@@ -200,7 +202,7 @@ public sealed class BoardAnalysis
             foreach (var cut in layout.Wires.OfType<TrackCut>())
             {
                 cuts.Add(cut.Hole);
-                if (!board.Contains(cut.Hole)) Add(Severity.Error, "DRC005", "A track cut is off the board", [cut.Hole], wire: cut.Id);
+                if (!layout.HasHole(cut.Hole)) Add(Severity.Error, "DRC005", "A track cut is off the board", [cut.Hole], wire: cut.Id);
             }
         }
         foreach (var wire in layout.Wires)
@@ -214,8 +216,8 @@ public sealed class BoardAnalysis
             var holes = wire.Holes.ToList();
             foreach (var h in holes) uf.Add(h);
             for (var i = 1; i < holes.Count; ++i) uf.Union(holes[0], holes[i]);
-            var off = holes.Where(h => !board.Contains(h)).ToList();
-            if (off.Count > 0) Add(Severity.Error, "DRC005", "A wire leaves the board", off, wire: wire.Id);
+            var off = holes.Where(h => !layout.HasHole(h)).ToList();
+            if (off.Count > 0) Add(Severity.Error, "DRC005", bread && off.All(layout.Board.Contains) ? "A wire ends where there is no hole" : "A wire leaves the board", off, wire: wire.Id);
             if (wire is Jumper jumper)
             {
                 foreach (var end in jumper.Holes)
@@ -223,7 +225,7 @@ public sealed class BoardAnalysis
                     jumperEnds[end] = jumperEnds.GetValueOrDefault(end) + 1;
                     if (padsByHole.TryGetValue(end, out var pads))
                     {
-                        Add(Severity.Warning, "DRC006", $"A jumper ends in hole {BoardSpec.HoleLabel(end)}, which holds {pads[0].Designator}'s lead", [end], pads[0].Component, wire.Id);
+                        Add(sharing, "DRC006", $"A jumper ends in hole {layout.HoleLabel(end)}, which holds {pads[0].Designator}'s lead", [end], pads[0].Component, wire.Id);
                     }
                 }
             }
@@ -250,7 +252,7 @@ public sealed class BoardAnalysis
         }
         foreach (var (hole, count) in jumperEnds)
         {
-            if (count > 1) Add(Severity.Warning, "DRC007", $"{count} jumper ends share hole {BoardSpec.HoleLabel(hole)}", [hole]);
+            if (count > 1) Add(sharing, "DRC007", $"{count} jumper ends share hole {layout.HoleLabel(hole)}", [hole]);
         }
 
         // The strips join what is in their holes; in a cut there is no copper to solder to.
@@ -268,7 +270,7 @@ public sealed class BoardAnalysis
         {
             if (!uf.Contains(hole)) continue;
             var lead = padsByHole.TryGetValue(hole, out var pads) ? pads[0] : null;
-            Add(Severity.Error, "DRC014", $"The strip is cut at {BoardSpec.HoleLabel(hole)}, where {(lead is null ? "a wire" : $"{lead.Designator}'s lead")} is: nothing holds it there", [hole], lead?.Component);
+            Add(Severity.Error, "DRC014", $"The strip is cut at {layout.HoleLabel(hole)}, where {(lead is null ? "a wire" : $"{lead.Designator}'s lead")} is: nothing holds it there", [hole], lead?.Component);
         }
 
         // The schematic's nets on the pads.

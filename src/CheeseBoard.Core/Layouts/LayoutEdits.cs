@@ -19,7 +19,7 @@ public static class LayoutEdits
     public static Edit RenameLayout(ElementId layout, string name) => On(layout, $"Rename to {name}", l => l with { Name = name }, $"layout-name:{layout}");
 
     /// <summary>Changes the board's size or pitch; parts and wires stay where they are (DRC flags what falls off).</summary>
-    public static Edit SetBoard(ElementId layout, BoardSpec board) => On(layout, "Resize board", l => l with { Board = board }, $"layout-board:{layout}");
+    public static Edit SetBoard(ElementId layout, BoardSpec board) => On(layout, "Resize board", l => l with { Board = l.Kind == LayoutKind.Breadboard ? board with { Rows = Breadboard.Rows } : board }, $"layout-board:{layout}");
 
     /// <summary>
     /// The holes a layout's contents need, corner to corner: every placed part's pads and the body that hangs over them
@@ -47,7 +47,8 @@ public static class LayoutEdits
     /// </summary>
     public static Edit Crop(ElementId layout, int margin = 0) => new("Crop board", p =>
     {
-        if (p.FindLayout(layout) is not { } l || ContentBounds(p, l) is not var (min, max)) return p;
+        // A breadboard comes as it is.
+        if (p.FindLayout(layout) is not { Kind: not LayoutKind.Breadboard } l || ContentBounds(p, l) is not var (min, max)) return p;
         var delta = new GridPoint(margin - min.X, margin - min.Y);
         return p.WithLayout(l with
         {
