@@ -7,8 +7,8 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 | Native `.cheeseboard` (zip+JSON) | I/E | The project file | M0 (done) |
 | **SPICE netlist** (`.cir`/`.net`) | E (I later) | "Standard netlist" #1: simulators, verification | M1 (E done) |
 | **KiCad netlist** (`.net`, s-expr) | I/E | "Standard netlist" #2: PCB hand-off to KiCad; PerfCad has a reader and writer | M1 (E done; the reader is in Formats and tested, importing into a project is still open) |
-| SPICE models (`.lib`, `.mod`, `.subckt`) | I | Real-world parts from vendors | M6 |
-| KiCad symbol and footprint libraries (`.kicad_sym`, `.kicad_mod`) | I | A huge open library | M6 |
+| SPICE models (`.lib`, `.mod`, `.subckt`) | I | Real-world parts from vendors | M6 (done) |
+| KiCad symbol and footprint libraries (`.kicad_sym`, `.kicad_mod`) | I | A huge open library | M6 (done) |
 | **STEP AP214** (`.step`) | E | 3D into CheeseCAD and every MCAD. Writable without OCCT, because board geometry is boxes, cylinders and extrusions: a small B-rep writer of our own | M7 (done: plain and detailed) |
 | glTF 2.0 / GLB | E | Viewers, web, Blender; trivial from meshes | M4 (done) |
 | STL, 3MF | E | Printing, CheeseCAD's other formats; meshes | M4 (done) |

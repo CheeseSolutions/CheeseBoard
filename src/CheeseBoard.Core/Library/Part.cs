@@ -1,11 +1,12 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 using CheeseBoard.Core.Values;
 
 namespace CheeseBoard.Core.Library;
 
 /// <summary>
 /// A library part: what a component in the schematic is an instance of. Projects embed a copy of every part they use,
-/// so a file opens the same everywhere. Footprints and 3D join in later milestones.
+/// so a file opens the same everywhere.
 /// </summary>
 /// <param name="Id">A unique, stable id, like <c>cheeseboard:resistor</c>; parametric parts encode their parameters.</param>
 /// <param name="Name">A human readable name.</param>
@@ -31,4 +32,8 @@ public sealed record Part(
 
     /// <summary>How the part is simulated and exported to SPICE, or null if it is not.</summary>
     public SpiceModel? Spice { get; init; }
+
+    /// <summary>The footprint it gets on a grid board (an id for <see cref="Layouts.Footprints.Find"/>), or null for one guessed from the part.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Footprint { get; init; }
 }

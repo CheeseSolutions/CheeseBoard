@@ -1,0 +1,6 @@
+(footprint "TO-TEST" (version 20240108) (generator "hand") (layer "F.Cu")
+  (fp_line (start -0.53 1.75) (end 3.07 1.75) (stroke (width 0.1) (type solid)) (layer "F.Fab"))
+  (fp_arc (start 1.27 -2.48) (mid 3.561221 -0.949055) (end 3.023625 1.753625) (stroke (width 0.1) (type solid)) (layer "F.Fab"))
+  (pad "1" thru_hole rect (at 0 0) (size 1.05 1.5) (drill 0.75) (layers "*.Cu" "*.Mask"))
+  (pad "2" thru_hole oval (at 1.27 0) (size 1.05 1.5) (drill 0.75) (layers "*.Cu" "*.Mask"))
+  (pad "3" thru_hole oval (at 2.54 0) (size 1.05 1.5) (drill 0.75) (layers "*.Cu" "*.Mask")))

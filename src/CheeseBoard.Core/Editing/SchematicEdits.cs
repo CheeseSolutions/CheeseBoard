@@ -8,14 +8,26 @@ namespace CheeseBoard.Core.Editing;
 /// <summary>The edits of the schematic. Each returns an <see cref="Edit"/> for <see cref="History.Do"/>.</summary>
 public static class SchematicEdits
 {
-    /// <summary>Places a new component of a part (added to the project's library), designated <c>prefix?</c>.</summary>
-    public static Edit AddComponent(Part part, Transform placement, ComponentId id) => new($"Add {part.Name}", p => p.WithPart(part) with
+    /// <summary>
+    /// Places a new component of a part (added to the project's library), designated <c>prefix?</c>. A newer copy of a
+    /// part replaces the project's, unless its pins moved: the wires of the components there would come off, so the
+    /// newer one joins under its own id.
+    /// </summary>
+    public static Edit AddComponent(Part part, Transform placement, ComponentId id) => new($"Add {part.Name}", p =>
     {
-        Schematic = p.Schematic with
+        var added = part;
+        for (var n = 2; p.FindPart(added.Id) is { } present && !SamePins(present, added); ++n) added = part with { Id = $"{part.Id}~{n}" };
+        return p.WithPart(added) with
         {
-            Components = p.Schematic.Components.Add(new(id, part.Id, part.ReferencePrefix + "?", part.DefaultValue, placement)),
-        },
+            Schematic = p.Schematic with
+            {
+                Components = p.Schematic.Components.Add(new(id, added.Id, part.ReferencePrefix + "?", part.DefaultValue, placement)),
+            },
+        };
     });
+
+    private static bool SamePins(Part a, Part b) =>
+        a.Symbol.Pins.Select(p => (p.Number, p.Position)).ToHashSet().SetEquals(b.Symbol.Pins.Select(p => (p.Number, p.Position)));
 
     /// <summary>Adds a wire segment; a zero-length wire changes nothing.</summary>
     public static Edit AddWire(Point a, Point b, ElementId id) => new("Add wire", p => a == b ? p : p with

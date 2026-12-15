@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json.Serialization;
 
 namespace CheeseBoard.Core.Library;
 
@@ -38,6 +39,11 @@ public enum SpiceKind
     Subcircuit,
 }
 
+/// <summary>A SPICE model a part carries with it.</summary>
+/// <param name="Name">The name its <c>.model</c> or <c>.subckt</c> line gives it.</param>
+/// <param name="Text">The lines, with any further models they need.</param>
+public sealed record EmbeddedModel(string Name, string Text);
+
 /// <summary>
 /// How a part maps onto SPICE: its kind and its pins (by name) in the order the SPICE element or subcircuit expects.
 /// </summary>
@@ -47,6 +53,10 @@ public sealed record SpiceModel(SpiceKind Kind, ImmutableArray<string> Pins)
 {
     /// <summary>NPN or PNP, NJF or PJF, NMOS or PMOS; empty for other kinds.</summary>
     public string Polarity { get; init; } = "";
+
+    /// <summary>The model the part brings along (imported), or null for the one its component's value names.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EmbeddedModel? Model { get; init; }
 
     /// <summary>A switch that springs back when let go (a push button).</summary>
     public bool Momentary { get; init; }

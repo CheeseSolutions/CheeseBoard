@@ -61,6 +61,7 @@ public static partial class Footprints
     /// <summary>The footprint a component gets on a grid board unless the layout says otherwise.</summary>
     public static string DefaultFor(Part part, SchematicComponent component)
     {
+        if (part.Footprint is { } own && Find(own) is not null) return own;
         var value = component.Value.Trim().ToUpperInvariant();
         var spice = part.Spice ?? BuiltInParts.Find(part.Id)?.Spice;
         var kind = spice?.Kind;
@@ -101,8 +102,22 @@ public static partial class Footprints
                 value is "6V6" or "6L6" or "EL34" or "KT88" or "6550" or "5881" or "6SN7" or "5AR4" ? "tube-octal" : "tube-noval",
             SpiceKind.Subcircuit when pins <= 8 => "dip-8-w3",
             _ when id.StartsWith("jack", StringComparison.Ordinal) => "wires-2:T,S",
+            _ when DipFor(part) is { } dip => dip,
             _ => pins <= 3 && part.ReferencePrefix is "Q" ? "to92" : $"wires-{Math.Max(1, pins)}",
         };
+    }
+
+    // An imported IC whose pins are numbered like a DIP's.
+    private static string? DipFor(Part part)
+    {
+        if (part.ReferencePrefix is not ("U" or "IC")) return null;
+        var last = 0;
+        foreach (var pin in part.Symbol.Pins)
+        {
+            if (!int.TryParse(pin.Number, NumberStyles.None, CultureInfo.InvariantCulture, out var n) || n < 1) return null;
+            last = Math.Max(last, n);
+        }
+        return last is >= 4 and <= 40 ? $"dip-{Math.Max(8, last + last % 2)}-w{(last >= 24 ? 6 : 3)}" : null;
     }
 
     // Electrolytics grow with capacitance (at 25 V): 5 mm up to 10 µF, 6.3 mm to 100 µF, 8 mm to 470 µF, then 10 mm.
@@ -117,6 +132,7 @@ public static partial class Footprints
     private static Footprint? Generate(string id)
     {
         if (Presets.FirstOrDefault(p => p.Id == id) is { } preset) return preset;
+        if (id.StartsWith(CustomFootprint.Prefix, StringComparison.Ordinal)) return CustomFootprint.Parse(id);
         Match m;
         if ((m = AxialResistor().Match(id)).Success) return Axial(I(m, 1));
         if ((m = AxialStandingId().Match(id)).Success)

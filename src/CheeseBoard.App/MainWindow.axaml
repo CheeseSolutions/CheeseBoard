@@ -493,12 +493,26 @@
             </MultiBinding>
           </Border.IsVisible>
           <DockPanel Margin="8">
-            <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Parts" Margin="2,0,0,6" />
+            <DockPanel DockPanel.Dock="Top" Margin="2,0,0,6">
+              <Button DockPanel.Dock="Right" Name="ImportParts" Classes="status" FontSize="12" Content="Import…" Command="{Binding Document.Library.ImportCommand}"
+                      ToolTip.Tip="Add parts of your own from KiCad libraries (.kicad_sym, .kicad_mod) and SPICE model files (.lib, .mod, .sub)" />
+              <TextBlock Classes="heading" VerticalAlignment="Center" Text="Parts" />
+            </DockPanel>
+            <ComboBox DockPanel.Dock="Top" Name="PartSource" ItemsSource="{Binding Document.Library.Sources}" SelectedItem="{Binding Document.Library.Source}"
+                      HorizontalAlignment="Stretch" Margin="0,0,0,6" />
             <TextBox DockPanel.Dock="Top" Name="PartSearch" Text="{Binding Document.Library.Search}" PlaceholderText="Search parts" Margin="0,0,0,6" />
+            <TextBlock DockPanel.Dock="Top" Name="NoParts" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="2,6" Text="{Binding Document.Library.EmptyText}"
+                       IsVisible="{Binding Document.Library.IsEmpty}" />
             <ListBox Name="PartList" ItemsSource="{Binding Document.Library.Parts}" Background="Transparent">
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="lib:Part">
                   <Grid ColumnDefinitions="44,*" Background="Transparent" ToolTip.Tip="{Binding Description}">
+                    <Grid.ContextMenu>
+                      <ContextMenu>
+                        <MenuItem Header="Keep in my parts" Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.Library.KeepCommand}" CommandParameter="{Binding}" />
+                        <MenuItem Header="Remove from my parts" Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.Library.RemoveCommand}" CommandParameter="{Binding}" />
+                      </ContextMenu>
+                    </Grid.ContextMenu>
                     <sch:SymbolPreview Part="{Binding}" Width="40" Height="32" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="6,0,0,0">
                       <TextBlock Text="{Binding Name}" />
