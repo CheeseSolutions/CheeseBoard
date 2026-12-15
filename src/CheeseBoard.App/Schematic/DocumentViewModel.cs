@@ -26,6 +26,7 @@ public sealed partial class DocumentViewModel : ObservableObject
         Library = new PartLibraryViewModel(BuiltInParts.All);
         Simulation = new SimulationViewModel(Editor);
         Listen = new ListenViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
+        Analysis = new AnalysisViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
         Listen.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ListenViewModel.Message) && Listen.Message is { } message) Message = message;
@@ -100,6 +101,9 @@ public sealed partial class DocumentViewModel : ObservableObject
 
     /// <summary>Listening to a net: render, play, save as a WAV.</summary>
     public ListenViewModel Listen { get; }
+
+    /// <summary>The Analysis panel: frequency response, sweep, the circuit at rest.</summary>
+    public AnalysisViewModel Analysis { get; }
 
     /// <summary>The recent files list (in the settings in the app).</summary>
     public RecentFiles Recent { get; init; } = RecentFiles.InMemory();

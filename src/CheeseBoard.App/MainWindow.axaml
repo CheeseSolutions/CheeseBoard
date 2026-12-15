@@ -125,6 +125,7 @@
               </ScrollViewer>
             </TabItem>
             <TabItem Header="SIMULATE">
+              <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
               <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
                 <ui:RibbonGroup Header="RUN">
                   <StackPanel Orientation="Horizontal" Spacing="1">
@@ -169,18 +170,29 @@
                                      ToolTip.Tip="Hear a net: simulates it first, as long as that takes, then plays it at a normal volume, however weak or strong the signal. Uses the knobs as they are now." />
                     <ui:RibbonButton Name="SaveWavButton" Glyph="save-wav" Label="Save WAV" Command="{Binding Document.Listen.SaveWavCommand}" IsEnabled="{Binding Document.Listen.IsIdle}"
                                      ToolTip.Tip="Save the net's signal as a WAV file" />
-                    <StackPanel Spacing="4" VerticalAlignment="Center" Margin="6,0,4,0">
+                    <ui:RibbonButton Name="OpenWavButton" Glyph="open-wav" Label="Open WAV" Command="{Binding Document.Listen.OpenInputCommand}" IsEnabled="{Binding Document.Listen.IsIdle}"
+                                     ToolTip.Tip="Open a recording (a dry guitar, say) to play through the circuit's signal source" />
+                    <StackPanel Spacing="1" VerticalAlignment="Center" Margin="6,0,4,0">
                       <StackPanel Orientation="Horizontal" Spacing="4">
                         <ComboBox Name="ListenNetBox" Width="110" ItemsSource="{Binding Document.Listen.Nets}" SelectedItem="{Binding Document.Listen.Net}" IsEnabled="{Binding Document.Listen.IsIdle}"
                                   ToolTip.Tip="The net to listen to" />
                         <ComboBox Name="ListenLengthBox" Width="76" ItemsSource="{Binding Document.Listen.Lengths}" SelectedItem="{Binding Document.Listen.Length}" IsEnabled="{Binding Document.Listen.IsIdle}"
                                   ToolTip.Tip="How much to listen to" />
                       </StackPanel>
-                      <TextBlock Name="ListenStatus" Classes="muted" FontSize="11" Text="{Binding Document.Listen.Status}" />
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <ComboBox Name="ListenInputBox" Width="110" ItemsSource="{Binding Document.Listen.Inputs}" SelectedItem="{Binding Document.Listen.Input}" IsEnabled="{Binding Document.Listen.IsIdle}"
+                                  ToolTip.Tip="What the signal source plays: its own waveform, a guitar, or a sound you opened. A sound's loudest moment is the source's amplitude." />
+                        <TextBlock Name="ListenStatus" Classes="muted" FontSize="11" Width="76" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Document.Listen.Status}" ToolTip.Tip="{Binding Document.Listen.Status}" />
+                      </StackPanel>
                     </StackPanel>
                   </StackPanel>
                 </ui:RibbonGroup>
+                <ui:RibbonGroup Header="ANALYSE">
+                  <ui:RibbonToggle Name="AnalysisToggle" Glyph="analysis" Label="Analysis" IsChecked="{Binding Document.Analysis.IsOpen}"
+                                   ToolTip.Tip="The frequency response, a DC sweep, or the voltages, currents and heat at rest (bottom). Follows the circuit and the knobs." />
+                </ui:RibbonGroup>
               </StackPanel>
+              </ScrollViewer>
             </TabItem>
             <TabItem Header="LAYOUT" Name="LayoutTab">
               <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
@@ -338,6 +350,65 @@
             </StackPanel>
             <sch:ScopeView Name="Scope" Trace="{Binding Document.Simulation.Trace}" Window="{Binding Document.Simulation.Timebase.Window}"
                            Probes="{Binding Document.Simulation.Probes}" />
+          </DockPanel>
+        </Border>
+
+        <!-- Analysis: the frequency response, a sweep, or the circuit at rest -->
+        <Border DockPanel.Dock="Bottom" Height="230" IsVisible="{Binding Document.Analysis.IsOpen}" Background="{DynamicResource Surface}"
+                BorderBrush="{DynamicResource Border}" BorderThickness="0,1,0,0">
+          <DockPanel Margin="10,6,10,6">
+            <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" ItemSpacing="8" LineSpacing="4" Margin="2,0,0,6">
+              <ComboBox Name="AnalysisBox" ItemsSource="{Binding Document.Analysis.Choices}" SelectedItem="{Binding Document.Analysis.Analysis}" ToolTip.Tip="What to find out" />
+              <TextBlock Classes="muted" FontSize="12" VerticalAlignment="Center" Text="of" IsVisible="{Binding Document.Analysis.IsChart}" />
+              <ComboBox Name="AnalysisNetBox" MinWidth="90" ItemsSource="{Binding Document.Analysis.Nets}" SelectedItem="{Binding Document.Analysis.Net}" IsVisible="{Binding Document.Analysis.IsChart}" ToolTip.Tip="The net measured" />
+              <TextBlock Classes="muted" FontSize="12" VerticalAlignment="Center" Text="from" IsVisible="{Binding Document.Analysis.IsChart}" />
+              <ComboBox Name="AnalysisSourceBox" MinWidth="90" ItemsSource="{Binding Document.Analysis.Sources}" SelectedItem="{Binding Document.Analysis.Source}" IsVisible="{Binding Document.Analysis.IsChart}" ToolTip.Tip="The signal source it is measured from" />
+              <ComboBox ItemsSource="{Binding Document.Analysis.Ranges}" SelectedItem="{Binding Document.Analysis.Range}" IsVisible="{Binding Document.Analysis.IsSweep}" ToolTip.Tip="How far the source goes" />
+              <TextBlock Classes="muted" FontSize="12" VerticalAlignment="Center" Text="varying" IsVisible="{Binding Document.Analysis.IsChart}" />
+              <ComboBox Name="AnalysisVaryBox" MinWidth="90" ItemsSource="{Binding Document.Analysis.Variables}" SelectedItem="{Binding Document.Analysis.Vary}" IsVisible="{Binding Document.Analysis.IsChart}"
+                        ToolTip.Tip="A curve for each of several settings of a part: a pot's turn, a switch's positions, a resistor or capacitor from a quarter to four times its value" />
+              <ItemsControl ItemsSource="{Binding Document.Analysis.Legend}" VerticalAlignment="Center">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="10" /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="sch:LegendItem">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <Border Width="14" Height="3" CornerRadius="1" Background="{DynamicResource Accent}" Opacity="{Binding Strength}" VerticalAlignment="Center" />
+                      <TextBlock FontSize="12" Text="{Binding Label}" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Name="AnalysisSummary" FontSize="12" VerticalAlignment="Center" Text="{Binding Document.Analysis.Summary}" />
+            </WrapPanel>
+            <Panel>
+              <sch:ChartView Name="AnalysisChart" Data="{Binding Document.Analysis.Chart}" IsVisible="{Binding Document.Analysis.IsChart}" />
+              <DockPanel IsVisible="{Binding Document.Analysis.IsRest}">
+                <Grid DockPanel.Dock="Top" ColumnDefinitions="150,120,100,100,100" Margin="12,0,0,2">
+                  <TextBlock Classes="muted" FontSize="11" Text="Net or part" />
+                  <TextBlock Grid.Column="1" Classes="muted" FontSize="11" Text="Value" />
+                  <TextBlock Grid.Column="2" Classes="muted" FontSize="11" Text="Voltage" TextAlignment="Right" ToolTip.Tip="A net's to ground; a part's from its first pin to its last" />
+                  <TextBlock Grid.Column="3" Classes="muted" FontSize="11" Text="Current" TextAlignment="Right" ToolTip.Tip="Into the part's first pin" />
+                  <TextBlock Grid.Column="4" Classes="muted" FontSize="11" Text="Power" TextAlignment="Right" ToolTip.Tip="What the part turns into heat: negative if it supplies" />
+                </Grid>
+                <ScrollViewer>
+                  <ItemsControl Name="AnalysisRows" ItemsSource="{Binding Document.Analysis.Rows}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="sch:RestRow">
+                        <Grid ColumnDefinitions="150,120,100,100,100" Margin="12,1,0,1">
+                          <TextBlock FontSize="12" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="1" Classes="muted" FontSize="12" Text="{Binding Value}" TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="2" FontSize="12" Text="{Binding Volts}" TextAlignment="Right" />
+                          <TextBlock Grid.Column="3" FontSize="12" Text="{Binding Amps}" TextAlignment="Right" />
+                          <TextBlock Grid.Column="4" FontSize="12" Text="{Binding Watts}" TextAlignment="Right" />
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+              </DockPanel>
+            </Panel>
           </DockPanel>
         </Border>
 

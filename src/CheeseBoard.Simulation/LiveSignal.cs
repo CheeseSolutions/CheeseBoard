@@ -23,6 +23,8 @@ internal sealed class LiveSignal : ParameterSet<IWaveformDescription>, IWaveform
     private SignalSpec _spec;
     private double _since, _phase, _from;
     private bool _gliding;
+    private AudioClip? _clip;
+    private double _clipFrom;
 
     /// <param name="spec">The signal to start with.</param>
     /// <param name="powerOn">Whether the run starts from power-on: a DC level then comes up from 0 like a supply.</param>
@@ -44,6 +46,19 @@ internal sealed class LiveSignal : ParameterSet<IWaveformDescription>, IWaveform
             _gliding = true;
             _spec = value;
         }
+    }
+
+    /// <summary>Plays a sound from a moment on instead of the waveform: once, its peak at the amplitude, quiet otherwise.</summary>
+    public void Play(AudioClip clip, double from) => (_clip, _clipFrom) = (clip, from);
+
+    // Straight lines between the samples: smooth enough below a few kilohertz, which is what an amplifier is fed.
+    private double Sample(AudioClip clip, double time)
+    {
+        var samples = clip.Samples.Span;
+        var at = (time - _clipFrom) * clip.SampleRate;
+        if (at < 0 || at >= samples.Length - 1 || clip.IsSilent) return 0;
+        var i = (int)at;
+        return (samples[i] + (samples[i + 1] - samples[i]) * (at - i)) / clip.Peak;
     }
 
     /// <summary>The simulation clones its circuit's parameters: the clone must stay this signal, or changing it would do nothing.</summary>
@@ -69,7 +84,7 @@ internal sealed class LiveSignal : ParameterSet<IWaveformDescription>, IWaveform
     {
         var cycle = PhaseAt(time);
         cycle -= Math.Floor(cycle);
-        var level = _spec.Waveform switch
+        var level = _clip is { } clip ? Sample(clip, time) : _spec.Waveform switch
         {
             Waveform.Sine => Math.Sin(2 * Math.PI * cycle),
             Waveform.Triangle => cycle < 0.5 ? 4 * cycle - 1 : 3 - 4 * cycle,
@@ -89,7 +104,7 @@ internal sealed class LiveSignal : ParameterSet<IWaveformDescription>, IWaveform
     // The next corner of the wave after a time: the solver should land on it rather than step across.
     private double? NextCorner(double time)
     {
-        if (_spec.Waveform is not (Waveform.Square or Waveform.Triangle)) return null;
+        if (_clip is not null || _spec.Waveform is not (Waveform.Square or Waveform.Triangle)) return null;
         var period = 1 / _spec.Frequency;
         var edge = _spec.Waveform == Waveform.Square ? Math.Min(Edge, period / 100) : 0;
         var cycle = PhaseAt(time);

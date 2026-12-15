@@ -8,6 +8,11 @@ namespace CheeseBoard.Simulation;
 /// <summary>A rendered clip and what the netlist had to guess for it.</summary>
 public sealed record AudioRender(AudioClip Clip, ImmutableArray<string> Warnings);
 
+/// <summary>A sound to play through a signal source in place of its waveform.</summary>
+/// <param name="Source">The signal source: the sound's loudest sample becomes its amplitude.</param>
+/// <param name="Clip">The sound; it plays once, from the start of the recording.</param>
+public sealed record AudioInput(ComponentId Source, AudioClip Clip);
+
 /// <summary>
 /// Simulates a circuit offline, as fast as it goes, and records a net as sound. A circuit too heavy for real time still
 /// sounds right: it only takes longer to render.
@@ -34,16 +39,18 @@ public static class AudioRenderer
     /// <param name="positions">Pot and switch positions (0 to 1); others stay as the file has them.</param>
     /// <param name="progress">Told the fraction done, 0 to 1, on the calling thread.</param>
     /// <param name="signals">What signal sources play, where it is not what the file says.</param>
+    /// <param name="input">A sound to play through a signal source, or null for what the sources play themselves.</param>
     /// <param name="cancel">Stops the render.</param>
     /// <exception cref="SimulationException">The circuit cannot be simulated, or the net is not part of it.</exception>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public static AudioRender Render(Project project, string net, double seconds, IReadOnlyDictionary<ComponentId, double>? positions = null,
-        Action<double>? progress = null, IReadOnlyDictionary<ComponentId, SignalSpec>? signals = null, CancellationToken cancel = default)
+        Action<double>? progress = null, IReadOnlyDictionary<ComponentId, SignalSpec>? signals = null, AudioInput? input = null, CancellationToken cancel = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seconds);
         using var sim = CircuitSimulation.Start(project, new SimulationSettings(PowerOn: true));
         foreach (var (id, position) in positions ?? ImmutableDictionary<ComponentId, double>.Empty) sim.SetPosition(id, position);
         foreach (var (id, signal) in signals ?? ImmutableDictionary<ComponentId, SignalSpec>.Empty) sim.SetSignal(id, signal);
+        if (input is not null && !sim.Play(input.Source, input.Clip, WarmUp)) throw new SimulationException("The sound has no signal source to play through.");
         if (double.IsNaN(sim.Voltage(net))) throw new SimulationException($"The net {net} has no voltage to listen to: no simulated part connects to it.");
 
         var total = WarmUp + seconds;

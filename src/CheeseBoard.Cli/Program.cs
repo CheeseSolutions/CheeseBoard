@@ -20,8 +20,12 @@ const string Usage = """
                                 a SPICE (default) or KiCad netlist, to the file or standard output
       simulate <file.cheeseboard> [--time 50ms] [--probe <net>]... [--interval 100us] [--step 10us] [--power-on] [-o <out>]
                                 a time simulation as CSV: time and the probed nets' voltages (default: the named nets)
-      listen <file.cheeseboard> -o <out.wav> [--probe <net>] [--time 3s]
-                                a net's signal as sound (default: OUT), normalised, as a WAV
+      listen <file.cheeseboard> -o <out.wav> [--probe <net>] [--time 3s] [--input <in.wav>]
+                                a net's signal as sound (default: OUT), normalised, as a WAV; --input plays a WAV
+                                through the signal source first (--time all: as long as it is)
+      response <file.cheeseboard> [--probe <net>] [--from 10] [--to 100k] [--vary <part>] [-o <out>]
+                                a net's frequency response as CSV: gain in dB and phase (--vary: gains of a family)
+      rest <file.cheeseboard>   the circuit at rest: the nets' voltages, the parts' currents and heat
       bom <file.cheeseboard> [-o <out>]
                                 the bill of materials as CSV
       drc <file.cheeseboard> [--layout <name>]
@@ -77,6 +81,16 @@ switch (args)
         return Simulate(path, options);
     case ["listen", var path, .. var options]:
         return Listen(path, options);
+    case ["response", var path, .. var options]:
+        return Response(path, options);
+    case ["rest", var path]:
+        return Run(path, project =>
+        {
+            var rest = Analyses.AtRest(project);
+            foreach (var warning in rest.Warnings) Console.Error.WriteLine($"warning: {warning}");
+            foreach (var (net, volts) in rest.Nets) Console.WriteLine($"{net,-16} {ValueText.Format(volts, Unit.Volt)}");
+            foreach (var p in rest.Parts) Console.WriteLine($"{p.Designator,-6} {p.Value,-10} {ValueText.Format(p.Volts, Unit.Volt),12} {ValueText.Format(p.Amps, Unit.Ampere),12} {ValueText.Format(p.Watts, Unit.Watt),12}");
+        });
     case ["bom", var path, .. var options]:
         return Export(path, "bom", Option(options, "-o"), ["bom"]);
     case ["drc", var path, .. var options]:
@@ -163,6 +177,30 @@ int Simulate(string path, string[] options)
     }
 }
 
+// A net's frequency response as CSV.
+int Response(string path, string[] options) => Run(path, project =>
+{
+    double Hertz(string name, double fallback)
+    {
+        if (Option(options, name) is not { } text) return fallback;
+        return ValueText.TryParse(text, Unit.None, out var v) && v > 0 ? v : throw new ArgumentException($"{name} {text} is not a frequency (like 20k)");
+    }
+    var (from, to) = (Hertz("--from", 10), Hertz("--to", 100e3));
+    var net = Option(options, "--probe") ?? AudioRenderer.DefaultNet(AudioRenderer.Nets(project)) ?? throw new ArgumentException("the schematic has no nets");
+    var source = Analyses.Sources(project).FirstOrDefault() ?? throw new ArgumentException("the schematic has no signal source");
+    var family = Option(options, "--vary") is not { } vary ? [new Variation("", project)]
+        : Analyses.Vary(project, (project.Schematic.FindByDesignator(vary) ?? throw new ArgumentException($"no part called {vary}")).Id);
+    var curves = family.Select(v => Analyses.Response(v.Project, source.Id, net, from, to, label: v.Label)).ToList();
+    using var writer = Option(options, "-o") is { } output ? new StreamWriter(output) : new StreamWriter(Console.OpenStandardOutput());
+    writer.Write(curves.Count == 1 ? "frequency,gain (dB),phase (deg)\n" : $"frequency,{string.Join(',', curves.Select(c => BomExporter.Csv(c.Label)))}\n");
+    var phases = curves[0].Phases();
+    for (var i = 0; i < curves[0].Frequencies.Length; ++i)
+    {
+        string F(double v) => v.ToString("G6", CultureInfo.InvariantCulture);
+        writer.Write($"{F(curves[0].Frequencies[i])},{string.Join(',', curves.Select(c => F(c.Decibels(i))))}{(curves.Count == 1 ? "," + F(phases[i]) : "")}\n");
+    }
+});
+
 // Renders a net as sound into a WAV.
 int Listen(string path, string[] options)
 {
@@ -172,11 +210,17 @@ int Listen(string path, string[] options)
         {
             var output = Option(options, "-o") ?? throw new ArgumentException("listen needs an output file: -o <out.wav>");
             var text = Option(options, "--time") ?? "3s";
+            AudioInput? input = null;
+            if (Option(options, "--input") is { } file)
+            {
+                input = new((Analyses.Sources(project).FirstOrDefault() ?? throw new ArgumentException("the schematic has no signal source to play through")).Id, AudioClip.LoadWav(file));
+                if (text == "all") text = Math.Min(input.Clip.Seconds, 600).ToString("R", CultureInfo.InvariantCulture) + "s";
+            }
             if (!ValueText.TryParse(text, Unit.Second, out var seconds) || seconds is not (> 0 and <= 600)) throw new ArgumentException($"--time {text} is not a time up to 600s (like 3s)");
             var nets = AudioRenderer.Nets(project);
             var net = Option(options, "--probe") ?? AudioRenderer.DefaultNet(nets) ?? throw new ArgumentException("the schematic has no nets");
             if (!nets.Contains(net)) throw new ArgumentException($"no net called {net}; the nets are {string.Join(", ", nets)}");
-            var render = AudioRenderer.Render(project, net, seconds);
+            var render = AudioRenderer.Render(project, net, seconds, input: input);
             foreach (var warning in render.Warnings) Console.Error.WriteLine($"warning: {warning}");
             if (render.Clip.IsSilent) Console.Error.WriteLine($"warning: {net} is silent");
             render.Clip.SaveWav(output);
@@ -229,7 +273,7 @@ static int Run(string path, Action<Project> action)
         action(ProjectFile.Load(path));
         return 0;
     }
-    catch (Exception e) when (e is ProjectFileException or IOException or UnauthorizedAccessException)
+    catch (Exception e) when (e is ProjectFileException or IOException or UnauthorizedAccessException or InvalidDataException or SimulationException)
     {
         Console.Error.WriteLine($"{path}: {e.Message}");
         return 1;

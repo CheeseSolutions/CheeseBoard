@@ -58,6 +58,7 @@ public sealed partial class MainWindow : Window
             Board.InvalidateVisual();
             View3D.InvalidateVisual();
             Scope.InvalidateVisual();
+            AnalysisChart.InvalidateVisual();
         };
         // Unsaved changes go to the autosave every 30 seconds; a clean close removes it.
         var autosave = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -69,6 +70,7 @@ public sealed partial class MainWindow : Window
         {
             viewModel.Document.Simulation.Poll();
             viewModel.Document.Listen.Refresh();
+            viewModel.Document.Analysis.Refresh();
         };
         simulation.Start();
         KeyDown += (_, e) =>
@@ -110,6 +112,7 @@ public sealed partial class MainWindow : Window
             simulation.Stop();
             viewModel.Document.Simulation.Dispose();
             viewModel.Document.Listen.Dispose();
+            viewModel.Document.Analysis.Dispose();
             autosave.Stop();
             viewModel.Document.Autosave?.Dispose();
         };
@@ -202,6 +205,15 @@ public sealed partial class MainWindow : Window
                 FileTypeChoices = [type],
             });
             return file?.TryGetLocalPath();
+        };
+        document.Listen.PickInputPath = async () =>
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "A sound to play through the circuit",
+                FileTypeFilter = [new FilePickerFileType("WAV sound") { Patterns = ["*.wav", "*.WAV"] }],
+            });
+            return files.Count > 0 ? files[0].TryGetLocalPath() : null;
         };
         document.Listen.PickWavPath = async name =>
         {

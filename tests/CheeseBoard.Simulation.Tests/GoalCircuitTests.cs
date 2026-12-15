@@ -5,8 +5,7 @@ namespace CheeseBoard.Simulation.Tests;
 
 /// <summary>
 /// The three goal circuits against stored waveforms (<c>References/*.csv</c>). The references were made by this
-/// simulator (SpiceSharp) and checked by hand against the expected bias and gain, not by ngspice, which was not at hand:
-/// they guard against regressions. <c>CHEESEBOARD_WRITE_REFERENCES=1 dotnet test</c> rewrites them after a deliberate
+/// simulator (SpiceSharp) and checked against ngspice (<c>tests/ngspice/compare.py</c>): they guard against regressions. <c>CHEESEBOARD_WRITE_REFERENCES=1 dotnet test</c> rewrites them after a deliberate
 /// change.
 /// </summary>
 public sealed class GoalCircuitTests

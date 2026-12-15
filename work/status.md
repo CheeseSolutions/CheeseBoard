@@ -3,7 +3,7 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-15)
-**M0 to M4, M4.5 and M7 (STEP) are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
+**M0 to M4, M4.5, M7 (STEP) and M10 (but for LTspice import) are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
 without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
 afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
@@ -16,8 +16,7 @@ afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10)
    `make_icons.py` needs `shapely` (pip, in a scratch venv).
 3. **First preview release:** dispatch `release.yml` (it opens a "Release vX.Y.Z" PR from `changes/unreleased`);
    both the dispatch and the merge need the user's approval.
-4. **Leftovers** (open boxes below): ngspice cross-check of the reference waveforms and netlists (ngspice was not
-   installed); the canvas speed spike; KiCad netlist *import* (`KiCadNetlist.Parse` exists and is tested in Formats,
+4. **Leftovers** (open boxes below): the canvas speed spike; KiCad netlist *import* (`KiCadNetlist.Parse` exists and is tested in Formats,
    but nothing in the app or CLI uses it yet); OpenGL 3D, only if the software view gets too slow.
 
 Known limits a tester may hit:
@@ -49,7 +48,7 @@ Known limits a tester may hit:
 - [x] ERC (`Erc`, codes ERC001–ERC014): Problems panel, canvas markers, status-bar summary, `cheeseboard-cli check`;
       the samples pass
 - [x] Autosave and recovery, recent files, copy and paste (Ctrl+C/X/V)
-- [ ] Check the samples' netlists in real ngspice (not installed here; SpiceSharp stands in for now)
+- [x] The samples' netlists run in real ngspice (47)
 
 ## M2: live simulation
 - [x] Engine: `CircuitSimulation` (SPICE export into SpiceSharp, endless transient, pots and switches while running,
@@ -68,9 +67,8 @@ Known limits a tester may hit:
       them (source at the drain's voltage, gate from LFO just below), the oscillator has emitter degeneration (R21);
       the output now really vibrates (see the JFET fix in the polish pass)
 - [x] Reference waveforms for the three goal circuits (`tests/CheeseBoard.Simulation.Tests/References`), made by
-      SpiceSharp and checked by hand; **not yet cross-checked with ngspice** (not installed here)
-- [ ] Replace the reference waveforms with ngspice output (M10, or when ngspice is at hand)
-- **M2 exit met** (with the ngspice caveat above): all three goal circuits run live and match their references
+      SpiceSharp and checked by hand; cross-checked with ngspice 47 (`tests/ngspice/compare.py`)
+- **M2 exit met**: all three goal circuits run live and match their references
 
 ## M3: perfboard layout
 - [x] Model: layouts in the project (file format v2), footprints by id (PerfCad's generators + tube sockets,
@@ -131,6 +129,13 @@ Known limits a tester may hit:
 - [x] Signal sources change level, frequency and waveform while running (drag, wheel, Controls panel, properties)
 - [x] The EA Tremolo has its real pots; a test operates every input device there is during a run
 - Left: an LDR has no light source to follow (an LED beside it, as in an optocoupler)
+
+## M10: analyses and audio
+- [x] Analysis panel (SIMULATE > Analysis): frequency response with phase, DC sweep, families over a part's values, the
+      circuit at rest with each part's heat; follows the circuit and the knobs. CLI: `response`, `rest`
+- [x] WAV files and two guitar test sounds through the signal source (Listen; CLI `listen --input`)
+- [x] Decided: no ngspice engine, our results match it (to be confirmed by the user)
+- [ ] LTspice `.asc` import: comes with M6, next to the other imports and the schematic drafter they share
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

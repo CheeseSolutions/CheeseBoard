@@ -143,9 +143,16 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   it ships no audio library.
 - Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes. Edits that leave
   it as it is (a layout, a saved position, a signal source's value) do not (`SimulationViewModel.TakeOver`).
-- An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, stored reference waveforms of the goal
-  circuits (`tests/CheeseBoard.Simulation.Tests/References`) guard the simulation; they come from SpiceSharp and
-  should be replaced by ngspice output when it is at hand.
+- **Analyses** (`Analyses`): the frequency response, a DC sweep and the circuit at rest. SpiceSharp's own AC and DC
+  analyses crash on transistors, and AC on the tubes' behavioural sources (3.2.3), so they are not used: the response is
+  solved by us (`SmallSignals`) from the matrices the time solver holds at the operating point, with and without a
+  time step's capacitances; a sweep is an operating point per voltage.
+- **Sound in:** `LiveSignal.Play` feeds a clip (a WAV, or `TestSounds`) through a signal source, its peak at the
+  source's amplitude.
+- **Checked against ngspice 47** (`tests/ngspice/compare.py`, by hand): time runs of the goal circuits within 1 % of each
+  signal's range (2.4 %, 26 µV, on a net that hardly moves), responses within 0.001 dB. So there is no ngspice engine: it
+  would be a native library for the same answers. Stored waveforms (`tests/CheeseBoard.Simulation.Tests/References`)
+  guard against regressions.
 - **Risk:** SpiceSharp's transient analysis expects a fixed stop time, so an endless, interruptible, parameter-changing
   loop has to be proven first (spike in M0). The fallback is our own stepping loop over SpiceSharp's device
   behaviours.
@@ -242,8 +249,8 @@ untrimmed. This is a recorded exception to the suite standard (`cheese.json` →
 Compiled bindings and source-generated JSON stay the rule.
 
 ## Alternatives considered
-- **Simulation engines:** SpiceSharp (MIT, managed, steppable from C#) is first; ngspice as a shared library (BSD-3:
-  reference accuracy, AC/`.op`, XSPICE) is an optional second engine (M10); a home-grown Falstad-style MNA engine was
+- **Simulation engines:** SpiceSharp (MIT, managed, steppable from C#) is the only one; ngspice as a
+  shared library (BSD-3) was planned as a second and dropped, as the results match (see Simulation); a home-grown Falstad-style MNA engine was
   rejected as the main engine because device-model accuracy (BJT, JFET, tubes) would be ours to own.
 - **Programmable parts:** an expression mini-language, Lua or WASM plugins were considered for an AOT app; Roslyn won
   once AOT was dropped.

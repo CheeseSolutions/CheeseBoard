@@ -73,6 +73,17 @@ public sealed class CircuitSimulation : IDisposable
         var step = settings.MaxStep.ToString("R", CultureInfo.InvariantCulture);
         // Endless: a stop time no one reaches; the run is pulled point by point.
         var netlist = SpiceNetlistExporter.Write(project, $".tran {step} 1e9 0 {step}" + (settings.PowerOn ? " uic" : ""), settings.PowerOn ? SupplyRise : 0, tieIslands: true);
+        var model = Read(netlist);
+        var transient = model.Simulations.OfType<Transient>().Single();
+        var signals = LiveSignals(project, model.Circuit, settings.PowerOn);
+        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), signals, netlist);
+        simulation.Pull();
+        return simulation;
+    }
+
+    /// <summary>A netlist as SpiceSharp's circuit and simulations.</summary>
+    internal static (SpiceSharp.Circuit Circuit, IReadOnlyList<ISimulation> Simulations) Read(SpiceNetlist netlist)
+    {
         if (!netlist.Nodes.ContainsKey("GND")) throw new SimulationException("The circuit has no ground (GND) to measure from.");
         var parser = new SpiceNetlistParser();
         parser.Settings.Lexing.HasTitle = true;
@@ -80,11 +91,7 @@ public sealed class CircuitSimulation : IDisposable
         if (parsed.ValidationResult.HasError) throw new SimulationException(Problems(parsed.ValidationResult));
         var model = new SpiceSharpReader().Read(parsed.FinalModel);
         if (model.ValidationResult.HasError) throw new SimulationException(Problems(model.ValidationResult));
-        var transient = model.Simulations.OfType<Transient>().Single();
-        var signals = LiveSignals(project, model.Circuit, settings.PowerOn);
-        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), signals, netlist);
-        simulation.Pull();
-        return simulation;
+        return (model.Circuit, [.. model.Simulations]);
     }
 
     private static string Problems(IEnumerable<SpiceSharpParser.Common.Validation.ValidationEntry> entries) =>
@@ -158,6 +165,52 @@ public sealed class CircuitSimulation : IDisposable
         {
             return -1;
         }
+    }
+
+    /// <summary>
+    /// The circuit's equations for small signals round its operating point: conductances and capacitances, so that
+    /// (G + jωC)·x = b, where b drives the source with 1 V. For a simulation just started, not from power-on, its signals
+    /// steady; it is of no use afterwards. SpiceSharp's own AC analysis crashes on transistors and on the tubes' behavioural
+    /// sources (3.2.3), while its solver for time runs holds the same numbers: the conductances at the operating point, and
+    /// with a time step every capacitance times the step's slope on top.
+    /// </summary>
+    internal SmallSignals Linearise(string source)
+    {
+        var time = _transient.GetState<IIntegrationMethod>();
+        var size = _state!.Solution.Length;
+        var solution = new double[size + 1];
+        for (var i = 1; i <= size; ++i) solution[i] = _state.Solution[i];
+        var loads = _transient.EntityBehaviors.SelectMany(b => b.OfType<IBiasingBehavior>()).ToList();
+        double[] Matrix()
+        {
+            // At exactly the operating point both times: what differs is the capacitances, not the rounding of a step.
+            for (var i = 1; i <= size; ++i) _state.Solution[i] = solution[i];
+            _state.Solver.Reset();
+            foreach (var behavior in loads) behavior.Load();
+            var matrix = new double[size * size];
+            for (var row = 1; row <= size; ++row)
+            {
+                for (var column = 1; column <= size; ++column) matrix[(row - 1) * size + column - 1] = _state.Solver.FindElement(new SpiceSharp.Algebra.MatrixLocation(row, column))?.Value ?? 0;
+            }
+            return matrix;
+        }
+        var conductances = Matrix();
+        if (!Step()) throw new SimulationException("The simulation ended early.");
+        var slope = time.Slope;
+        var capacitances = Matrix();
+        for (var i = 0; i < capacitances.Length; ++i) capacitances[i] = (capacitances[i] - conductances[i]) / slope;
+        if (!_transient.EntityBehaviors.TryGetBehaviors(source, out var driven) || !driven.TryGetValue<IBranchedBehavior<double>>(out var branched))
+        {
+            throw new SimulationException("The source of the signal is gone.");
+        }
+        return new(size, conductances, capacitances, _state.Map[branched.Branch] - 1);
+    }
+
+    /// <summary>The place of a net in <see cref="Linearise"/>'s equations: −1 for ground, null for one the circuit does not have.</summary>
+    internal int? Unknown(string net)
+    {
+        if (double.IsNaN(Voltage(net))) return null;
+        return _index[net] - 1;
     }
 
     /// <summary>Every net's voltage now, by net name.</summary>
@@ -247,6 +300,18 @@ public sealed class CircuitSimulation : IDisposable
     {
         if (!_signals.TryGetValue(component, out var live)) return false;
         live.Spec = signal;
+        return true;
+    }
+
+    /// <summary>
+    /// Plays a sound once through a signal source from a moment on, its loudest sample at the source's amplitude and
+    /// round its offset; the source is quiet before and after.
+    /// </summary>
+    /// <returns>False if the component is not a signal source of this circuit.</returns>
+    public bool Play(ComponentId component, AudioClip clip, double from)
+    {
+        if (!_signals.TryGetValue(component, out var live)) return false;
+        live.Play(clip, from);
         return true;
     }
 
