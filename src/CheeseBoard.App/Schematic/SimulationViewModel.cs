@@ -1,7 +1,6 @@
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Globalization;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Library;
@@ -27,45 +26,11 @@ public sealed record TimebaseChoice(string Label, double Window)
 /// <summary>A net on the scope; <see cref="Index"/> picks its trace colour (the theme's series).</summary>
 public sealed record ProbeItem(string Net, int Index);
 
-/// <summary>A pot or switch the user can operate while the simulation runs (the Controls panel, the mouse wheel).</summary>
-public sealed partial class ControlItem(ComponentId component, string label, bool isSwitch, double position, Action<ControlItem> changed) : ObservableObject
-{
-    public ComponentId Component { get; } = component;
-
-    /// <summary>"RV1 (25k)", "S1".</summary>
-    public string Label { get; } = label;
-
-    public bool IsSwitch { get; } = isSwitch;
-
-    public bool IsPot => !IsSwitch;
-
-    /// <summary>0 to 1: a pot from pin 1 to pin 3; a switch off (or to pin 1) at 0 and on (or to pin 3) at 1.</summary>
-    public double Position
-    {
-        get => field;
-        set
-        {
-            value = Math.Clamp(IsSwitch ? Math.Round(value) : value, 0, 1);
-            if (SetProperty(ref field, value))
-            {
-                OnPropertyChanged(nameof(IsOn));
-                changed(this);
-            }
-        }
-    } = position;
-
-    /// <summary>A switch as a toggle.</summary>
-    public bool IsOn
-    {
-        get => Position >= 0.5;
-        set => Position = value ? 1 : 0;
-    }
-}
-
 /// <summary>
 /// The live simulation of the open document: Run and pause, speed, the readout, the Controls panel. The window polls it
 /// (<see cref="Poll"/>) about 30 times a second: the newest frame goes to the editor for the canvas, and an edit to the
-/// circuit restarts the simulation shortly after (keeping the controls' positions).
+/// circuit restarts the simulation shortly after (keeping the controls' positions); one that leaves the circuit as it is
+/// (a board layout, a signal source's settings) does not.
 /// </summary>
 public sealed partial class SimulationViewModel : ObservableObject, ILiveControls, IDisposable
 {
@@ -73,6 +38,7 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
 
     private readonly SchematicEditor _editor;
     private readonly Dictionary<ComponentId, double> _positions = [];
+    private readonly Dictionary<ComponentId, SignalSpec> _signals = [];
     private LiveSimulation? _live;
     private Project? _running;
     private long _changedAt;
@@ -89,6 +55,7 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
             if (e.PropertyName != nameof(SchematicEditor.History)) return;
             // A new document: forget the old one's knobs and stop.
             _positions.Clear();
+            _signals.Clear();
             Probes.Clear();
             ProbesChanged();
             IsRunning = false;
@@ -171,14 +138,17 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
         Trace = ScopeTrace.Empty;
     }
 
-    /// <summary>The pots and switches of the running circuit.</summary>
+    /// <summary>The input devices of the running circuit: pots, switches, buttons, sensors.</summary>
     public ObservableCollection<ControlItem> Controls { get; } = [];
+
+    /// <summary>The signal sources of the running circuit.</summary>
+    public ObservableCollection<SignalItem> Signals { get; } = [];
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasControls))]
     public partial bool IsRunning { get; set; }
 
-    public bool HasControls => IsRunning && Controls.Count > 0;
+    public bool HasControls => IsRunning && Controls.Count + Signals.Count > 0;
 
     [ObservableProperty]
     public partial bool IsPaused { get; set; }
@@ -269,14 +239,18 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
         Error = null;
         Speed ??= Speeds[2];
         _running = _editor.Project;
-        foreach (var c in _running.Schematic.Components) _positions.TryAdd(c.Id, StartPosition(_running, c));
+        foreach (var c in _running.Schematic.Components)
+        {
+            if (InputDevice.Of(_running, c) is not { } device) continue;
+            // A button is never left held, and an edit may have left a control fewer positions.
+            _positions[c.Id] = device.Kind != InputKind.Button && _positions.TryGetValue(c.Id, out var left) ? device.Snap(left) : device.Start;
+        }
         // A probe whose net is gone (renamed, rewired, deleted) would draw nothing for ever: take it off.
         var nets = CheeseBoard.Core.Connectivity.SchematicNetlist.Compute(_running).Nets.Select(n => n.Name).ToHashSet(StringComparer.Ordinal);
         foreach (var gone in Probes.Where(p => !nets.Contains(p.Net)).ToList()) Probes.Remove(gone);
         _editor.ProbedNets = [.. Probes.Select(p => (p.Net, p.Index))];
-        _live = new LiveSimulation(_running, Speed.Speed, positions: _positions) { IsPaused = IsPaused };
+        _live = new LiveSimulation(_running, Speed.Speed, positions: _positions, signals: _signals) { IsPaused = IsPaused };
         ConfigureScope();
-        Controls.Clear();
         (_warned, Warning) = (false, null);
         Status = "Starting";
     }
@@ -287,6 +261,7 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
         _live = null;
         _running = null;
         Controls.Clear();
+        Signals.Clear();
         OnPropertyChanged(nameof(HasControls));
         _editor.Frame = null;
         if (Error is null) Status = "";
@@ -296,7 +271,7 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
     public void Poll()
     {
         if (_live is null) return;
-        if (!ReferenceEquals(_running, _editor.Project))
+        if (!ReferenceEquals(_running, _editor.Project) && !TakeOver(_editor.Project))
         {
             // Wait until the edits pause (a drag makes many), then restart from the new circuit.
             if (_changedAt == 0) _changedAt = Stopwatch.GetTimestamp();
@@ -322,7 +297,7 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
                 ? $"Simulating with a guess: {_live.Warnings[0]}"
                 : $"Simulating with {_live.Warnings.Length} guesses; the first: {_live.Warnings[0]}";
         }
-        if (Controls.Count == 0 && !_live.Controllable.IsEmpty) FillControls();
+        if (Controls.Count + Signals.Count == 0) FillControls();
         _editor.Frame = frame;
         if (Probes.Count > 0 && !IsPaused) Trace = _live.Scope.Snapshot(Timebase.Window);
         Status = frame.WarmingUp
@@ -330,78 +305,117 @@ public sealed partial class SimulationViewModel : ObservableObject, ILiveControl
             : $"t = {ValueText.Format(frame.Time, Unit.Second)}" + (IsPaused ? " · paused" : frame.Rate < Speed.Speed * 0.7 ? $" · slower than {Speed.Label}: the circuit is heavy" : "");
     }
 
-    /// <summary>Where the pots and switches were last left while running (empty before the first run: the file's positions hold).</summary>
+    /// <summary>Where the controls were last left while running (empty before the first run: the file's positions hold).</summary>
     public ImmutableDictionary<ComponentId, double> Positions => _positions.ToImmutableDictionary();
+
+    /// <summary>The circuit with its signal sources playing what they were last set to while running, for Listen.</summary>
+    public ImmutableDictionary<ComponentId, SignalSpec> SignalSettings => _signals.ToImmutableDictionary();
 
     private void FillControls()
     {
-        foreach (var id in _live!.Controllable)
+        foreach (var c in _running!.Schematic.Components.OrderBy(c => c.Designator, DesignatorComparer.Instance))
         {
-            if (_running!.Schematic.Find(id) is not { } c) continue;
-            var isSwitch = (_running.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)?.Kind == SpiceKind.Switch;
-            var label = c.Value.Length > 0 && !isSwitch ? $"{c.Designator} ({c.Value})" : c.Designator;
-            Controls.Add(new ControlItem(id, label, isSwitch, _positions.GetValueOrDefault(id, 0.5), item =>
+            if (InputDevice.Of(_running, c) is { } device)
             {
-                _positions[item.Component] = item.Position;
-                _live?.SetPosition(item.Component, item.Position);
-            }));
+                var label = c.Value.Length > 0 ? $"{c.Designator} ({c.Value})" : c.Designator;
+                Controls.Add(new ControlItem(c.Id, label, device, _positions.GetValueOrDefault(c.Id, device.Start), item =>
+                {
+                    _positions[item.Component] = item.Position;
+                    _live?.SetPosition(item.Component, item.Position);
+                }));
+            }
+            else if (_running.SpiceOf(c)?.Kind == SpiceKind.SignalSource)
+            {
+                Signals.Add(new SignalItem(c.Id, c.Designator, _signals.GetValueOrDefault(c.Id, SpecOf(c)), item =>
+                {
+                    _signals[item.Component] = item.Spec;
+                    _live?.SetSignal(item.Component, item.Spec);
+                }));
+            }
         }
-        var ordered = Controls.OrderBy(x => x.Label, DesignatorComparer.Instance).ToList();
-        Controls.Clear();
-        foreach (var item in ordered) Controls.Add(item);
         OnPropertyChanged(nameof(HasControls));
     }
 
-    (double Position, bool IsSwitch)? ILiveControls.Find(ComponentId component) =>
-        Controls.FirstOrDefault(c => c.Component == component) is { } item ? (item.Position, item.IsSwitch) : null;
+    private static SignalSpec SpecOf(SchematicComponent c) => SignalSpec.TryParse(c.Value, out var spec) ? spec : SignalSpec.Default;
+
+    LiveControl? ILiveControls.Find(ComponentId component) =>
+        Controls.FirstOrDefault(c => c.Component == component) is { } item ? new(item.Position, item.Device, item.Readout)
+        : Signals.FirstOrDefault(c => c.Component == component) is { } signal ? new(signal.Level, null, signal.Spec.ToText())
+        : null;
 
     void ILiveControls.Operate(ComponentId component, double position)
     {
         if (Controls.FirstOrDefault(c => c.Component == component) is { } item) item.Position = position;
+        else if (Signals.FirstOrDefault(c => c.Component == component) is { } signal) signal.Level = position;
+    }
+
+    void ILiveControls.Tune(ComponentId component, double delta)
+    {
+        if (Signals.FirstOrDefault(c => c.Component == component) is { } signal) signal.Pitch += delta;
     }
 
     /// <summary>
-    /// Writes the pots' and switches' positions into the file (their <c>position</c> property), as one edit: the next
-    /// run, the SPICE export and the netlist start from them. The running simulation goes on undisturbed.
+    /// Writes the controls' positions (the <c>position</c> property) and the signal sources' settings (their values)
+    /// into the file, as one edit: the next run, the SPICE export and the netlist start from them. The running
+    /// simulation goes on undisturbed. A button has no position to keep.
     /// </summary>
     [RelayCommand]
     public void SavePositions()
     {
         if (_running is null) return;
         var edits = new List<Edit>();
-        foreach (var item in Controls)
+        foreach (var item in Controls.Where(c => !c.IsButton))
         {
             if (_running.Schematic.Find(item.Component) is not { } c) continue;
-            var text = PositionText(_running, c, item.Position);
+            var text = item.Device.PositionText(item.Position);
             if (c.Properties.GetValueOrDefault("position") != text) edits.Add(SchematicEdits.SetProperty(c.Id, "position", text));
         }
-        if (edits.Count == 0) return;
-        var before = _editor.Project;
-        _editor.Do(SchematicEditor.Combine("Save control positions", edits.ToArray()));
-        // Only the positions changed, and the simulation already has them: do not restart it.
-        if (ReferenceEquals(before, _running)) _running = _editor.Project;
-    }
-
-    /// <summary>A position as the <c>position</c> property writes it: on/off, 1/3 (a changeover switch) or a fraction.</summary>
-    private static string PositionText(Project project, SchematicComponent c, double position)
-    {
-        var spice = project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice;
-        if (spice?.Kind != SpiceKind.Switch) return position.ToString("0.###", CultureInfo.InvariantCulture);
-        return spice.Pins.Length == 2 ? (position >= 0.5 ? "on" : "off") : (position >= 0.5 ? "3" : "1");
-    }
-
-    /// <summary>Where a pot or switch starts: its <c>position</c> property, as the SPICE export reads it.</summary>
-    private static double StartPosition(Project project, SchematicComponent c)
-    {
-        var kind = (project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)?.Kind;
-        c.Properties.TryGetValue("position", out var text);
-        text = text?.Trim() ?? "";
-        if (kind == SpiceKind.Switch)
+        foreach (var item in Signals)
         {
-            var pins = (project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)!.Pins.Length;
-            return pins == 2 ? (text is "off" or "open" or "0" ? 0 : 1) : (text == "3" ? 1 : 0);
+            if (_running.Schematic.Find(item.Component) is { } c && SpecOf(c) != item.Spec) edits.Add(SchematicEdits.SetValue(c.Id, item.Spec.ToText()));
         }
-        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && p is >= 0 and <= 1 ? p : 0.5;
+        if (edits.Count > 0) _editor.Do(SchematicEditor.Combine("Save control positions", [.. edits]));
+    }
+
+    /// <summary>
+    /// Takes over an edit that leaves the circuit as it is: a layout, a saved position, or what a signal source plays,
+    /// which the running simulation changes to. False if the circuit changed and must be simulated anew.
+    /// </summary>
+    private bool TakeOver(Project project)
+    {
+        var (before, after) = (_running!, project);
+        if (before.Library != after.Library || before.Schematic.Wires != after.Schematic.Wires || before.Schematic.Labels != after.Schematic.Labels
+            || before.Schematic.Ports != after.Schematic.Ports || before.Schematic.Components.Length != after.Schematic.Components.Length)
+        {
+            return false;
+        }
+
+        var signals = new List<SchematicComponent>();
+        for (var i = 0; i < before.Schematic.Components.Length; ++i)
+        {
+            var (a, b) = (before.Schematic.Components[i], after.Schematic.Components[i]);
+            if (ReferenceEquals(a, b)) continue;
+            if (a.Id != b.Id || a.Designator != b.Designator || a.PartId != b.PartId || a.Placement != b.Placement) return false;
+            if (!a.Properties.Remove("position").SequenceEqual(b.Properties.Remove("position"))) return false;
+            if (a.Value == b.Value) continue;
+            if (before.SpiceOf(a)?.Kind != SpiceKind.SignalSource) return false;
+            signals.Add(b);
+        }
+        _running = after;
+        foreach (var c in signals)
+        {
+            if (Signals.FirstOrDefault(s => s.Component == c.Id) is { } item)
+            {
+                item.Spec = SpecOf(c);
+            }
+            else
+            {
+                _live?.SetSignal(c.Id, SpecOf(c));
+            }
+            // The file says it now: an undo must not find the old setting still in force.
+            _signals.Remove(c.Id);
+        }
+        return true;
     }
 
     public void Dispose() => Stop();

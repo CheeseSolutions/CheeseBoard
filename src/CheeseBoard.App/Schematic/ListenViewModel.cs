@@ -21,18 +21,23 @@ public sealed record ListenLength(string Label, double Seconds)
 /// </summary>
 public sealed partial class ListenViewModel : ObservableObject, IDisposable
 {
-    private sealed record Rendered(Project Project, string Net, double Seconds, ImmutableDictionary<ComponentId, double> Positions, AudioRender Audio);
+    private sealed record Rendered(Project Project, string Net, double Seconds, ImmutableDictionary<ComponentId, double> Positions, ImmutableDictionary<ComponentId, SignalSpec> Signals, AudioRender Audio);
 
     private readonly SchematicEditor _editor;
     private readonly Func<ImmutableDictionary<ComponentId, double>> _positions;
+    private readonly Func<ImmutableDictionary<ComponentId, SignalSpec>> _signals;
     private Project? _listed;
     private Rendered? _last;
     private CancellationTokenSource? _cancel;
 
-    public ListenViewModel(SchematicEditor editor, Func<ImmutableDictionary<ComponentId, double>> positions)
+    /// <param name="editor">The open document.</param>
+    /// <param name="positions">Where the controls were left in the live simulation.</param>
+    /// <param name="signals">What the signal sources were set to there, where it is not what the file says.</param>
+    public ListenViewModel(SchematicEditor editor, Func<ImmutableDictionary<ComponentId, double>> positions, Func<ImmutableDictionary<ComponentId, SignalSpec>>? signals = null)
     {
         _editor = editor;
         _positions = positions;
+        _signals = signals ?? (() => ImmutableDictionary<ComponentId, SignalSpec>.Empty);
         Length = Lengths[1];
         _editor.PropertyChanged += (_, e) =>
         {
@@ -169,9 +174,10 @@ public sealed partial class ListenViewModel : ObservableObject, IDisposable
 
     private async Task<AudioRender> RenderAsync(string net, CancellationToken cancel)
     {
-        var (project, seconds, positions) = (_editor.Project, Length.Seconds, _positions());
+        var (project, seconds, positions, signals) = (_editor.Project, Length.Seconds, _positions(), _signals());
         if (_last is { } last && ReferenceEquals(last.Project, project) && last.Net == net && last.Seconds == seconds
-            && last.Positions.Count == positions.Count && !last.Positions.Except(positions).Any())
+            && last.Positions.Count == positions.Count && !last.Positions.Except(positions).Any()
+            && last.Signals.Count == signals.Count && !last.Signals.Except(signals).Any())
         {
             return last.Audio;
         }
@@ -184,8 +190,8 @@ public sealed partial class ListenViewModel : ObservableObject, IDisposable
         });
         try
         {
-            var audio = await Task.Run(() => AudioRenderer.Render(project, net, seconds, positions, ((IProgress<double>)progress).Report, cancel), cancel);
-            _last = new(project, net, seconds, positions, audio);
+            var audio = await Task.Run(() => AudioRenderer.Render(project, net, seconds, positions, ((IProgress<double>)progress).Report, signals, cancel), cancel);
+            _last = new(project, net, seconds, positions, signals, audio);
             return audio;
         }
         finally

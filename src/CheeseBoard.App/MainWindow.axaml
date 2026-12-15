@@ -129,7 +129,7 @@
                 <ui:RibbonGroup Header="RUN">
                   <StackPanel Orientation="Horizontal" Spacing="1">
                     <ui:RibbonToggle Name="RunToggle" Glyph="run" Label="Run" IsChecked="{Binding Document.Simulation.IsRunning}"
-                                     ToolTip.Tip="Run the circuit live (F5). A wire or part carrying a signal is green while above the middle of its swing and red while below; a steady one is green for positive, red for negative, grey at 0 V. Hover for a reading, click switches and drag pots." />
+                                     ToolTip.Tip="Run the circuit live (F5). A wire or part carrying a signal is green while above the middle of its swing and red while below; a steady one is green for positive, red for negative, grey at 0 V. Hover for a reading, click switches, hold buttons and drag pots and signal sources." />
                     <ui:RibbonToggle Glyph="pause" Label="Pause" IsChecked="{Binding Document.Simulation.IsPaused}" ToolTip.Tip="Hold the simulated time" />
                     <ui:RibbonButton Glyph="restart" Label="Restart" Command="{Binding Document.Simulation.RestartCommand}" ToolTip.Tip="Start again from power-on" />
                   </StackPanel>
@@ -436,6 +436,7 @@
 
         <!-- Properties of the selected component -->
         <Border DockPanel.Dock="Right" Width="220" IsVisible="{Binding PropertiesOpen}" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
+          <ScrollViewer>
           <StackPanel Margin="12" Spacing="6">
             <!-- The open layout: its name, and the selected part's footprint -->
             <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.IsLayout}">
@@ -453,21 +454,44 @@
                          Text="Select a part to choose its footprint. Hover a hole to see what it connects to." />
             </StackPanel>
             <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.IsSchematic}">
-            <!-- The running simulation's pots and switches -->
+            <!-- The running simulation's input devices and signal sources -->
             <StackPanel Spacing="4" IsVisible="{Binding Document.Simulation.HasControls}" Margin="0,0,0,10">
               <DockPanel>
                 <Button DockPanel.Dock="Right" Classes="status" FontSize="11" Content="Save positions" Command="{Binding Document.Simulation.SavePositionsCommand}"
                         ToolTip.Tip="Keep these positions in the file: the next run and the exported netlists start from them" />
                 <TextBlock Classes="heading" Text="Controls" />
               </DockPanel>
-              <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Or on the drawing: click a switch, drag a pot up or down, or use the wheel." />
+              <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Or on the drawing: click a switch, hold a button, drag a pot up or down, or use the wheel. A signal source: drag for its level, wheel for its frequency." />
               <ItemsControl ItemsSource="{Binding Document.Simulation.Controls}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="sch:ControlItem">
                     <StackPanel Spacing="0" Margin="0,2">
-                      <TextBlock FontSize="12" Text="{Binding Label}" />
-                      <Slider Minimum="0" Maximum="1" Value="{Binding Position}" IsVisible="{Binding IsPot}" />
-                      <ToggleSwitch IsChecked="{Binding IsOn}" IsVisible="{Binding IsSwitch}" OnContent="On" OffContent="Off" />
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Classes="muted" FontSize="12" Text="{Binding Readout}" IsVisible="{Binding !IsSwitch}" />
+                        <TextBlock FontSize="12" Text="{Binding Label}" />
+                      </DockPanel>
+                      <Slider Minimum="0" Maximum="1" Value="{Binding Position}" IsVisible="{Binding IsKnob}" />
+                      <ToggleSwitch IsChecked="{Binding IsOn}" IsVisible="{Binding IsSwitch}" OnContent="{Binding OnText}" OffContent="{Binding OffText}" />
+                      <Slider Minimum="0" Maximum="1" Value="{Binding Position}" IsVisible="{Binding IsSelector}" TickFrequency="{Binding Tick}" IsSnapToTickEnabled="True" TickPlacement="BottomRight" />
+                      <sch:HoldButton Content="Hold" IsHeld="{Binding IsOn}" IsVisible="{Binding IsButton}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Margin="0,4" />
+                    </StackPanel>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <ItemsControl ItemsSource="{Binding Document.Simulation.Signals}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="sch:SignalItem">
+                    <StackPanel Spacing="2" Margin="0,4">
+                      <DockPanel>
+                        <ComboBox DockPanel.Dock="Right" FontSize="12" ItemsSource="{Binding Waveforms}" SelectedItem="{Binding Waveform}" />
+                        <TextBlock FontSize="12" VerticalAlignment="Center" Text="{Binding Label}" />
+                      </DockPanel>
+                      <TextBlock Classes="muted" FontSize="12" Text="{Binding LevelText}" />
+                      <Slider Minimum="0" Maximum="1" Value="{Binding Level}" />
+                      <StackPanel IsVisible="{Binding IsPeriodic}" Spacing="2">
+                        <TextBlock Classes="muted" FontSize="12" Text="{Binding PitchText}" />
+                        <Slider Minimum="0" Maximum="1" Value="{Binding Pitch}" />
+                      </StackPanel>
                     </StackPanel>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
@@ -480,6 +504,11 @@
               <TextBox Name="DesignatorBox" Text="{Binding Document.SelectedDesignator}" />
               <TextBlock Classes="muted" FontSize="12" Text="Value" />
               <TextBox Name="ValueBox" Text="{Binding Document.SelectedValue}" />
+              <StackPanel Spacing="6" IsVisible="{Binding Document.IsPotSelected}">
+                <TextBlock Classes="muted" FontSize="12" Text="Taper" />
+                <ComboBox Name="TaperBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Document.Tapers}" SelectedItem="{Binding Document.SelectedTaper}"
+                          ToolTip.Tip="How the resistance follows the knob. Volume pots are usually A, rate pots C; the letter is part of the value (A100k)." />
+              </StackPanel>
               <!-- A signal source: the generator's settings, written back into its value -->
               <StackPanel Spacing="6" IsVisible="{Binding Document.IsSignalSelected}" Margin="0,8,0,0">
                 <TextBlock Classes="heading" FontSize="13" Text="Signal generator" />
@@ -503,6 +532,7 @@
                        IsVisible="{Binding Document.HasNoSelection}" />
             </StackPanel>
           </StackPanel>
+          </ScrollViewer>
         </Border>
 
         <!-- The document's tabs (the schematic, each layout) over the open one -->

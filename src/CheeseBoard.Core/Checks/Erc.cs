@@ -64,7 +64,7 @@ public sealed class Erc : ICheck
             Pin(pin) is { } p ? $"{p.Component.Designator} pin {(p.Pin.Name.Length > 0 ? p.Pin.Name : p.Pin.Number)}" : pin.Pin;
 
         public SpiceModel? Spice(SchematicComponent component) =>
-            Project.FindPart(component.PartId)?.Spice ?? BuiltInParts.Find(component.PartId)?.Spice;
+            Project.SpiceOf(component);
 
         /// <summary>The net of a component's pin by its name, or null.</summary>
         public Net? NetOf(SchematicComponent component, string pinName) =>
@@ -238,6 +238,13 @@ public sealed class Erc : ICheck
                 if (value.Length == 0)
                 {
                     yield return At(Severity.Warning, "ERC009", $"{component.Designator} has no value", at, component.Id);
+                }
+                else if (spice?.Kind == SpiceKind.Potentiometer)
+                {
+                    if (!PotValue.TryParse(value, out _))
+                    {
+                        yield return At(Severity.Warning, "ERC009", $"{component.Designator}'s value \"{value}\" is not a pot's (like A100k: log, B100k: linear, C100k: reverse log)", at, component.Id);
+                    }
                 }
                 else if (!ValueText.TryParse(value, part.ValueUnit, out _))
                 {

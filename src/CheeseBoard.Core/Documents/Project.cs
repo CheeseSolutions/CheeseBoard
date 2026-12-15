@@ -48,6 +48,12 @@ public sealed record Project(string Name, ImmutableArray<Part> Library, Schemati
         return null;
     }
 
+    /// <summary>
+    /// How a component is simulated, or null if it is not. Files from before parts knew their SPICE mapping take it from
+    /// the built-in part of the same id.
+    /// </summary>
+    public SpiceModel? SpiceOf(SchematicComponent component) => FindPart(component.PartId)?.Spice ?? BuiltInParts.Find(component.PartId)?.Spice;
+
     /// <summary>The part of a component.</summary>
     /// <exception cref="KeyNotFoundException">The part is not in the project's library.</exception>
     public Part PartOf(SchematicComponent component) =>

@@ -186,7 +186,7 @@ public sealed class SchematicCanvas : Control
         }
         _hover = ToWorld(position);
         Editor?.PointerMoved(ToWorld(position));
-        // A hand over the pots and switches the simulation lets you operate.
+        // A hand over what the simulation lets you operate.
         var operable = Editor?.IsControlAt(ToWorld(position), Tolerance) == true;
         if (operable != _overControl)
         {
@@ -219,7 +219,7 @@ public sealed class SchematicCanvas : Control
     {
         base.OnPointerWheelChanged(e);
         var at = e.GetPosition(this);
-        // While simulating, the wheel over a pot turns it (and over a switch flips it).
+        // While simulating, the wheel over a pot turns it, over a switch moves it and over a signal source tunes it.
         if (Editor is { Frame: not null } editor
             && SchematicGeometry.HitTest(editor.Project, ToWorld(at), Tolerance) is ComponentHit hit && editor.Turn(hit.Id, e.Delta.Y * 0.05))
         {
@@ -364,9 +364,18 @@ public sealed class SchematicCanvas : Control
             // While it runs, pins and two-pin bodies show their voltages like the wires do (a selected part its selection).
             Func<Core.Library.SymbolPin, Color?>? pinColour = voltages is null || selected ? null
                 : pin => _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name is { } net ? voltages(net) : null;
-            DrawSymbol(dc, part.Symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted, pinColour: pinColour,
-                conduction: pinColour is null || editor.Frame is not { } now ? null : Conduction(now, c, part));
-            DrawComponentTexts(dc, c, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c),
+            // An input device is drawn in its position: where it is while it runs, else where it starts.
+            var (symbol, value) = (part.Symbol, c.Value);
+            var live = editor.Frame is null ? null : editor.LiveControls?.Find(c.Id);
+            if (live is { Device: null } signal) value = signal.Text;
+            if (Core.Library.InputDevice.Of(project, c) is { } device)
+            {
+                if (Core.Library.BuiltInParts.ShapesAt(part.Id, device, live?.Position ?? device.Start) is { } shapes) symbol = symbol with { Shapes = shapes };
+                if (live is { } now && device.Positions == 0) value = $"{c.Value}  {now.Text}";
+            }
+            DrawSymbol(dc, symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted, pinColour: pinColour,
+                conduction: pinColour is null || editor.Frame is not { } current ? null : Conduction(current, c, part));
+            DrawComponentTexts(dc, c with { Value = value }, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c),
                 [.. SchematicGeometry.PinEnds(project, c).Select(e => e.At)], palette);
         }
 

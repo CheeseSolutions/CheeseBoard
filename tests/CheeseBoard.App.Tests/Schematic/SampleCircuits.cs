@@ -28,6 +28,38 @@ internal static class SampleCircuits
         return h.Current;
     }
 
+    /// <summary>Every input device across a supply, with a signal source and a battery: something to operate.</summary>
+    public static Project Inputs()
+    {
+        var h = new History(Project.Empty with { Name = "Inputs" });
+        ComponentId Add(Part part, long x, long y)
+        {
+            var id = ComponentId.New();
+            h.Do(SchematicEdits.AddComponent(part, new Transform(At(x, y)), id));
+            return id;
+        }
+        void Label(ComponentId id, string pin, string net)
+        {
+            var c = h.Current.Schematic.Find(id)!;
+            var end = SchematicGeometry.PinEnds(h.Current, c).Single(e => e.Pin == pin).At;
+            h.Do(SchematicEdits.AddLabel(net, end, end.X < c.Placement.Offset.X ? Rotation.R180 : Rotation.R0, ElementId.New()));
+        }
+        var (battery, signal) = (Add(BuiltInParts.Battery(), 0, 0), Add(BuiltInParts.SignalSource(), 0, 16));
+        Label(battery, "1", "VCC");
+        Label(battery, "2", "GND");
+        Label(signal, "1", "SIG");
+        Label(signal, "2", "GND");
+        var i = 0;
+        foreach (var part in BuiltInParts.All.Where(p => p.Spice?.Kind is SpiceKind.Potentiometer or SpiceKind.Switch or SpiceKind.LightResistor or SpiceKind.Thermistor && !p.Id.Contains("1x12", StringComparison.Ordinal)))
+        {
+            var id = Add(part, 20 + i % 5 * 20, i / 5 * 18);
+            ++i;
+            foreach (var pin in part.Symbol.Pins.Select((p, n) => (p.Number, Net: n == 0 ? "VCC" : $"N{i}{(char)('A' + n - 1)}"))) Label(id, pin.Number, pin.Net);
+        }
+        h.Do(SchematicEdits.Annotate());
+        return h.Current;
+    }
+
     /// <summary>A single-transistor class-A common-emitter stage with bias divider, bypassed emitter and coupling caps.</summary>
     public static Project ClassAStage()
     {

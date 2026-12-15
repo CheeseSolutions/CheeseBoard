@@ -18,10 +18,20 @@ public enum SpiceKind
     VoltageSource,
     /// <summary>A signal source; the value describes it (sine 100mV 1kHz).</summary>
     SignalSource,
-    /// <summary>Two resistors 1–W and W–3; the <c>position</c> property (0 at pin 1 to 1 at pin 3, default 0.5) splits them.</summary>
+    /// <summary>
+    /// Two resistors 1–W and W–3; the <c>position</c> property (0 at pin 1 to 1 at pin 3, default 0.5) and the taper in
+    /// the value (A100k) split them. <see cref="SpiceModel.MoreUnits"/> are more tracks on the same shaft.
+    /// </summary>
     Potentiometer,
-    /// <summary>A switch: the first pin is the common one, closed to the second unless the <c>position</c> property says otherwise.</summary>
+    /// <summary>
+    /// A switch: the first pin is the common one, closed to the second unless the <c>position</c> property says
+    /// otherwise; with more throws, the pins after it are the throws. <see cref="SpiceModel.MoreUnits"/> are more poles.
+    /// </summary>
     Switch,
+    /// <summary>A light-dependent resistor; the value is its resistance at 10 lx.</summary>
+    LightResistor,
+    /// <summary>An NTC thermistor; the value is its resistance at 25 °C.</summary>
+    Thermistor,
     /// <summary>Coupled inductors: primary on the first two pins, secondary on the next two; the value is the turns ratio (10:1).</summary>
     Transformer,
     /// <summary>A subcircuit named by the component's value (12AX7, TL072).</summary>
@@ -38,6 +48,15 @@ public sealed record SpiceModel(SpiceKind Kind, ImmutableArray<string> Pins)
     /// <summary>NPN or PNP, NJF or PJF, NMOS or PMOS; empty for other kinds.</summary>
     public string Polarity { get; init; } = "";
 
-    /// <summary>Further units of a part with several (the second op-amp of a TL072), each in the order of <see cref="Pins"/>.</summary>
+    /// <summary>A switch that springs back when let go (a push button).</summary>
+    public bool Momentary { get; init; }
+
+    /// <summary>A momentary switch that is closed until pressed.</summary>
+    public bool NormallyClosed { get; init; }
+
+    /// <summary>
+    /// Further units of a part with several (the second op-amp of a TL072, a switch's poles, a dual pot's tracks), each in
+    /// the order of <see cref="Pins"/>.
+    /// </summary>
     public ImmutableArray<ImmutableArray<string>> MoreUnits { get; init; } = [];
 }

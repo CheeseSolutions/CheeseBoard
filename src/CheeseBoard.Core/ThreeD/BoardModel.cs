@@ -270,6 +270,13 @@ public static partial class BoardModel
         void Strip(Vec3 pad, double top, double halfX, double halfY) =>
             B(ArtColors.Lead, "leads").Box(new(pad.X - halfX, pad.Y - halfY, -Thickness - 0.9), new(pad.X + halfX, pad.Y + halfY, top));
 
+        // A panel part's threaded bush and its shaft, standing on a body whose top is at z.
+        void Shaft(Vec3 c, double z)
+        {
+            B("#b9bdc4", "bush").Lathe(c with { Z = z }, c with { Z = z + 6 }, [(0, 4.4), (0.15, 4.4), (0.151, 3.5), (0.95, 3.5), (1, 3.2)], 24);
+            B("#d9d5c6", "shaft").Lathe(c with { Z = z + 5.9 }, c with { Z = z + 15 }, [(0, 3), (0.95, 3), (1, 2.7)], 24);
+        }
+
         // An axial part's body between two points, with a resistor's colour bands or a diode's cathode band.
         void AxialBody(string kind, Vec3 from, Vec3 to, double r)
         {
@@ -488,6 +495,51 @@ public static partial class BoardModel
                 var into = pad with { X = pad.X + Math.Sign(c.X - pad.X) * (Math.Abs(c.X - pad.X) - (bx1 - bx0) / 2 + 0.4), Z = 1.2 };
                 B(ArtColors.Lead, "leads").Tube([pad with { Z = -Thickness - 0.9 }, pad with { Z = 1.2 }, into], 0.3);
             }
+        }
+        else if (id.StartsWith("pot-16mm", StringComparison.Ordinal))
+        {
+            // The resistive wafer carries the pins; the can, the threaded bush and the shaft stand on it.
+            var r = (bx1 - bx0) / 2;
+            var c = new Vec3((bx0 + bx1) / 2, by0 + r, 0);
+            var gangs = pads.Count / 3;
+            for (var i = 0; i < gangs; ++i)
+            {
+                var z = 1.2 + 5.5 * (gangs - 1 - i);
+                B("#6f4a2a", "wafer").RoundedBox(new(pads[0].X - 1.5, c.Y, z), new(pads[2].X + 1.5, pads[3 * i].Y + 1, z + 1.4), 0.5);
+                foreach (var pad in pads.Skip(3 * i).Take(3)) Strip(pad, z + 0.7, 0.5, 0.2);
+            }
+            var foot = 2.4 + 5.5 * (gangs - 1);
+            B(ArtColors.MetalTab, "can").Lathe(c with { Z = 0.6 }, c with { Z = foot + 5 }, [(0, r * 0.95), (0.05, r), (0.9, r), (1, r * 0.93)], 32);
+            Shaft(c, foot + 5);
+        }
+        else if (id == "ldr-5")
+        {
+            var c = (pads[0] + pads[1]) / 2;
+            var r = (bx1 - bx0) / 2;
+            B("#e9dfc8", "body").Lathe(c with { Z = 2.5 }, c with { Z = 4.6 }, [(0, r * 0.95), (0.2, r), (0.85, r), (1, r * 0.95)], 24);
+            for (var i = 0; i < 4; ++i)
+            {
+                var y = c.Y + (-0.48 + 0.32 * i) * p;
+                var reach = Math.Sqrt(Math.Max(0, r * r * 0.8 - (y - c.Y) * (y - c.Y)));
+                B("#c0392b", "track").Box(new(c.X - reach, y - 0.12, 4.55), new(c.X + reach, y + 0.12, 4.68));
+            }
+            foreach (var pad in pads) Lead(pad, 2.7, 0.25);
+        }
+        else if (id.StartsWith("switch-", StringComparison.Ordinal))
+        {
+            var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
+            B("#2b5fa8", "body").RoundedBox(new(bx0, by0, 2), new(bx1, by1, 15), 0.6, 0.5);
+            foreach (var pad in pads) Strip(pad, 2.2, 0.9, 0.35);
+            B(ArtColors.MetalTab, "bush").Lathe(c with { Z = 15 }, c with { Z = 25 }, [(0, 5.8), (0.12, 5.8), (0.121, 6), (0.95, 6), (1, 5.6)], 28);
+            B("#e6e8ec", "button").Lathe(c with { Z = 24.9 }, c with { Z = 32 }, [(0, 4.2), (0.9, 4.2), (1, 3.7)], 28);
+        }
+        else if (id == "rotary-12")
+        {
+            var r = (bx1 - bx0) / 2;
+            var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
+            B("#1f1f22", "body").Lathe(c with { Z = 0.6 }, c with { Z = 11 }, [(0, r * 0.97), (0.05, r), (0.92, r), (1, r * 0.95)], 36);
+            foreach (var pad in pads) Lead(pad, 0.8, 0.4);
+            Shaft(c, 11);
         }
         else if (id.StartsWith("crystal-", StringComparison.Ordinal))
         {

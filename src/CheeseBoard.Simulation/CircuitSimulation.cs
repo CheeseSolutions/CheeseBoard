@@ -5,6 +5,7 @@ using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Values;
 using CheeseBoard.Formats;
 using SpiceSharp.Behaviors;
+using SpiceSharp.Components;
 using SpiceSharp.Entities;
 using SpiceSharp.Simulations;
 using SpiceSharpParser;
@@ -28,7 +29,7 @@ public sealed class SimulationException(string message, Exception? inner = null)
 
 /// <summary>
 /// An endless transient simulation of a project's schematic (SpiceSharp): <see cref="AdvanceTo"/> runs it forward,
-/// <see cref="Voltage"/> reads a net, <see cref="SetPosition"/> turns a pot or flips a switch while it runs. The
+/// <see cref="Voltage"/> reads a net, <see cref="SetPosition"/> operates an input device while it runs. The
 /// circuit is the SPICE export (<see cref="SpiceNetlistExporter"/>), so the simulator and the exported netlist use the
 /// same models. Not thread-safe: one thread owns it (the live loop).
 /// </summary>
@@ -42,6 +43,7 @@ public sealed class CircuitSimulation : IDisposable
     private readonly ImmutableDictionary<string, string> _nodes;
     private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
     private readonly Dictionary<ComponentId, Control> _controls;
+    private readonly Dictionary<ComponentId, LiveSignal> _signals;
     private readonly SpiceSharp.Circuit _circuit;
     private readonly ImmutableDictionary<string, ElementPins> _elements;
     private List<(ImmutableArray<PinRef> Pins, Func<double>[] Read, CurrentKind Kind)>? _currents;
@@ -49,8 +51,9 @@ public sealed class CircuitSimulation : IDisposable
     private bool _ended;
 
     private CircuitSimulation(Transient transient, SpiceSharp.Circuit circuit, ImmutableDictionary<string, string> nodes,
-        Dictionary<ComponentId, Control> controls, SpiceNetlist netlist)
+        Dictionary<ComponentId, Control> controls, Dictionary<ComponentId, LiveSignal> signals, SpiceNetlist netlist)
     {
+        _signals = signals;
         _elements = netlist.Elements;
         OpaquePins = netlist.OpaquePins;
         var warnings = netlist.Warnings;
@@ -69,7 +72,7 @@ public sealed class CircuitSimulation : IDisposable
         settings ??= SimulationSettings.Default;
         var step = settings.MaxStep.ToString("R", CultureInfo.InvariantCulture);
         // Endless: a stop time no one reaches; the run is pulled point by point.
-        var netlist = SpiceNetlistExporter.Write(project, $".tran {step} 1e9 0 {step}" + (settings.PowerOn ? " uic" : ""), settings.PowerOn ? SupplyRise : 0);
+        var netlist = SpiceNetlistExporter.Write(project, $".tran {step} 1e9 0 {step}" + (settings.PowerOn ? " uic" : ""), settings.PowerOn ? SupplyRise : 0, tieIslands: true);
         if (!netlist.Nodes.ContainsKey("GND")) throw new SimulationException("The circuit has no ground (GND) to measure from.");
         var parser = new SpiceNetlistParser();
         parser.Settings.Lexing.HasTitle = true;
@@ -78,7 +81,8 @@ public sealed class CircuitSimulation : IDisposable
         var model = new SpiceSharpReader().Read(parsed.FinalModel);
         if (model.ValidationResult.HasError) throw new SimulationException(Problems(model.ValidationResult));
         var transient = model.Simulations.OfType<Transient>().Single();
-        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), netlist);
+        var signals = LiveSignals(project, model.Circuit, settings.PowerOn);
+        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), signals, netlist);
         simulation.Pull();
         return simulation;
     }
@@ -225,17 +229,39 @@ public sealed class CircuitSimulation : IDisposable
         return readers;
     }
 
-    /// <summary>The components <see cref="SetPosition"/> can change: pots (0 to 1) and switches (0 off or to 1, 1 on or to 3).</summary>
+    /// <summary>The components <see cref="SetPosition"/> can change: every <see cref="InputDevice"/>.</summary>
     public IReadOnlyCollection<ComponentId> Controllable => _controls.Keys;
 
-    /// <summary>Turns a pot (0 to 1, pin 1 to pin 3) or flips a switch (0 or 1) while the simulation runs.</summary>
-    /// <returns>False if the component is not a pot or switch of this circuit.</returns>
+    /// <summary>Operates an input device while the simulation runs: 0 to 1, as <see cref="InputDevice"/> has it.</summary>
+    /// <returns>False if the component is not an input device of this circuit.</returns>
     public bool SetPosition(ComponentId component, double position)
     {
         if (!_controls.TryGetValue(component, out var control)) return false;
-        position = Math.Clamp(position, 0, 1);
-        foreach (var (element, resistance) in control.Resistances(position)) SetResistance(element, resistance);
+        foreach (var r in control.Device.At(position)) SetResistance(control.Name + r.Suffix, r.Ohms);
         return true;
+    }
+
+    /// <summary>Changes what a signal source plays while the simulation runs.</summary>
+    /// <returns>False if the component is not a signal source of this circuit.</returns>
+    public bool SetSignal(ComponentId component, SignalSpec signal)
+    {
+        if (!_signals.TryGetValue(component, out var live)) return false;
+        live.Spec = signal;
+        return true;
+    }
+
+    // The netlist's SIN and PULSE sources become ones that can change.
+    private static Dictionary<ComponentId, LiveSignal> LiveSignals(Project project, SpiceSharp.Circuit circuit, bool powerOn)
+    {
+        var signals = new Dictionary<ComponentId, LiveSignal>();
+        foreach (var c in project.Schematic.Components)
+        {
+            if (project.SpiceOf(c)?.Kind != SpiceKind.SignalSource) continue;
+            if (!circuit.TryGetEntity(SpiceNetlistExporter.Prefixed('V', c.Designator), out var entity) || entity is not VoltageSource source) continue;
+            var spec = SignalSpec.TryParse(c.Value, out var s) ? s : SignalSpec.Default;
+            source.Parameters.Waveform = signals[c.Id] = new LiveSignal(spec, powerOn);
+        }
+        return signals;
     }
 
     private void SetResistance(string element, double resistance)
@@ -250,36 +276,15 @@ public sealed class CircuitSimulation : IDisposable
 
     public void Dispose() => _run.Dispose();
 
-    /// <summary>A pot or switch: the resistors it became in the netlist and their values at a position.</summary>
-    private sealed record Control(Func<double, (string Element, double Resistance)[]> Resistances);
+    /// <summary>An input device, and the SPICE name its resistors start with.</summary>
+    private sealed record Control(string Name, InputDevice Device);
 
     private static Dictionary<ComponentId, Control> Controls(Project project)
     {
         var controls = new Dictionary<ComponentId, Control>();
         foreach (var c in project.Schematic.Components)
         {
-            var part = project.FindPart(c.PartId);
-            var spice = part?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice;
-            var name = SpiceNetlistExporter.Prefixed('R', c.Designator);
-            switch (spice?.Kind)
-            {
-                case SpiceKind.Potentiometer:
-                    var total = ValueText.Parse(c.Value, Unit.Ohm) ?? ValueText.Parse(part!.DefaultValue, Unit.Ohm) ?? 10e3;
-                    controls[c.Id] = new(p =>
-                    {
-                        var (a, b) = SpiceNetlistExporter.PotHalves(total, p);
-                        return [(name + "_A", a), (name + "_B", b)];
-                    });
-                    break;
-                case SpiceKind.Switch when spice.Pins.Length == 2:
-                    controls[c.Id] = new(p => [(name, p >= 0.5 ? SpiceNetlistExporter.SwitchClosed : SpiceNetlistExporter.SwitchOpen)]);
-                    break;
-                case SpiceKind.Switch:
-                    controls[c.Id] = new(p => [
-                        (name + "_1", p >= 0.5 ? SpiceNetlistExporter.SwitchOpen : SpiceNetlistExporter.SwitchClosed),
-                        (name + "_3", p >= 0.5 ? SpiceNetlistExporter.SwitchClosed : SpiceNetlistExporter.SwitchOpen)]);
-                    break;
-            }
+            if (InputDevice.Of(project, c) is { } device) controls[c.Id] = new(SpiceNetlistExporter.Prefixed('R', c.Designator), device);
         }
         return controls;
     }

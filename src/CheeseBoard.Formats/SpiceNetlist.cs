@@ -37,10 +37,17 @@ public sealed class SpiceNetlistExporter : IExporter
     /// For a run from power-on: the seconds the DC supplies take to come up from 0. A supply that is there at once, with
     /// every capacitor empty, is a step some circuits (direct-coupled stages) have no solution for. 0 leaves them plain DC.
     /// </param>
-    public static SpiceNetlist Write(Project project, string analysis = ".op", double supplyRise = 0) => new Writer(project, analysis, supplyRise).Write();
+    /// <param name="tieIslands">
+    /// Whether a part of the circuit that nothing connects to ground (a switch's unused pole, a transformer's open
+    /// secondary) gets a path there of 1 TΩ: without one a simulator refuses the whole circuit.
+    /// </param>
+    public static SpiceNetlist Write(Project project, string analysis = ".op", double supplyRise = 0, bool tieIslands = false) =>
+        new Writer(project, analysis, supplyRise, tieIslands).Write();
 
-    private sealed class Writer(Project project, string analysis, double supplyRise)
+    private sealed class Writer(Project project, string analysis, double supplyRise, bool tieIslands)
     {
+        // Nodes joined by something that carries a direct current.
+        private readonly List<(string A, string B)> _joined = [];
         private readonly StringBuilder _elements = new();
         private readonly List<string> _models = [];
         private readonly HashSet<string> _modelNames = new(StringComparer.OrdinalIgnoreCase);
@@ -58,6 +65,7 @@ public sealed class SpiceNetlistExporter : IExporter
                 Element(c);
             }
             var rails = Rails(netNodes);
+            if (tieIslands && netNodes.ContainsKey("GND")) TieIslands();
 
             var sb = new StringBuilder();
             sb.Append("* ").Append(project.Name).Append(" (exported by CheeseBoard)\n");
@@ -95,16 +103,14 @@ public sealed class SpiceNetlistExporter : IExporter
         private void Element(SchematicComponent c)
         {
             var part = project.FindPart(c.PartId);
-            // Files from before parts knew their SPICE mapping: take it from the built-in part of the same id.
-            var spice = part?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice;
+            var spice = project.SpiceOf(c);
             if (part is null || spice is null || spice.Kind == SpiceKind.None)
             {
                 _elements.Append($"* {c.Designator} ({part?.Name ?? c.PartId}) is not simulated\n");
                 return;
             }
             string[] Nodes(IEnumerable<string> pinNames) => [.. pinNames.Select(name => Node(c, part, name))];
-            PinRef[] Pins(IEnumerable<string> pinNames) =>
-                [.. pinNames.Select(name => new PinRef(c.Id, part.Symbol.Pins.FirstOrDefault(p => p.Name == name)?.Number ?? name))];
+            PinRef[] Pins(IEnumerable<string> pinNames) => [.. pinNames.Select(name => PinOf(c, part, name))];
             var n = Nodes(spice.Pins);
             var pins = Pins(spice.Pins);
             var name = c.Designator;
@@ -145,22 +151,8 @@ public sealed class SpiceNetlistExporter : IExporter
                 case SpiceKind.SignalSource:
                     Two('V', Signal(c));
                     break;
-                case SpiceKind.Potentiometer:
-                    Potentiometer(c, part, n);
-                    Pinned(Prefixed('R', name) + "_A", CurrentKind.TwoTerminal, [pins[0], pins[1]]);
-                    Pinned(Prefixed('R', name) + "_B", CurrentKind.TwoTerminal, [pins[1], pins[2]]);
-                    break;
-                case SpiceKind.Switch:
-                    Switch(c, n);
-                    if (n.Length == 2)
-                    {
-                        Pinned(Prefixed('R', name), CurrentKind.TwoTerminal, pins);
-                    }
-                    else
-                    {
-                        Pinned(Prefixed('R', name) + "_1", CurrentKind.TwoTerminal, [pins[0], pins[1]]);
-                        Pinned(Prefixed('R', name) + "_3", CurrentKind.TwoTerminal, [pins[0], pins[2]]);
-                    }
+                case SpiceKind.Potentiometer or SpiceKind.Switch or SpiceKind.LightResistor or SpiceKind.Thermistor:
+                    Input(c, part, spice);
                     break;
                 case SpiceKind.Transformer:
                     Transformer(c, n);
@@ -185,6 +177,9 @@ public sealed class SpiceNetlistExporter : IExporter
             }
         }
 
+        private static PinRef PinOf(SchematicComponent c, Part part, string pinName) =>
+            new(c.Id, part.Symbol.Pins.FirstOrDefault(p => p.Name == pinName)?.Number ?? pinName);
+
         private string Node(SchematicComponent c, Part part, string pinName)
         {
             var number = part.Symbol.Pins.FirstOrDefault(p => p.Name == pinName)?.Number ?? pinName;
@@ -193,8 +188,42 @@ public sealed class SpiceNetlistExporter : IExporter
 
         private void Pinned(string element, CurrentKind kind, PinRef[] pins) => _elementPins[element] = new(kind, [.. pins]);
 
-        private void Line(string name, IEnumerable<string> nodes, string value) =>
+        private void Line(string name, string[] nodes, string value)
+        {
             _elements.Append(name).Append(' ').Append(string.Join(' ', nodes)).Append(' ').Append(value).Append('\n');
+            // A capacitor and a MOSFET's gate pass none; a subcircuit does not say, so its nodes count as apart.
+            (int, int)[] joins = name[0] switch
+            {
+                'C' or 'X' => [],
+                'M' => [(0, 2)],
+                'Q' or 'J' => [(0, 1), (1, 2)],
+                _ => [(0, 1)],
+            };
+            foreach (var (a, b) in joins) _joined.Add((nodes[a], nodes[b]));
+            foreach (var node in nodes) _joined.Add((node, node));
+        }
+
+        private void TieIslands()
+        {
+            var islands = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string Root(string node)
+            {
+                while (islands.TryGetValue(node, out var up) && up != node) node = up;
+                return node;
+            }
+            foreach (var (a, b) in _joined)
+            {
+                var (from, to) = (Root(a), Root(b));
+                // Ground is always the root of its own.
+                if (to == "0") (from, to) = (to, from);
+                islands[to] = islands[from] = from;
+            }
+            var count = 0;
+            foreach (var node in islands.Keys.Where(n => n != "0" && Root(n) == n).Order(StringComparer.Ordinal))
+            {
+                _elements.Append($"R_ISLAND{++count} {node} 0 1T\n");
+            }
+        }
 
         /// <summary>The component's value as a SPICE number, or the part's default (with a warning) if it is not one.</summary>
         private string Number(SchematicComponent c, Part part, Unit unit)
@@ -292,35 +321,24 @@ public sealed class SpiceNetlistExporter : IExporter
             };
         }
 
-        private void Potentiometer(SchematicComponent c, Part part, string[] n)
+        /// <summary>What a person operates: the resistors it is in the position it starts in.</summary>
+        private void Input(SchematicComponent c, Part part, SpiceModel spice)
         {
-            var total = ValueText.Parse(c.Value, Unit.Ohm) ?? ValueText.Parse(part.DefaultValue, Unit.Ohm) ?? 10e3;
-            var (a, b) = PotHalves(total, Position(c, 0.5));
-            Line(Prefixed('R', c.Designator) + "_A", [n[0], n[1]], ValueText.FormatSpice(a));
-            Line(Prefixed('R', c.Designator) + "_B", [n[1], n[2]], ValueText.FormatSpice(b));
-        }
-
-        private double Position(SchematicComponent c, double fallback)
-        {
-            if (!c.Properties.TryGetValue("position", out var text)) return fallback;
-            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) && p is >= 0 and <= 1) return p;
-            _warnings.Add($"{c.Designator}: position \"{text}\" is not between 0 and 1; used {F(fallback)}");
-            return fallback;
-        }
-
-        private void Switch(SchematicComponent c, string[] n)
-        {
-            // Closed is 1 mΩ, open 1 GΩ (an open switch must not leave a node floating).
-            var position = c.Properties.TryGetValue("position", out var p) ? p.Trim() : "";
-            if (n.Length == 2)
+            var device = InputDevice.Of(part, spice, c)!;
+            if (device.Problem is { } problem) _warnings.Add($"{c.Designator}: {problem}");
+            var readable = spice.Kind switch
             {
-                var closed = position is not ("off" or "open" or "0");
-                Line(Prefixed('R', c.Designator), n, closed ? "1m" : "1G");
-                return;
+                SpiceKind.Potentiometer => PotValue.TryParse(c.Value, out _),
+                SpiceKind.LightResistor or SpiceKind.Thermistor => ValueText.TryParse(c.Value, Unit.Ohm, out _),
+                _ => true,
+            };
+            if (!readable) _warnings.Add($"{c.Designator}: \"{c.Value}\" is not a value in Ω; used {part.DefaultValue}");
+            foreach (var r in device.At(device.Start))
+            {
+                var name = Prefixed('R', c.Designator) + r.Suffix;
+                Line(name, [Node(c, part, r.PinA), Node(c, part, r.PinB)], ValueText.FormatSpice(r.Ohms));
+                Pinned(name, CurrentKind.TwoTerminal, [PinOf(c, part, r.PinA), PinOf(c, part, r.PinB)]);
             }
-            var toThird = position == "3";
-            Line(Prefixed('R', c.Designator) + "_1", [n[0], n[1]], toThird ? "1G" : "1m");
-            Line(Prefixed('R', c.Designator) + "_3", [n[0], n[2]], toThird ? "1m" : "1G");
         }
 
         private void Transformer(SchematicComponent c, string[] n)
@@ -358,6 +376,7 @@ public sealed class SpiceNetlistExporter : IExporter
                     continue;
                 }
                 sb.Append($"V_{node} {node} 0 {Supply(ValueText.FormatSpice(volts))}\n");
+                _joined.Add((node, "0"));
             }
             return sb.ToString();
         }
@@ -369,7 +388,7 @@ public sealed class SpiceNetlistExporter : IExporter
             foreach (var c in project.Schematic.Components)
             {
                 var part = project.FindPart(c.PartId);
-                var spice = part?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice;
+                var spice = project.SpiceOf(c);
                 if (part is null || spice?.Kind is not (SpiceKind.VoltageSource or SpiceKind.SignalSource)) continue;
                 Net? NetOf(string pinName) =>
                     part.Symbol.Pins.FirstOrDefault(p => p.Name == pinName) is { } pin ? _netlist.NetOf(new PinRef(c.Id, pin.Number)) : null;
@@ -379,21 +398,6 @@ public sealed class SpiceNetlistExporter : IExporter
             return driven;
         }
     }
-
-    /// <summary>
-    /// The two halves of a pot (pin 1 to the wiper, the wiper to pin 3) at a position from 0 to 1. The ends of the track
-    /// keep a little resistance so neither half is a short.
-    /// </summary>
-    public static (double A, double B) PotHalves(double total, double position)
-    {
-        var min = Math.Max(total * 1e-4, 1e-3);
-        return (Math.Max(total * position, min), Math.Max(total * (1 - position), min));
-    }
-
-    /// <summary>A closed switch's resistance; an open one is <see cref="SwitchOpen"/> (never infinite: no floating nodes).</summary>
-    public const double SwitchClosed = 1e-3;
-
-    public const double SwitchOpen = 1e9;
 
     /// <summary>A SPICE element name: the designator, with the element letter in front unless it already starts with it.</summary>
     public static string Prefixed(char letter, string designator)
