@@ -350,7 +350,8 @@ public static class Autorouter
                     var stepCost = 1.0 + (dir != 4 && dir != d ? _options.TurnCost : 0);
                     Relax(state, qi * 5 + d, g[state] + stepCost, false, g, cameFrom, viaJumper, closed, open, goals);
                 }
-                if (_options.AllowJumpers && !_noJumperEnd[hole] && !jumperEnd[hole])
+                // Not one jumper straight after another: both would end in this hole.
+                if (_options.AllowJumpers && !viaJumper[state] && !_noJumperEnd[hole] && !jumperEnd[hole])
                 {
                     for (var d = 0; d < 4; ++d)
                     {

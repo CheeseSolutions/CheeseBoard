@@ -23,6 +23,8 @@ public static partial class Footprints
     public static IReadOnlyList<Footprint> Presets { get; } =
     [
         .. new[] { 3, 4, 5, 6 }.Select(n => Axial(n)),
+        Axial(5, AxialKind.Resistor, 9, 3.2),
+        Axial(6, AxialKind.Resistor, 11.9, 4.5),
         AxialStanding(1),
         Axial(4, AxialKind.GlassDiode, 3.5, 1.8),
         Axial(5, AxialKind.Diode, 5.2, 2.7),
@@ -30,15 +32,23 @@ public static partial class Footprints
         Radial(1, 4, RadialKind.Ceramic),
         Radial(2, 5, RadialKind.Ceramic),
         Radial(2, 7.2, RadialKind.Film),
+        Radial(2, 7.2, RadialKind.Film, 6),
         Radial(3, 10, RadialKind.Film),
+        Radial(4, 13, RadialKind.Film, 6),
+        Radial(6, 18, RadialKind.Film, 7),
         Radial(1, 5, RadialKind.Electrolytic),
         Radial(1, 6.3, RadialKind.Electrolytic),
         Radial(2, 8, RadialKind.Electrolytic),
         Radial(2, 10, RadialKind.Electrolytic),
+        Radial(2, 13, RadialKind.Electrolytic),
+        Radial(3, 16, RadialKind.Electrolytic),
+        Radial(3, 18, RadialKind.Electrolytic),
         Led(3),
         Led(5),
         To92(),
         To220(),
+        To126(),
+        Bridge(),
         .. new[] { 8, 14, 16 }.Select(n => Dip(n)),
         Potentiometer(),
         PanelPot(1),
@@ -98,12 +108,12 @@ public static partial class Footprints
             SpiceKind.LightResistor => "ldr-5",
             SpiceKind.Thermistor => "radial-c-2-d5",
             SpiceKind.Capacitor when id.Contains("polarized", StringComparison.Ordinal) => ElectrolyticFor(component.Value),
-            SpiceKind.Capacitor => ValueText.Parse(component.Value, Unit.Farad) is { } f && f < 1e-9 ? "radial-c-1-d4" : "radial-film-2-w7.2",
+            SpiceKind.Capacitor => ValueText.Parse(component.Value, Unit.Farad) is { } f && f < 1e-9 ? "radial-c-1-d4" : FilmFor(component.Value),
             SpiceKind.Inductor => "axial-r-4",
             SpiceKind.Transformer => "transformer-ei-8x6",
             SpiceKind.Diode => "axial-d-5-5.2x2.7",
             SpiceKind.Bjt or SpiceKind.Jfet or SpiceKind.Mosfet =>
-                value.StartsWith("TIP", StringComparison.Ordinal) || value.StartsWith("IRF", StringComparison.Ordinal) || value.StartsWith("BD", StringComparison.Ordinal) ? "to220" : "to92",
+                PackageFor(value),
             SpiceKind.VoltageSource or SpiceKind.SignalSource => "wires-2:+,-",
             SpiceKind.Switch when spice!.Momentary => "tactile-6mm",
             SpiceKind.Switch when pins == 2 => "wires-2",
@@ -132,13 +142,32 @@ public static partial class Footprints
         return last is >= 4 and <= 40 ? $"dip-{Math.Max(8, last + last % 2)}-w{(last >= 24 ? 6 : 3)}" : null;
     }
 
-    // Electrolytics grow with capacitance (at 25 V): 5 mm up to 10 µF, 6.3 mm to 100 µF, 8 mm to 470 µF, then 10 mm.
+    // Small BD types (BD135 to BD140, BD233 to BD238) are TO-126, the others and the power families TO-220.
+    private static string PackageFor(string value) => value switch
+    {
+        _ when SmallBd().IsMatch(value) => "to126",
+        _ when PowerPart().IsMatch(value) => "to220",
+        _ => "to92",
+    };
+
+    // Box capacitors on 5 mm leads get thicker up to 1 µF; above it they are longer.
+    private static string FilmFor(string value) => ValueText.Parse(value, Unit.Farad) switch
+    {
+        null or <= 230e-9 => "radial-film-2-w7.2",
+        <= 1.05e-6 => "radial-film-2-w7.2x6",
+        _ => "radial-film-4-w13x6",
+    };
+
+    // Electrolytics grow with capacitance (at 25 V): 5 mm up to 10 µF, 6.3 mm to 100 µF, 8 mm to 470 µF, 10 mm to
+    // 1000 µF, 13 mm to 2200 µF, then 16 mm.
     private static string ElectrolyticFor(string value) => ValueText.Parse(value, Unit.Farad) switch
     {
         null or <= 10.5e-6 => "radial-cp-1-d5",
         <= 105e-6 => "radial-cp-1-d6.3",
         <= 500e-6 => "radial-cp-2-d8",
-        _ => "radial-cp-2-d10",
+        <= 1100e-6 => "radial-cp-2-d10",
+        <= 2300e-6 => "radial-cp-2-d13",
+        _ => "radial-cp-3-d16",
     };
 
     private static Footprint? Generate(string id)
@@ -146,7 +175,7 @@ public static partial class Footprints
         if (Presets.FirstOrDefault(p => p.Id == id) is { } preset) return preset;
         if (id.StartsWith(CustomFootprint.Prefix, StringComparison.Ordinal)) return CustomFootprint.Parse(id);
         Match m;
-        if ((m = AxialResistor().Match(id)).Success) return Axial(I(m, 1));
+        if ((m = AxialResistor().Match(id)).Success) return m.Groups[2].Success ? Axial(I(m, 1), AxialKind.Resistor, D(m, 2), D(m, 3)) : Axial(I(m, 1));
         if ((m = AxialStandingId().Match(id)).Success)
         {
             var kind = m.Groups[1].Value switch { "r" => AxialKind.Resistor, "dg" => AxialKind.GlassDiode, _ => AxialKind.Diode };
@@ -156,7 +185,7 @@ public static partial class Footprints
         if ((m = RadialId().Match(id)).Success)
         {
             var kind = m.Groups[1].Value switch { "cp" => RadialKind.Electrolytic, "c" => RadialKind.Ceramic, _ => RadialKind.Film };
-            return Radial(I(m, 2), D(m, 3), kind);
+            return Radial(I(m, 2), D(m, 3), kind, m.Groups[4].Success ? D(m, 4) : 0);
         }
         if ((m = LedId().Match(id)).Success) return Led(D(m, 1));
         if ((m = DipId().Match(id)).Success && I(m, 1) is >= 2 and <= 64 && I(m, 1) % 2 == 0) return Dip(I(m, 1), I(m, 2));
@@ -173,6 +202,8 @@ public static partial class Footprints
         {
             "to92" => To92(),
             "to220" => To220(),
+            "to126" => To126(),
+            "bridge-kbp" => Bridge(),
             "trimpot-inline" => Potentiometer(),
             "tactile-6mm" => TactileSwitch(),
             "pot-16mm" => PanelPot(1),
@@ -192,7 +223,7 @@ public static partial class Footprints
 
     private static double D(Match m, int group) => double.Parse(m.Groups[group].Value, CultureInfo.InvariantCulture);
 
-    [GeneratedRegex(@"^axial-r-(\d{1,2})$")]
+    [GeneratedRegex(@"^axial-r-(\d{1,2})(?:-([\d.]+)x([\d.]+))?$")]
     private static partial Regex AxialResistor();
 
     [GeneratedRegex(@"^axial-(r|d|dg)-standing-(\d{1,2})$")]
@@ -201,8 +232,14 @@ public static partial class Footprints
     [GeneratedRegex(@"^axial-(d|dg)-(\d{1,2})-([\d.]+)x([\d.]+)$")]
     private static partial Regex AxialDiode();
 
-    [GeneratedRegex(@"^radial-(cp|c|film)-(\d{1,2})-[dw]([\d.]+)$")]
+    [GeneratedRegex(@"^radial-(cp|c|film)-(\d{1,2})-[dw]([\d.]+)(?:x([\d.]+))?$")]
     private static partial Regex RadialId();
+
+    [GeneratedRegex("^BD(13[5-9]|140|23[3-8])")]
+    private static partial Regex SmallBd();
+
+    [GeneratedRegex(@"^(TIP|IRF|IRL|MJE|BD\d|BUZ|LM317|LM337|LM78|LM79|78\d\d|79\d\d|L78\d|L79\d|LM1117)")]
+    private static partial Regex PowerPart();
 
     [GeneratedRegex(@"^led-([\d.]+)$")]
     private static partial Regex LedId();

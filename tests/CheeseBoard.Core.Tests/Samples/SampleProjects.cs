@@ -60,7 +60,7 @@ internal static class SampleProjects
         };
         var layout = Layout.Create("Perfboard", board);
         project = project.WithLayout(layout);
-        var options = new AutoLayoutOptions { Workers = 1, MaxRounds = 4, TimeLimit = TimeSpan.FromMinutes(5) };
+        var options = new AutoLayoutOptions { Workers = 1, MaxRounds = 24, TimeLimit = TimeSpan.FromMinutes(5) };
         var result = AutoLayout.Run(project, layout.Id, options);
         project = LayoutEdits.SetPlacements(layout.Id, result.Placements).Apply(project);
         return LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires).Apply(project);
