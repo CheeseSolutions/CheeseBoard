@@ -31,9 +31,15 @@ public sealed class SpiceNetlistExporter : IExporter
     /// The netlist with another analysis than <c>.op</c> (the simulator uses <c>.tran</c>), and the SPICE node each net
     /// became.
     /// </summary>
-    public static SpiceNetlist Write(Project project, string analysis = ".op") => new Writer(project, analysis).Write();
+    /// <param name="project">The schematic.</param>
+    /// <param name="analysis">The analysis line.</param>
+    /// <param name="supplyRise">
+    /// For a run from power-on: the seconds the DC supplies take to come up from 0. A supply that is there at once, with
+    /// every capacitor empty, is a step some circuits (direct-coupled stages) have no solution for. 0 leaves them plain DC.
+    /// </param>
+    public static SpiceNetlist Write(Project project, string analysis = ".op", double supplyRise = 0) => new Writer(project, analysis, supplyRise).Write();
 
-    private sealed class Writer(Project project, string analysis)
+    private sealed class Writer(Project project, string analysis, double supplyRise)
     {
         private readonly StringBuilder _elements = new();
         private readonly List<string> _models = [];
@@ -134,7 +140,7 @@ public sealed class SpiceNetlistExporter : IExporter
                     Pinned(Prefixed('M', name), CurrentKind.Mosfet, pins);
                     break;
                 case SpiceKind.VoltageSource:
-                    Two('V', "DC " + Number(c, part, Unit.Volt));
+                    Two('V', Supply(Number(c, part, Unit.Volt)));
                     break;
                 case SpiceKind.SignalSource:
                     Two('V', Signal(c));
@@ -269,13 +275,17 @@ public sealed class SpiceNetlistExporter : IExporter
             return name.Length > 0 ? name : "DEFAULT_" + type;
         }
 
+        // PULSE from 0 to the voltage, staying there for good (the simulator ends at 1e9 s).
+        private string Supply(string volts) =>
+            supplyRise > 0 ? $"DC {volts} PULSE(0 {volts} 0 {F(supplyRise)} {F(supplyRise)} 1e10 2e10)" : $"DC {volts}";
+
         private string Signal(SchematicComponent c)
         {
             if (!SignalSpec.TryParse(c.Value, out var s)) _warnings.Add($"{c.Designator}: \"{c.Value}\" is not a signal (like sine 100mV 1kHz); used {SignalSpec.Default.Amplitude * 1000} mV at 1 kHz");
             var (o, a, period) = (F(s.Offset), F(s.Amplitude), 1 / s.Frequency);
             return s.Waveform switch
             {
-                Waveform.Dc => $"DC {F(s.Offset + s.Amplitude)}",
+                Waveform.Dc => Supply(F(s.Offset + s.Amplitude)),
                 Waveform.Square => $"DC {o} PULSE({F(s.Offset - s.Amplitude)} {F(s.Offset + s.Amplitude)} 0 1n 1n {F(period / 2)} {F(period)})",
                 Waveform.Triangle => $"DC {o} PULSE({F(s.Offset - s.Amplitude)} {F(s.Offset + s.Amplitude)} 0 {F(period / 2)} {F(period / 2)} 1p {F(period)})",
                 _ => $"DC {o} SIN({o} {a} {F(s.Frequency)})",
@@ -347,7 +357,7 @@ public sealed class SpiceNetlistExporter : IExporter
                     _warnings.Add($"supply {net} does not name a voltage (like +9V): connect a voltage source to it");
                     continue;
                 }
-                sb.Append($"V_{node} {node} 0 DC {ValueText.FormatSpice(volts)}\n");
+                sb.Append($"V_{node} {node} 0 {Supply(ValueText.FormatSpice(volts))}\n");
             }
             return sb.ToString();
         }

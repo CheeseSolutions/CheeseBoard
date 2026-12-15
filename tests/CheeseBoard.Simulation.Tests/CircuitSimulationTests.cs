@@ -138,6 +138,51 @@ public sealed class CircuitSimulationTests
         Assert.InRange(sim.Voltage(top), 8.95, 9.01);
     }
 
+    [Theory]
+    [InlineData("J201", 0.9e-3, false)]
+    [InlineData("2N5457", 2.1e-3, false)]
+    [InlineData("MPF102", 11.8e-3, false)]
+    [InlineData("J175", 36e-3, true)]
+    [InlineData("NOSUCHJFET", 4e-3, false)]
+    public void A_JFET_with_its_gate_at_its_source_conducts_its_IDSS(string model, double idss, bool pChannel)
+    {
+        // With RD or RS in its model SpiceSharp's JFET conducts nothing: this catches it for every model we ship.
+        var history = new History(Project.Empty);
+        var v1 = Place(history, BuiltInParts.Battery(), "V1", "5V", 0);
+        var j1 = Place(history, BuiltInParts.Jfet(pChannel), "J1", model, 20);
+        Connect(history, "DRAIN", (v1, pChannel ? "-" : "+"), (j1, "D"));
+        Connect(history, "GND", (v1, pChannel ? "+" : "-"), (j1, "S"), (j1, "G"));
+        using var sim = CircuitSimulation.Start(history.Current);
+        sim.AdvanceTo(1e-4);
+        var drain = sim.PinCurrents().Single(p => p.Key.Component == j1 && p.Key.Pin == history.Current.PartOf(history.Current.Schematic.Find(j1)!).Symbol.Pins.Single(x => x.Name == "D").Number).Value;
+        Assert.InRange(Math.Abs(drain), idss * 0.9, idss * 1.1);
+    }
+
+    [Fact]
+    public void A_direct_coupled_oscillator_starts_from_power_on()
+    {
+        // A gain stage straight into an emitter follower, three RC sections back to its base: with a supply that is
+        // there at once the solver finds no first step.
+        var history = new History(Project.Empty);
+        var x = 0;
+        ComponentId Add(Part part, string designator, string value) => Place(history, part, designator, value, x += 20);
+        var v1 = Add(BuiltInParts.Battery(), "V1", "9V");
+        var (q1, q2) = (Add(BuiltInParts.Bjt(pnp: false), "Q1", "BC547B"), Add(BuiltInParts.Bjt(pnp: false), "Q2", "BC547B"));
+        var (r1, r2, r3) = (Add(BuiltInParts.Resistor(), "R1", "35k"), Add(BuiltInParts.Resistor(), "R2", "22k"), Add(BuiltInParts.Resistor(), "R3", "10k"));
+        var (r4, r5) = (Add(BuiltInParts.Resistor(), "R4", "56k"), Add(BuiltInParts.Resistor(), "R5", "3.3M"));
+        var (c1, c2, c3) = (Add(BuiltInParts.Capacitor(), "C1", "680n"), Add(BuiltInParts.Capacitor(), "C2", "680n"), Add(BuiltInParts.Capacitor(), "C3", "680n"));
+        Connect(history, "VCC", (v1, "+"), (r3, "1"), (q2, "C"));
+        Connect(history, "COLLECTOR", (r3, "2"), (q1, "C"), (q2, "B"), (r5, "1"));
+        Connect(history, "BASE", (q1, "B"), (r5, "2"), (c3, "2"));
+        Connect(history, "LFO", (q2, "E"), (r4, "1"), (c1, "1"));
+        Connect(history, "ONE", (c1, "2"), (r1, "1"), (c2, "1"));
+        Connect(history, "TWO", (c2, "2"), (r2, "1"), (c3, "1"));
+        Connect(history, "GND", (v1, "-"), (q1, "E"), (r1, "2"), (r2, "2"), (r4, "2"));
+        using var sim = CircuitSimulation.Start(history.Current, new SimulationSettings(50e-6, PowerOn: true));
+        var (min, max) = Swing(sim, "LFO", 2, 3, 1e-3);
+        Assert.True(max - min > 4, $"the LFO swings {min:0.00}..{max:0.00} V");
+    }
+
     [Fact]
     public void A_circuit_without_ground_is_refused_with_a_reason()
     {

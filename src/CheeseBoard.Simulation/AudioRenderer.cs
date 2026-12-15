@@ -15,8 +15,11 @@ public static class AudioRenderer
 {
     public const int SampleRate = 48000;
 
-    /// <summary>Simulated before recording, as the live simulation does: oscillators start, coupling capacitors settle.</summary>
-    public const double WarmUp = 0.3;
+    /// <summary>
+    /// Simulated before recording: oscillators start and coupling capacitors settle. Longer than the live simulation's,
+    /// as a circuit still finding its bias can be heard (the vibrato sample wobbles far too much in its first second).
+    /// </summary>
+    public const double WarmUp = 1;
 
     /// <summary>The corner of the high-pass that takes out the DC and slow drift, in hertz: below hearing.</summary>
     private const double HighPass = 10;
