@@ -30,10 +30,10 @@ public static partial class SpiceLibrary
             var model = new EmbeddedModel(d.Name, WithNeeded(d, definitions));
             var part = d.Type switch
             {
-                "NPN" or "PNP" => BuiltInParts.Bjt(d.Type == "PNP"),
-                "NJF" or "PJF" => BuiltInParts.Jfet(d.Type == "PJF"),
-                "NMOS" => BuiltInParts.Mosfet(),
-                "PMOS" => BuiltInParts.Mosfet(pChannel: true),
+                "NPN" or "PNP" => BuiltInParts.Bjt(d.Type == "PNP", Pinouts.Find(SpiceKind.Bjt, d.Name) ?? "EBC"),
+                "NJF" or "PJF" => BuiltInParts.Jfet(d.Type == "PJF", Pinouts.Find(SpiceKind.Jfet, d.Name) ?? "DSG"),
+                "NMOS" => BuiltInParts.Mosfet(Pinouts.Find(SpiceKind.Mosfet, d.Name) ?? "SGD"),
+                "PMOS" => BuiltInParts.Mosfet(Pinouts.Find(SpiceKind.Mosfet, d.Name) ?? "DGS", pChannel: true),
                 "D" => BuiltInParts.Diode(BuiltInParts.DiodeKind.Rectifier),
                 "SUBCKT" => ForSubcircuit(d.Nodes),
                 _ => null,

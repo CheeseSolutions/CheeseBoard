@@ -43,6 +43,7 @@ public sealed partial class SchematicEditor : ObservableObject
     private bool _dragging;
     private Point? _rubberStart;
     private bool _wireHorizontalFirst = true;
+    private bool _wirePlain;
 
     public SchematicEditor(Project project)
     {
@@ -278,7 +279,8 @@ public sealed partial class SchematicEditor : ObservableObject
 
     public void PointerMoved(Point world)
     {
-        Cursor = world.Snap(Grid);
+        // The wire's preview ends where the click would put it.
+        Cursor = (Tool == SchematicTool.Wire ? SchematicGeometry.ConnectionAt(Project, world, Grid / 2) : null) ?? world.Snap(Grid);
         if (_turning is { } turning && LiveControls is { } live)
         {
             // Dragging up turns it up, like the slider; world y grows downwards.
@@ -391,7 +393,9 @@ public sealed partial class SchematicEditor : ObservableObject
                 SelectTool(SchematicTool.Power);
                 return true;
             case "Space" or "OemQuestion" when Tool == SchematicTool.Wire:
+                // The first flip takes the corner as it is asked for, even over something.
                 _wireHorizontalFirst = !_wireHorizontalFirst;
+                _wirePlain = true;
                 Invalidate();
                 return true;
             case "Z" when control && modifiers.HasFlag(EditorModifiers.Shift):
@@ -490,8 +494,9 @@ public sealed partial class SchematicEditor : ObservableObject
         else Do(Combine("Rotate", SchematicEdits.Rotate(Selection.Components), SchematicEdits.RotateLabels(labels)));
     }
 
-    /// <summary>The corner of the L-shaped wire from the wire start to the cursor.</summary>
-    public Point WireCorner(Point start, Point end) => _wireHorizontalFirst ? new(end.X, start.Y) : new(start.X, end.Y);
+    /// <summary>The points of the wire from its start to the cursor: an L, round what is in its way unless its corner was flipped by hand.</summary>
+    public ImmutableArray<Point> WirePath(Point start, Point end) =>
+        _wirePlain ? WirePaths.Corner(start, end, _wireHorizontalFirst) : WirePaths.Find(Project, start, end, _wireHorizontalFirst, Grid);
 
     /// <summary>The single selected component, or null.</summary>
     public SchematicComponent? SelectedComponent =>
@@ -573,6 +578,7 @@ public sealed partial class SchematicEditor : ObservableObject
                 // Pressing a pin end starts a wire there.
                 SelectTool(SchematicTool.Wire);
                 WireStart = pin.At;
+                _wirePlain = false;
                 Cursor = pin.At;
                 UpdateHint();
                 return;
@@ -609,31 +615,25 @@ public sealed partial class SchematicEditor : ObservableObject
     {
         if (WireStart is not { } start)
         {
-            WireStart = SnapToPin(world, tolerance) ?? Cursor;
+            WireStart = SchematicGeometry.ConnectionAt(Project, world, tolerance) ?? Cursor;
+            _wirePlain = false;
             UpdateHint();
             return;
         }
-        var end = SnapToPin(world, tolerance) ?? Cursor;
+        var end = SchematicGeometry.ConnectionAt(Project, world, tolerance) ?? Cursor;
         if (end == start)
         {
             if (clicks > 1) WireStart = null;
             UpdateHint();
             return;
         }
-        var corner = WireCorner(start, end);
-        Do(new Edit("Add wire", p =>
-        {
-            if (corner != start) p = SchematicEdits.AddWire(start, corner, ElementId.New()).Apply(p);
-            if (corner != end) p = SchematicEdits.AddWire(corner, end, ElementId.New()).Apply(p);
-            return p;
-        }));
+        var path = WirePath(start, end);
+        Do(Combine("Add wire", [.. path.Skip(1).Select((to, i) => SchematicEdits.AddWire(path[i], to, ElementId.New()))]));
+        _wirePlain = false;
         // A wire ends by itself on anything it connects to (a pin, a wire, a label); otherwise it continues.
         WireStart = clicks > 1 || EndsOnSomething(end, start) ? null : end;
         UpdateHint();
     }
-
-    private Point? SnapToPin(Point world, long tolerance) =>
-        SchematicGeometry.HitTest(Project, world, tolerance) is PinHit pin ? pin.At : null;
 
     private bool EndsOnSomething(Point end, Point start)
     {

@@ -24,6 +24,8 @@ namespace CheeseBoard.Core.Checks;
 /// <item>ERC012 a supply's name is not a voltage and nothing drives it</item>
 /// <item>ERC013 a component is not annotated (R?)</item>
 /// <item>ERC014 a label or supply connects to no pin</item>
+/// <item>ERC015 all of a part's pins are on one net</item>
+/// <item>ERC016 a transistor's leads are in another order than its part number has them</item>
 /// </list>
 /// Missing simulation models are reported by the SPICE export, which knows the model library.
 /// </summary>
@@ -41,6 +43,7 @@ public sealed class Erc : ICheck
         return [
             .. UnconnectedPins(c), .. SinglePinNets(c), .. DanglingWires(c), .. SeveralOutputs(c), .. JoinedNames(c),
             .. Sources(c), .. UnsuppliedPowerPins(c), .. Values(c), .. Designators(c), .. Ground(c), .. Supplies(c), .. LoneNames(c),
+            .. Shorted(c), .. LeadOrders(c),
         ];
     }
 
@@ -192,6 +195,29 @@ public sealed class Erc : ICheck
             {
                 yield return At(Severity.Warning, "ERC007", $"{component.Designator} is {component.Value} but drives {rail}", at, component.Id);
             }
+        }
+    }
+
+    // A wire drawn over a part joins its leads, and the part then does nothing. Sources have ERC006.
+    private static IEnumerable<Diagnostic> Shorted(Context c)
+    {
+        foreach (var component in c.Schematic.Components)
+        {
+            if (c.Project.FindPart(component.PartId) is not { Symbol.Pins.Length: > 1 } part) continue;
+            if (c.Spice(component)?.Kind is null or SpiceKind.None or SpiceKind.VoltageSource or SpiceKind.SignalSource) continue;
+            var first = c.Netlist.NetOf(new PinRef(component.Id, part.Symbol.Pins[0].Number));
+            if (first is null || part.Symbol.Pins.Any(p => c.Netlist.NetOf(new PinRef(component.Id, p.Number)) != first)) continue;
+            yield return At(Severity.Warning, "ERC015", $"{component.Designator} is shorted: all its pins are on {first.Name}", component.Placement.Offset, component.Id);
+        }
+    }
+
+    private static IEnumerable<Diagnostic> LeadOrders(Context c)
+    {
+        foreach (var component in c.Schematic.Components)
+        {
+            if (c.Project.FindPart(component.PartId) is not { Spice: { } spice } part || Pinouts.PinoutOf(part) is not { } leads) continue;
+            if (Pinouts.Find(spice.Kind, component.Value) is not { } real || real == leads) continue;
+            yield return At(Severity.Warning, "ERC016", $"{component.Designator}'s leads are {leads}, but a {component.Value}'s are {real}", component.Placement.Offset, component.Id);
         }
     }
 

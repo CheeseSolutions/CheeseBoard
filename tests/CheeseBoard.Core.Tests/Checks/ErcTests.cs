@@ -172,4 +172,23 @@ public sealed class ErcTests
         var lone = Erc.Check(s.Done()).Where(d => d.Code == "ERC014").Select(d => d.Message).Order();
         Assert.Equal(["The label OUT connects to nothing", "The supply +9V connects to nothing"], lone);
     }
+
+    [Fact]
+    public void A_part_with_all_its_pins_on_one_net_is_shorted()
+    {
+        var (s, _, r1, _) = Divider();
+        L(s, s.Pin(r1, "1"), s.Pin(r1, "2"));
+        var d = Assert.Single(Erc.Check(s.Done()), d => d.Code == "ERC015");
+        Assert.Contains("R1", d.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Leads_in_another_order_than_the_part_number_has_are_reported()
+    {
+        var q = new SchematicComponent(ComponentId.New(), BuiltInParts.Bjt(pnp: false).Id, "Q1", "BC547B", default);
+        var project = Project.Empty.WithPart(BuiltInParts.Bjt(pnp: false));
+        project = project with { Schematic = project.Schematic with { Components = [q] } };
+        Assert.Contains(Erc.Check(project), d => d.Code == "ERC016" && d.Message.Contains("CBE", StringComparison.Ordinal));
+        Assert.DoesNotContain(Erc.Check(Core.Editing.SchematicEdits.SetValue(q.Id, "BC547B").Apply(project)), d => d.Code == "ERC016");
+    }
 }

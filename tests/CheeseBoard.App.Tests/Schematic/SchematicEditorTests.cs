@@ -77,6 +77,47 @@ public sealed class SchematicEditorTests
     }
 
     [Fact]
+    public void A_wire_goes_round_a_part_in_its_way()
+    {
+        // R1 lies between the start and the end: an L along its leads would short it.
+        var r1 = Place(BuiltInParts.Resistor(), At(0, 10));
+        _editor.SelectTool(SchematicTool.Wire);
+        Click(At(0, 0));
+        Click(At(0, 20));
+        _editor.Cancel();
+        Assert.DoesNotContain(SchematicNetlist.Compute(_editor.Project).Nets, n => n.Pins.Any(p => p.Component == r1));
+        Assert.All(_editor.Project.Schematic.Wires, w => Assert.True(w.A.X == w.B.X || w.A.Y == w.B.Y));
+        _editor.Undo();
+        Assert.Empty(_editor.Project.Schematic.Wires);
+    }
+
+    [Fact]
+    public void Space_takes_the_corner_as_asked_for()
+    {
+        Place(BuiltInParts.Resistor(), At(0, 10));
+        _editor.SelectTool(SchematicTool.Wire);
+        Click(At(0, 0));
+        _editor.KeyPressed("Space", EditorModifiers.None);
+        Assert.Equal([At(0, 0), At(0, 16), At(8, 16)], _editor.WirePath(At(0, 0), At(8, 16)));
+    }
+
+    [Theory]
+    [InlineData(SchematicTool.Power, -2)]
+    [InlineData(SchematicTool.Ground, 1)]
+    public void A_wire_to_a_supplys_symbol_ends_on_its_connection_point(SchematicTool tool, int dy)
+    {
+        _editor.SelectTool(tool);
+        Click(At(10, 10));
+        _editor.SelectTool(SchematicTool.Wire);
+        Click(At(0, 10));
+        _editor.PointerMoved(At(10, 10 + dy));
+        Assert.Equal(At(10, 10), _editor.Cursor);
+        Click(At(10, 10 + dy));
+        Assert.Null(_editor.WireStart);
+        Assert.Equal(At(10, 10), Assert.Single(_editor.Project.Schematic.Wires).B);
+    }
+
+    [Fact]
     public void Dragging_moves_the_selection_in_one_undo_step()
     {
         var r = Place(BuiltInParts.Resistor(), At(0, 0));

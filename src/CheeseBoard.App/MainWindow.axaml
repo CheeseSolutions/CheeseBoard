@@ -726,6 +726,11 @@
               <TextBox Name="DesignatorBox" Text="{Binding Document.SelectedDesignator}" />
               <TextBlock Classes="muted" FontSize="12" Text="Value" />
               <TextBox Name="ValueBox" Text="{Binding Document.SelectedValue}" />
+              <StackPanel Spacing="6" IsVisible="{Binding Document.IsTransistorSelected}">
+                <TextBlock Classes="muted" FontSize="12" Text="Leads, pins 1 to 3" />
+                <ComboBox Name="LeadsBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Document.LeadOrders}" SelectedItem="{Binding Document.SelectedLeads}"
+                          ToolTip.Tip="The order of the leads on the board. Known part numbers set it by themselves; check the data sheet of others." />
+              </StackPanel>
               <StackPanel Spacing="6" IsVisible="{Binding Document.IsPotSelected}">
                 <TextBlock Classes="muted" FontSize="12" Text="Taper" />
                 <ComboBox Name="TaperBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Document.Tapers}" SelectedItem="{Binding Document.SelectedTaper}"

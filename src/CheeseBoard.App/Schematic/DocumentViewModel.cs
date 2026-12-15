@@ -91,6 +91,9 @@ public sealed partial class DocumentViewModel : ObservableObject
                 OnPropertyChanged(nameof(SelectedValue));
                 OnPropertyChanged(nameof(SelectedPartName));
                 OnPropertyChanged(nameof(IsSignalSelected));
+                OnPropertyChanged(nameof(IsTransistorSelected));
+                OnPropertyChanged(nameof(LeadOrders));
+                OnPropertyChanged(nameof(SelectedLeads));
                 OnPropertyChanged(nameof(IsPotSelected));
                 OnPropertyChanged(nameof(SelectedTaper));
                 OnPropertyChanged(nameof(SignalWaveform));
@@ -599,6 +602,24 @@ public sealed partial class DocumentViewModel : ObservableObject
             }
         }
     }
+
+    /// <summary>Whether the selection is a transistor whose lead order can be chosen.</summary>
+    public bool IsTransistorSelected => SelectedPart is { } part && Pinouts.HasPinout(part);
+
+    /// <summary>The lead orders the selected transistor can have.</summary>
+    public IReadOnlyList<string> LeadOrders => SelectedPart is { } part ? Pinouts.Choices(part) : [];
+
+    /// <summary>The selected transistor's leads in pad order, like CBE.</summary>
+    public string? SelectedLeads
+    {
+        get => SelectedPart is { } part ? Pinouts.PinoutOf(part) : null;
+        set
+        {
+            if (value is not null && value != SelectedLeads && Editor.SelectedComponent is { } c) Editor.Do(SchematicEdits.SetPinout(c.Id, value));
+        }
+    }
+
+    private Part? SelectedPart => Editor.SelectedComponent is { } c ? Editor.Project.FindPart(c.PartId) : null;
 
     /// <summary>Whether the selection is a signal source: the panel then shows its generator settings.</summary>
     public bool IsSignalSelected => Editor.SelectedComponent is { } c

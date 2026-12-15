@@ -44,6 +44,48 @@ public static class SchematicGeometry
         return body;
     }
 
+    /// <summary>The space a supply or ground symbol takes, with a supply's name.</summary>
+    public static Rect Bounds(PowerPort port)
+    {
+        var p = port.Position;
+        if (port.Style == PowerStyle.Ground) return new(p + Mm(-1.3, 0), p + Mm(1.3, 2.4));
+        var half = Math.Max(1.3, TextWidth(port.Net) / 2);
+        return new(p + Mm(-half, -1.6 - TextHeight), p + Mm(half, 0));
+    }
+
+    /// <summary>The space a net label takes: its point and its name (about).</summary>
+    public static Rect Bounds(NetLabel label)
+    {
+        var p = label.Position;
+        var width = TextWidth(label.Name);
+        return label.Rotation switch
+        {
+            Rotation.R180 => new(p + Mm(-0.5 - width, -0.9), p + Mm(0.3, 0.9)),
+            Rotation.R90 => new(p + Mm(-width / 2, -0.3), p + Mm(width / 2, 0.5 + TextHeight)),
+            Rotation.R270 => new(p + Mm(-width / 2, -0.5 - TextHeight), p + Mm(width / 2, 0.3)),
+            _ => new(p + Mm(-0.3, -0.9), p + Mm(0.5 + width, 0.9)),
+        };
+    }
+
+    /// <summary>
+    /// Where a wire clicked at a point should start or end: the pin there, or the connection point of the label, supply or
+    /// ground whose symbol is there. Null over anything else.
+    /// </summary>
+    public static Point? ConnectionAt(Project project, Point p, long tolerance) => HitTest(project, p, tolerance) switch
+    {
+        PinHit pin => pin.At,
+        ElementHit e when project.Schematic.Ports.FirstOrDefault(o => o.Id == e.Id) is { } port => port.Position,
+        ElementHit e when project.Schematic.Labels.FirstOrDefault(l => l.Id == e.Id) is { } label => label.Position,
+        _ => null,
+    };
+
+    // The canvas draws names in 1.4 mm text.
+    private const double TextHeight = 1.4;
+
+    private static double TextWidth(string text) => text.Length * TextHeight * 0.6;
+
+    private static Point Mm(double x, double y) => new(Units.FromMm(x), Units.FromMm(y));
+
     /// <summary>
     /// The topmost item within <paramref name="tolerance"/> of a point: pin ends first (to start wires on), then labels and
     /// ports, then wires, then component bodies.
@@ -68,11 +110,11 @@ public static class SchematicGeometry
         if (best is not null) return best;
         foreach (var l in s.Labels)
         {
-            if (Point.Distance(p, l.Position) <= tolerance * 2) return new ElementHit(l.Id);
+            if (Point.Distance(p, l.Position) <= tolerance * 2 || Bounds(l).Contains(p)) return new ElementHit(l.Id);
         }
         foreach (var o in s.Ports)
         {
-            if (Point.Distance(p, o.Position) <= tolerance * 2) return new ElementHit(o.Id);
+            if (Point.Distance(p, o.Position) <= tolerance * 2 || Bounds(o).Contains(p)) return new ElementHit(o.Id);
         }
         for (var i = s.Wires.Length - 1; i >= 0; --i)
         {

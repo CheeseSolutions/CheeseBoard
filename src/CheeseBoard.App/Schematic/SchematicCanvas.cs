@@ -685,10 +685,9 @@ public sealed class SchematicCanvas : Control
             case SchematicTool.Wire:
                 if (editor.WireStart is { } start)
                 {
-                    var corner = editor.WireCorner(start, cursor);
+                    var path = editor.WirePath(start, cursor);
                     var pen = new Pen(palette.Wire, 0.25, dashStyle: new DashStyle([2, 2], 0), lineCap: PenLineCap.Round);
-                    dc.DrawLine(pen, Mm(start), Mm(corner));
-                    dc.DrawLine(pen, Mm(corner), Mm(cursor));
+                    for (var i = 1; i < path.Length; ++i) dc.DrawLine(pen, Mm(path[i - 1]), Mm(path[i]));
                 }
                 DrawCross(dc, cursor, palette.Wire);
                 break;
