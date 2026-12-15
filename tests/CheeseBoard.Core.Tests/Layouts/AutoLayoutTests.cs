@@ -89,10 +89,13 @@ public sealed class AutoLayoutTests(ITestOutputHelper output)
     {
         var (project, layout) = Empty(SampleProjects.Vibrato(), new BoardSpec(48, 32));
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(300));
-        var clock = Stopwatch.StartNew();
+        // From the cancel itself: on a busy machine its timer can fire seconds late.
+        var clock = new Stopwatch();
+        using var _ = cts.Token.Register(clock.Start);
         var result = AutoLayout.Run(project, layout, new AutoLayoutOptions { Workers = 2, TimeLimit = TimeSpan.FromMinutes(5) }, cancellationToken: cts.Token);
         clock.Stop();
-        output.WriteLine($"stopped after {clock.ElapsedMilliseconds} ms, {result.Rounds} rounds");
+        Assert.True(cts.IsCancellationRequested);
+        output.WriteLine($"stopped {clock.ElapsedMilliseconds} ms after the cancel, {result.Rounds} rounds");
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3), $"took {clock.ElapsedMilliseconds} ms");
         Assert.True(result.Score.Total <= result.InitialScore.Total);
         Assert.NotEmpty(result.Placements);
