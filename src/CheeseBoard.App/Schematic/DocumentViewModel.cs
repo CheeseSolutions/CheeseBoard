@@ -21,7 +21,8 @@ public sealed partial class DocumentViewModel : ObservableObject
 
     /// <param name="appVersion">The app's version, for the files it writes.</param>
     /// <param name="library">Where the user's own parts are kept; null for nowhere (tests).</param>
-    public DocumentViewModel(string appVersion, UserLibraryFile? library = null)
+    /// <param name="snippets">Where the user's snippets are kept; null for nowhere (tests).</param>
+    public DocumentViewModel(string appVersion, UserLibraryFile? library = null, SnippetFolder? snippets = null)
     {
         _appVersion = appVersion;
         Editor = new SchematicEditor(Project.Empty);
@@ -31,6 +32,11 @@ public sealed partial class DocumentViewModel : ObservableObject
             if (e.PropertyName == nameof(PartLibraryViewModel.Message) && Library.Message is { } message) Message = message;
         };
         Message = Library.Message;
+        Snippets = new SnippetsViewModel(Editor, snippets, appVersion);
+        Snippets.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(SnippetsViewModel.Message) && Snippets.Message is { } message) Message = message;
+        };
         Simulation = new SimulationViewModel(Editor);
         Listen = new ListenViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
         Analysis = new AnalysisViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
@@ -107,6 +113,8 @@ public sealed partial class DocumentViewModel : ObservableObject
     }
 
     public PartLibraryViewModel Library { get; }
+
+    public SnippetsViewModel Snippets { get; }
 
     /// <summary>The live simulation: run, pause, speed, the controls.</summary>
     public SimulationViewModel Simulation { get; }

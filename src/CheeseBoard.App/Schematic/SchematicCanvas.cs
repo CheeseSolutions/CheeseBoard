@@ -96,6 +96,19 @@ public sealed class SchematicCanvas : Control
         InvalidateVisual();
     }
 
+    /// <summary>The world position in the middle of the view.</summary>
+    public CorePoint Middle => ToWorld(new Point(Bounds.Width / 2, Bounds.Height / 2));
+
+    /// <summary>Shows the whole drawing if a part of the selection is out of view.</summary>
+    public void ShowSelection()
+    {
+        if (Editor is not { } editor) return;
+        var view = CoreRect.FromCorners(ToWorld(default), ToWorld(new Point(Bounds.Width, Bounds.Height)));
+        var outside = editor.Project.Schematic.Components.Where(c => editor.Selection.Contains(c.Id))
+            .Select(c => SchematicGeometry.Bounds(editor.Project, c)).Any(b => !view.Contains(b.Min) || !view.Contains(b.Max));
+        if (outside) ZoomToFit();
+    }
+
     /// <summary>Zooms by a factor around the middle of the view.</summary>
     public void ZoomBy(double factor)
     {

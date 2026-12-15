@@ -257,6 +257,8 @@ public sealed partial class MainWindow : Window
             return file?.TryGetLocalPath();
         };
         document.ShowNotes = (title, notes) => NotesDialog.ShowAsync(this, title, notes);
+        document.Snippets.AskName = suggestion => NameDialog.AskAsync(this, "Save the selection as a snippet", "Its name, such as Input buffer", suggestion, "Save");
+        document.Snippets.Confirm = (question, detail, action) => ConfirmDialog.AskAsync(this, question, detail, action);
         document.AskSaveChanges = name => SaveChangesDialog.AskAsync(this, name);
         document.Layouts.ConfirmDelete = name => ConfirmDialog.AskAsync(this, $"Delete {name}?",
             "The layout, its parts' places and its wires go; the schematic stays. Undo brings it back.", "Delete");
@@ -340,6 +342,14 @@ public sealed partial class MainWindow : Window
             if (PartList.SelectedItem is not Part part) return;
             document.PlaceCommand.Execute(part);
             PartList.SelectedItem = null;
+            Canvas.Focus();
+        };
+        SnippetList.SelectionChanged += (_, _) =>
+        {
+            if (SnippetList.SelectedItem is not Schematic.SnippetItem snippet) return;
+            document.Snippets.Insert(snippet, Canvas.Middle);
+            SnippetList.SelectedItem = null;
+            Canvas.ShowSelection();
             Canvas.Focus();
         };
         KeyDown += (_, e) =>

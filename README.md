@@ -23,6 +23,8 @@ Early development, before the first release. Built so far:
 - **Your own parts**: import KiCad symbols and footprints and SPICE models; they work in every project.
 - **Circuits from elsewhere**: open an LTspice schematic (`.asc`) as it was drawn, or a KiCad netlist (`.net`), which
   gets a schematic drawn for it. Redraw does the same to your own.
+- **Snippets**: keep a piece of a circuit, with its piece of finished board, and put it into the next one. A few common
+  stages are there from the start.
 - **Schematic editor**: parts library (passives, diodes, BJTs, JFETs, MOSFETs, op-amps, triodes and pentodes,
   sources, switches, jacks), wires, net labels, supply rails, copy and paste, undo, autosave and recovery
 - **Live simulation** (SpiceSharp): voltage colours and moving current dots on the wires, readouts on hover, pots and

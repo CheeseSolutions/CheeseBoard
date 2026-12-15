@@ -403,19 +403,43 @@ public sealed class SpiceNetlistExporter : IExporter
             return sb.ToString();
         }
 
-        /// <summary>Nets a voltage source part connects to ground.</summary>
+        /// <summary>
+        /// Nets a source part feeds: connected to ground by it, or behind a protection diode or a choke from there, so
+        /// that such a diode does its work in the simulation.
+        /// </summary>
         private HashSet<string> DrivenNets()
         {
-            var driven = new HashSet<string>();
+            var driven = new HashSet<string>(StringComparer.Ordinal);
+            var fed = new Queue<(string Net, bool Positive)>();
+            var passes = new List<(SpiceKind Kind, string? A, string? B)>();
             foreach (var c in project.Schematic.Components)
             {
                 var part = project.FindPart(c.PartId);
                 var spice = project.SpiceOf(c);
-                if (part is null || spice?.Kind is not (SpiceKind.VoltageSource or SpiceKind.SignalSource)) continue;
-                Net? NetOf(string pinName) =>
-                    part.Symbol.Pins.FirstOrDefault(p => p.Name == pinName) is { } pin ? _netlist.NetOf(new PinRef(c.Id, pin.Number)) : null;
-                if (NetOf(spice.Pins[1])?.Name == "GND" && NetOf(spice.Pins[0]) is { } plus) driven.Add(plus.Name);
-                if (NetOf(spice.Pins[0])?.Name == "GND" && NetOf(spice.Pins[1]) is { } minus) driven.Add(minus.Name);
+                if (part is null || spice?.Kind is not (SpiceKind.VoltageSource or SpiceKind.SignalSource or SpiceKind.Diode or SpiceKind.Inductor)) continue;
+                string? NetOf(string pinName) =>
+                    part.Symbol.Pins.FirstOrDefault(p => p.Name == pinName || p.Number == pinName) is { } pin ? _netlist.NetOf(new PinRef(c.Id, pin.Number))?.Name : null;
+                var (a, b) = (NetOf(spice.Pins[0]), NetOf(spice.Pins[1]));
+                if (spice.Kind is SpiceKind.Diode or SpiceKind.Inductor)
+                {
+                    passes.Add((spice.Kind, a, b));
+                    continue;
+                }
+                if (b == "GND" && a is not null) Feed(a, true, spice.Kind);
+                if (a == "GND" && b is not null) Feed(b, false, spice.Kind);
+            }
+            void Feed(string net, bool positive, SpiceKind by)
+            {
+                if (driven.Add(net) && by != SpiceKind.SignalSource) fed.Enqueue((net, positive));
+            }
+            while (fed.TryDequeue(out var from))
+            {
+                foreach (var (kind, a, b) in passes)
+                {
+                    // Forward through a diode: out at the cathode of a positive supply, at the anode of a negative one.
+                    if (a == from.Net && b is not (null or "GND") && (kind == SpiceKind.Inductor || from.Positive)) Feed(b, from.Positive, kind);
+                    if (b == from.Net && a is not (null or "GND") && (kind == SpiceKind.Inductor || !from.Positive)) Feed(a, from.Positive, kind);
+                }
             }
             return driven;
         }

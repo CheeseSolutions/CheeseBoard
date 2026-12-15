@@ -84,7 +84,7 @@ Tremolo, 2026-12-15).
 | # | Milestone | Highlights |
 |---|---|---|
 | M5 | Scripting | Roslyn host, public API, script-defined parts and generators, macros, trust prompts |
-| M6 | Library and snippets | Snippets (sub-schematic plus layout fragments), KiCad `.kicad_sym`/`.kicad_mod` import, SPICE model import, user library manager, schematic tidy/auto-layout (PerfCad's drafter) |
+| M6 | Library and snippets (done) | Snippets (sub-schematic plus layout fragments), KiCad `.kicad_sym`/`.kicad_mod` import, SPICE model import, user library manager, schematic tidy/auto-layout (PerfCad's drafter) |
 | M7 | STEP export (done) | Our own AP214 B-rep writer for extrusions and bodies of revolution, checked with CheeseCAD's kernel (OpenCASCADE). Two forms: plain for enclosures (board outline and part bodies), and detailed (the hole grid, leads, solder and wires too) |
 | M8 | Stripboard | Strips, track cuts, wire links, a stripboard placer and router, Falstad and DIYLC import (optional) |
 | M9 | Breadboard | Rows and rails, ICs straddling the gap, colour-coded jumpers, a breadboard router |
