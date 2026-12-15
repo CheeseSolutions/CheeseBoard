@@ -81,6 +81,46 @@ public sealed class GoalCircuitTests
         Assert.True(amplitudes.Min() > 0.6 * amplitudes.Max(), $"the level swings {amplitudes.Min() / amplitudes.Max():0.00}");
     }
 
+    [Fact]
+    public void The_tremolo_moves_its_level_between_the_gains_of_its_two_states()
+    {
+        var project = Samples.Load("tremolo.cheeseboard");
+        var lfoSwitch = project.Schematic.FindByDesignator("S1")!.Id;
+        var (low, high, rate) = Levels(AudioRenderer.Render(project, "OUT", 3, cancel: TestContext.Current.CancellationToken).Clip);
+        // 100 mV in, half of it lost in VOL. Q3 off: the emitter sees R8 + R9 (1.38k), a gain of about 3.2; on: R8 and
+        // some 250 ohms of Q3 beside R9, about 9.5. The LFO runs at a few hertz.
+        Assert.InRange(low, 0.13, 0.17);
+        Assert.InRange(high, 0.43, 0.53);
+        Assert.InRange(rate, 2.5, 5);
+
+        // With the LFO stopped the gate rests at 0 V: Q3 on, and the level steady.
+        var still = new Dictionary<CheeseBoard.Core.Documents.ComponentId, double> { [lfoSwitch] = 0 };
+        (low, high, _) = Levels(AudioRenderer.Render(project, "OUT", 3, still, cancel: TestContext.Current.CancellationToken).Clip);
+        Assert.InRange(high, 0.38, 0.5);
+        Assert.True(low > 0.95 * high, $"the level swings {low:0.000}..{high:0.000} V");
+    }
+
+    // The lowest and highest amplitude of the 440 Hz tone over the last two seconds, and how often a second it rises
+    // through the middle.
+    private static (double Low, double High, double Rate) Levels(AudioClip clip)
+    {
+        var samples = clip.Samples.Span[(clip.Samples.Length - 2 * clip.SampleRate)..];
+        var window = (int)Math.Round(5 * clip.SampleRate / 440.0);
+        var levels = new List<double>();
+        for (var start = 0; start + window <= samples.Length; start += window)
+        {
+            var (re, im) = (0.0, 0.0);
+            for (var i = start; i < start + window; ++i)
+            {
+                var (sin, cos) = Math.SinCos(2 * Math.PI * 440 * i / clip.SampleRate);
+                (re, im) = (re + samples[i] * cos, im + samples[i] * sin);
+            }
+            levels.Add(2 * Math.Sqrt(re * re + im * im) / window);
+        }
+        var middle = (levels.Min() + levels.Max()) / 2;
+        return (levels.Min(), levels.Max(), levels.Zip(levels.Skip(1)).Count(p => p.First < middle && p.Second >= middle) / 2.0);
+    }
+
     private static string ReferenceFolder()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

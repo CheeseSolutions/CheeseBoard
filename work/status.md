@@ -115,6 +115,9 @@ Known limits a tester may hit:
 - [x] JFETs conduct (their models' RD and RS made SpiceSharp's JFET an open circuit, so the vibrato had none): found by
       listening. The sample now moves ±70 cents at 8 Hz once settled; a test measures the pitch. Supplies ramp up at
       power-on, so direct-coupled oscillators start
+- [x] EA Tremolo example (JFET buffer, BJT stage, LFO on a second JFET), asked for by the user as a simulation test: gain and
+      depth match hand calculation, about 10 dB at 3.5 Hz. It shows that pots need tapers (log, reverse-log): its SPEED does
+      nearly everything in the last quarter. Not built yet
 - Left from the review, not done: commands that can do nothing stay enabled (Rotate, Lock, Crop with nothing to
   act on); "Save changes?" is asked before the Open dialog, not after; the scope's voltage gutter may clip long
   labels; "Saved x" stays in the status bar until the next message; the 3D prepare time after an edit (0.5 s on the

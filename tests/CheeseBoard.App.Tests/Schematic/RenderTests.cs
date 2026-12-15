@@ -25,6 +25,7 @@ public sealed class RenderTests : IDisposable
     [InlineData("class-a-transistor.cheeseboard", "Light")]
     [InlineData("class-a-tube.cheeseboard", "Dark")]
     [InlineData("vibrato.cheeseboard", "Dark")]
+    [InlineData("tremolo.cheeseboard", "Dark")]
     [InlineData("vibrato.cheeseboard", "Light")]
     [InlineData("problems", "Dark")]
     [InlineData("problems", "Light")]

@@ -18,6 +18,7 @@ public sealed class MaturityGoalTests
         { "class-a-transistor.cheeseboard", false, 5e-3 },
         { "class-a-tube.cheeseboard", false, 5e-3 },
         { "vibrato.cheeseboard", true, 0.3 },
+        { "tremolo.cheeseboard", true, 0.3 },
     };
 
     [Theory]

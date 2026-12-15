@@ -13,6 +13,7 @@ public sealed record Example(string File, string Title, string Description)
         new("class-a-transistor.cheeseboard", "Class-A transistor stage", "A 2N3904 common-emitter stage: divider bias, bypassed emitter, about 30 dB of gain"),
         new("class-a-tube.cheeseboard", "Class-A tube stage", "Half a 12AX7 as a common-cathode stage at 250 V, cathode bypassed, about 35 dB"),
         new("vibrato.cheeseboard", "JFET/BJT vibrato", "A BJT phase-shift LFO sweeping two JFET-tuned phase-shift stages; rate, depth and bias pots"),
+        new("tremolo.cheeseboard", "EA tremolo", "A JFET buffer and a BJT gain stage whose gain an LFO varies through a second JFET; speed, depth and volume pots"),
     ];
 
     /// <summary>Reads the example's project from the app's resources.</summary>
