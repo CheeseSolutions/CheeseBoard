@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using CheeseBoard.App.Schematic;
+using CheeseBoard.App.Scripts;
 using CheeseBoard.Core.Connectivity;
 
 namespace CheeseBoard.App.Tests.Schematic;
@@ -124,6 +125,122 @@ public sealed class RenderTests : IDisposable
         await snippets.DeleteCommand.ExecuteAsync(snippets.Items[0]);
         Assert.DoesNotContain(snippets.Items, i => i.File is not null);
         window.Close();
+    }
+
+    /// <summary>Scripts: a macro in the editor and run, a part built from one, and a project whose scripts come from elsewhere.</summary>
+    [AvaloniaTheory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public async Task Using_scripts(string theme)
+    {
+        var name = theme.ToLowerInvariant();
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        var document = viewModel.Document;
+        var scripts = document.Scripts;
+        document.Open(Path.Combine(Repo(), "samples", "class-a-transistor.cheeseboard"));
+
+        // A macro: from an example, changed, run, saved.
+        ScriptEditorWindow? editor = null;
+        scripts.OpenEditor = session =>
+        {
+            editor = new ScriptEditorWindow(scripts, session) { Width = 980, Height = 640 };
+            editor.Show();
+        };
+        scripts.AskName = _ => Task.FromResult<string?>("Louder");
+        scripts.EditMacroCommand.Execute(scripts.Examples.Single(e => e.Name == "Tolerances"));
+        editor!.Code += "\nFind(\"R1\").Value = \"82k\";\n";
+        await editor.SaveAsync();
+        Assert.Equal("Louder", Assert.Single(scripts.Mine()).Name);
+        await editor.RunAsync();
+        await SettleAsync();
+        Keep(editor, $"script-macro-{name}");
+        Assert.Equal("82k", document.Editor.Project.Schematic.FindByDesignator("R1")!.Value);
+        document.Editor.Undo();
+        Assert.NotEqual("82k", document.Editor.Project.Schematic.FindByDesignator("R1")!.Value);
+        editor.Code = "var n = 5;\nFind(\"R1\").Volume = n;\nPrint(undefined);\n";
+        await editor.RunAsync();
+        await SettleAsync();
+        Keep(editor, $"script-errors-{name}");
+        Assert.Equal(2, editor.Code.Split("Print")[0].Count(c => c == '='));
+        await editor.SaveAsync();
+        editor.Close();
+
+        // A part: built, then placed, then changed wherever it is.
+        scripts.AddPartCommand.Execute(scripts.PartExamples.Single(e => e.Name == "LFO"));
+        await editor.RunAsync();
+        await SettleAsync();
+        Keep(editor, $"script-part-{name}");
+        var lfo = Assert.Single(document.Library.Mine.Parts);
+        document.Editor.Load(Core.Documents.Project.Empty);
+        document.Editor.Do(Core.Editing.SchematicEdits.AddComponent(lfo, new(Core.Geometry.Point.Zero), Core.Documents.ComponentId.New()));
+        editor.Code = editor.Code.Replace("Number(2)", "Number(3)", StringComparison.Ordinal);
+        await editor.RunAsync();
+        Assert.Contains("Number(3)", document.Editor.Project.Library.Single().Script, StringComparison.Ordinal);
+        Assert.Contains("Number(3)", document.Library.Mine.Parts.Single().Script, StringComparison.Ordinal);
+        Assert.False(scripts.AsksTrust);
+        editor.Close();
+
+        // Someone else's project: the same part with a script nobody here has seen.
+        var foreign = document.Library.Mine.Parts.Single() with { Script = document.Library.Mine.Parts.Single().Script + "// not from here\n" };
+        var project = Core.Documents.Project.Empty.WithPart(foreign);
+        project = Scripting.ScriptHost.RunMacro("""
+            var u = Add("LFO", "5Hz");
+            var (v, led, r) = (Add("Battery", "9V"), Add("LED"), Add("Resistor", "1k"));
+            Connect("+9V", $"{v.Name}.1", $"{u.Name}.V+");
+            Connect("GND", $"{v.Name}.2", $"{u.Name}.GND", $"{u.Name}.RATE", $"{led.Name}.K");
+            Connect("TRI", $"{u.Name}.TRI");
+            Connect("SQR", $"{u.Name}.SQR", $"{r.Name}.1");
+            Connect("LED", $"{r.Name}.2", $"{led.Name}.A");
+            Redraw();
+            """, project, cancel: TestContext.Current.CancellationToken);
+        document.Editor.Load(project);
+        Assert.True(scripts.AsksTrust);
+        Canvas(window).ZoomToFit();
+        window.FindControl<TabControl>("Ribbon")!.SelectedItem = window.FindControl<TabItem>("ScriptsTab");
+        Keep(window, $"script-trust-{name}");
+        scripts.AskTrust = parts =>
+        {
+            var dialog = new ScriptTrustDialog(parts);
+            dialog.Show();
+            Keep(dialog, $"script-review-{name}");
+            dialog.Close();
+            return Task.FromResult(true);
+        };
+        document.Simulation.IsRunning = true;
+        document.Simulation.Speed = document.Simulation.Speeds[0];
+        await scripts.ReviewCommand.ExecuteAsync(null);
+        Assert.False(scripts.AsksTrust);
+        document.Simulation.ToggleProbe("TRI");
+        document.Simulation.ToggleProbe("SQR");
+        document.Simulation.Timebase = document.Simulation.Timebases[4];
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (DateTime.UtcNow < until && !(document.Simulation.Trace.Times.Length > 0 && document.Editor.Frame is { Time: > 1 }))
+        {
+            document.Simulation.Poll();
+            await Task.Delay(30, TestContext.Current.CancellationToken);
+        }
+        Keep(window, $"script-running-{name}");
+        Assert.Null(document.Simulation.Error);
+        Assert.Null(document.Simulation.Warning);
+        document.Simulation.IsRunning = false;
+
+        // It is remembered.
+        Assert.True(new Scripting.ScriptTrust(Path.Combine(paths.Data, Scripting.ScriptTrust.FileName)).IsTrusted(foreign.Script!));
+        window.Close();
+    }
+
+    private static SchematicCanvas Canvas(Window window) => window.FindControl<SchematicCanvas>("Canvas")!;
+
+    // The compiler's messages come half a second after the typing.
+    private static async Task SettleAsync()
+    {
+        await Task.Delay(900, TestContext.Current.CancellationToken);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        await Task.Delay(1500, TestContext.Current.CancellationToken);
     }
 
     /// <summary>Another program's circuit opened as a project, and an example drawn anew.</summary>

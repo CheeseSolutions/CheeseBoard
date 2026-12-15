@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Platform.Storage;
 using CheeseBoard.App.Layouts;
 using CheeseBoard.App.Schematic;
+using CheeseBoard.App.Scripts;
 using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Persistence;
 using CheeseSolutions.Avalonia;
@@ -259,6 +260,7 @@ public sealed partial class MainWindow : Window
         document.ShowNotes = (title, notes) => NotesDialog.ShowAsync(this, title, notes);
         document.Snippets.AskName = suggestion => NameDialog.AskAsync(this, "Save the selection as a snippet", "Its name, such as Input buffer", suggestion, "Save");
         document.Snippets.Confirm = (question, detail, action) => ConfirmDialog.AskAsync(this, question, detail, action);
+        WireScripts(document.Scripts);
         document.AskSaveChanges = name => SaveChangesDialog.AskAsync(this, name);
         document.Layouts.ConfirmDelete = name => ConfirmDialog.AskAsync(this, $"Delete {name}?",
             "The layout, its parts' places and its wires go; the schematic stays. Undo brings it back.", "Delete");
@@ -376,6 +378,48 @@ public sealed partial class MainWindow : Window
             }
             e.Handled = true;
         };
+    }
+
+    private void WireScripts(ScriptsViewModel scripts)
+    {
+        scripts.OpenEditor = session => new ScriptEditorWindow(scripts, session).Show(this);
+        scripts.ShowOutput = (title, lines) => NotesDialog.ShowAsync(this, title, lines, isOutput: true);
+        scripts.AskName = suggestion => NameDialog.AskAsync(this, "Save the macro", "Its name, such as Renumber", suggestion, "Save");
+        scripts.Confirm = (question, detail, action) => ConfirmDialog.AskAsync(this, question, detail, action);
+        scripts.AskTrust = parts => ScriptTrustDialog.AskAsync(this, parts);
+        MacroFolderButton.Click += async (_, _) =>
+        {
+            if (scripts.Folder is not { } folder) return;
+            Directory.CreateDirectory(folder);
+            await Launcher.LaunchDirectoryInfoAsync(new DirectoryInfo(folder));
+        };
+        RunMacroButton.Flyout = MacroMenu(scripts, scripts.RunCommand, examples: true);
+        EditMacroButton.Flyout = MacroMenu(scripts, scripts.EditMacroCommand, examples: true);
+        DeleteMacroButton.Flyout = MacroMenu(scripts, scripts.DeleteMacroCommand, examples: false);
+        var parts = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        parts.Items.Add(new MenuItem { Header = "Empty", Command = scripts.AddPartCommand });
+        parts.Items.Add(new Separator());
+        foreach (var example in scripts.PartExamples) parts.Items.Add(new MenuItem { Header = example.Name, Command = scripts.AddPartCommand, CommandParameter = example });
+        NewPartButton.Flyout = parts;
+    }
+
+    // The user's macros and the examples, rebuilt each time the menu opens.
+    private static MenuFlyout MacroMenu(ScriptsViewModel scripts, ICommand command, bool examples)
+    {
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        // An underscore in a menu header marks an access key: doubled, it shows as itself.
+        MenuItem Item(MacroItem macro) => new() { Header = macro.Name.Replace("_", "__", StringComparison.Ordinal), Command = command, CommandParameter = macro };
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            var mine = scripts.Mine();
+            foreach (var macro in mine) menu.Items.Add(Item(macro));
+            if (mine.Count == 0) menu.Items.Add(new MenuItem { Header = "No macros of your own yet", IsEnabled = false });
+            if (!examples) return;
+            menu.Items.Add(new Separator());
+            menu.Items.Add(new MenuItem { Header = "Examples", ItemsSource = scripts.Examples.Select(Item).ToList() });
+        };
+        return menu;
     }
 
     /// <summary>The ▾ menu of a named tool: preset names, and a box for another one; picking one starts the tool.</summary>

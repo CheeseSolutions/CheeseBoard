@@ -3,7 +3,11 @@
        from CheeseSolutions.Sdk; list only CheeseBoard's own packages here (PackageVersion Include). -->
   <Import Project="CheeseSolutions.Packages.props" Sdk="CheeseSolutions.Sdk" />
   <ItemGroup>
-    <!-- Tests only: runs exported SPICE netlists (MIT). -->
+    <!-- Scripts: the compiler, and the editor with its completion (MIT); the versions CheeseCAD has. -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
+    <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
+    <!-- The simulator (MIT). -->
     <PackageVersion Include="SpiceSharp-Parser" Version="3.4.2" />
   </ItemGroup>
 </Project>

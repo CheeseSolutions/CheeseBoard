@@ -36,4 +36,11 @@ public sealed record Part(
     /// <summary>The footprint it gets on a grid board (an id for <see cref="Layouts.Footprints.Find"/>), or null for one guessed from the part.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Footprint { get; init; }
+
+    /// <summary>
+    /// The C# script that made the part, or null. What it drew is in the part itself, so the script runs only to change the
+    /// part, and to simulate one whose <see cref="SpiceKind"/> is <see cref="SpiceKind.Behaviour"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Script { get; init; }
 }

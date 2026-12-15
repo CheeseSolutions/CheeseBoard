@@ -37,6 +37,11 @@ public enum SpiceKind
     Transformer,
     /// <summary>A subcircuit named by the component's value (12AX7, TL072).</summary>
     Subcircuit,
+    /// <summary>
+    /// A device programmed by the part's script: it reads the voltages of its pins and drives those that are outputs. Only
+    /// our simulator can do it.
+    /// </summary>
+    Behaviour,
 }
 
 /// <summary>A SPICE model a part carries with it.</summary>
@@ -57,6 +62,10 @@ public sealed record SpiceModel(SpiceKind Kind, ImmutableArray<string> Pins)
     /// <summary>The model the part brings along (imported), or null for the one its component's value names.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public EmbeddedModel? Model { get; init; }
+
+    /// <summary>The resistance the outputs of a <see cref="SpiceKind.Behaviour"/> drive through, in ohms.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double OutputOhms { get; init; }
 
     /// <summary>A switch that springs back when let go (a push button).</summary>
     public bool Momentary { get; init; }

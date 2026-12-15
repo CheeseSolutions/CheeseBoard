@@ -290,6 +290,31 @@
                 </StackPanel>
               </ScrollViewer>
             </TabItem>
+            <TabItem Header="SCRIPTS" Name="ScriptsTab">
+              <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
+                <ui:RibbonGroup Header="MACROS">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <ui:RibbonButton Name="RunMacroButton" Glyph="run" Label="Run ▾" ToolTip.Tip="Run one of your macros, or an example, on the open circuit. One run is one undo step." />
+                    <ui:RibbonButton Name="StopMacroButton" Glyph="stop" Label="Stop" Command="{Binding Document.Scripts.StopCommand}" ToolTip.Tip="Stop the running macro; the circuit stays as it was" />
+                    <ui:RibbonButton Name="NewMacroButton" Glyph="macro" Label="New" Command="{Binding Document.Scripts.AddMacroCommand}"
+                                     ToolTip.Tip="Write a macro: a C# script that changes, checks, simulates or exports the open circuit" />
+                    <StackPanel Spacing="1">
+                      <ui:RibbonSmallButton Name="EditMacroButton" Glyph="properties" Label="Edit ▾" ToolTip.Tip="Open a macro in the editor" />
+                      <ui:RibbonSmallButton Name="DeleteMacroButton" Glyph="delete" Label="Delete ▾" ToolTip.Tip="Delete one of your macros" />
+                      <ui:RibbonSmallButton Name="MacroFolderButton" Glyph="open" Label="Folder" ToolTip.Tip="Open the folder your macros are in: one .csx file each" />
+                    </StackPanel>
+                  </StackPanel>
+                </ui:RibbonGroup>
+                <ui:RibbonGroup Header="PARTS">
+                  <StackPanel Orientation="Horizontal" Spacing="1">
+                    <ui:RibbonButton Name="NewPartButton" Glyph="script-part" Label="New part ▾"
+                                     ToolTip.Tip="Describe a part by a C# script: its pins, symbol and footprint, and what it does while simulating" />
+                    <ui:RibbonButton Name="EditPartButton" Glyph="properties" Label="Edit script" Command="{Binding Document.Scripts.EditSelectedCommand}"
+                                     ToolTip.ShowOnDisabled="True" ToolTip.Tip="The script of the selected part, if one made it" />
+                  </StackPanel>
+                </ui:RibbonGroup>
+              </StackPanel>
+            </TabItem>
             <TabItem Header="VIEW">
               <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
                 <ui:RibbonGroup Header="ZOOM">
@@ -438,6 +463,18 @@
           </DockPanel>
         </Border>
 
+        <!-- A project from elsewhere with parts programmed by scripts: they run only once allowed. -->
+        <Border DockPanel.Dock="Top" Name="TrustBar" IsVisible="{Binding Document.Scripts.AsksTrust}" Background="{DynamicResource Raised}"
+                BorderBrush="{DynamicResource Warning}" BorderThickness="0,0,0,1" Padding="12,6">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+              <Button Name="ReviewScripts" Content="Look at it…" Command="{Binding Document.Scripts.ReviewCommand}" ToolTip.Tip="See the code, then decide" />
+              <Button Classes="flat" Content="Not now" Command="{Binding Document.Scripts.DismissCommand}" ToolTip.Tip="Leave it idle" />
+            </StackPanel>
+            <TextBlock Text="{Binding Document.Scripts.TrustQuestion}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+          </DockPanel>
+        </Border>
+
         <!-- Settings -->
         <Border DockPanel.Dock="Right" Name="SettingsPanel" Width="300" IsVisible="{Binding SettingsOpen}"
                 Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Border}" BorderThickness="1,0,0,0">
@@ -542,6 +579,7 @@
                     <Grid ColumnDefinitions="44,*" Background="Transparent" ToolTip.Tip="{Binding Description}">
                       <Grid.ContextMenu>
                         <ContextMenu>
+                          <MenuItem Header="Edit script…" Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.Scripts.EditPartCommand}" CommandParameter="{Binding}" />
                           <MenuItem Header="Keep in my parts" Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.Library.KeepCommand}" CommandParameter="{Binding}" />
                           <MenuItem Header="Remove from my parts" Command="{Binding $parent[Window].((local:MainViewModel)DataContext).Document.Library.RemoveCommand}" CommandParameter="{Binding}" />
                         </ContextMenu>

@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
     <ProjectReference Include="..\CheeseBoard.Formats\CheeseBoard.Formats.csproj" />
+    <ProjectReference Include="..\CheeseBoard.Scripting\CheeseBoard.Scripting.csproj" />
     <ProjectReference Include="..\CheeseBoard.Simulation\CheeseBoard.Simulation.csproj" />
   </ItemGroup>
 </Project>

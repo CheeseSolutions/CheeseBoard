@@ -31,15 +31,7 @@ public sealed class SnippetFolder(string path)
     }
 
     /// <summary>The file a snippet of this name has; characters no file name may have become "-".</summary>
-    public string FileOf(string name)
-    {
-        var clean = string.Concat(name.Trim().Select(c => c < ' ' || "\\/:*?\"<>|".Contains(c, StringComparison.Ordinal) ? '-' : c)).Trim('.', ' ');
-        if (clean.Length > 80) clean = clean[..80].TrimEnd('.', ' ');
-        // Windows keeps these names for devices, with any extension.
-        var stem = clean.Split('.')[0].ToUpperInvariant();
-        if (stem is "CON" or "PRN" or "AUX" or "NUL" || (stem.Length == 4 && stem[..3] is "COM" or "LPT" && char.IsAsciiDigit(stem[3]))) clean = "_" + clean;
-        return System.IO.Path.Combine(Path, (clean.Length == 0 ? "Snippet" : clean) + ProjectFile.Extension);
-    }
+    public string FileOf(string name) => System.IO.Path.Combine(Path, FileNames.Clean(name, "Snippet") + ProjectFile.Extension);
 
     /// <summary>Saves a snippet under its name, over one of the same name.</summary>
     /// <exception cref="IOException">The file cannot be written.</exception>

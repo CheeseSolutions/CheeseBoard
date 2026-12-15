@@ -13,20 +13,20 @@ update this page when the code diverges from it.
   router) work on snapshots safely.
 - **Self-contained files.** A project embeds every part it uses and opens identically everywhere.
 - **Untrusted input.** Importers parse into a separate model with per-item warnings and never half-apply; scripts in
-  someone else's project run only after the user trusts the file.
+  someone else's project run only after the user allowed their text.
 
 ## Projects
 ```
 CheeseBoard.App ───┬──► CheeseBoard.Simulation ──► CheeseBoard.Formats ──► CheeseBoard.Core
 CheeseBoard.Cli ───┤──► CheeseBoard.Formats ─────► CheeseBoard.Core
-                   └──► CheeseBoard.Scripting ───► CheeseBoard.Core   (M5)
+                   └──► CheeseBoard.Scripting ───► CheeseBoard.Simulation
 ```
 | Project | Contents | Dependencies |
 |---|---|---|
 | `CheeseBoard.Core` | Document model, edits and history, library and part definitions, connectivity and netlist derivation, schematic ↔ layout sync, checks (ERC/DRC), layout kinds, placers and routers, 3D model generation (meshes), the native file format | none beyond the BCL |
 | `CheeseBoard.Formats` | Importers and exporters behind `IImporter`/`IExporter`: SPICE netlist, KiCad netlist, glTF/STL/3MF/STEP, BOM, printable layout (SVG/PDF); later Gerber, KiCad libraries, LTspice, DIYLC, Falstad | Core |
 | `CheeseBoard.Simulation` | The simulator: the schematic compiled through the SPICE export into SpiceSharp (`CircuitSimulation`), the live simulation loop, probes and scopes | Core, Formats (its SPICE netlist and models), SpiceSharp, SpiceSharpBehavioral and SpiceSharp-Parser (all MIT) |
-| `CheeseBoard.Scripting` (M5) | The Roslyn host and the public scripting API (part behaviours, parametric footprints and 3D, macros) | Core, Simulation, Roslyn |
+| `CheeseBoard.Scripting` | The Roslyn host and what scripts see: macros, parts made and programmed by scripts; trust; examples | Core, Formats, Simulation, Roslyn |
 | `CheeseBoard.App` | Avalonia UI: shell, canvas framework, schematic and layout editors, simulation overlays, 3D view | everything above |
 | `CheeseBoard.Cli` | `cheeseboard check / netlist / export / simulate` over the same API (also the end-to-end test of the goal) | Core, Formats, Simulation |
 
@@ -245,8 +245,8 @@ its renderer, and its 3D construction.
 
 ## Native file format (`.cheeseboard`)
 - A zip containing `manifest.json` (format, schema version, app version, project name), `library.json` (every part
-  used), `schematic.json`, `layouts/<id>.json` per layout (version 2; the manifest lists their order); later
-  `simulation.json` and `scripts/` (M5).
+  used), `schematic.json`, `layouts/<id>.json` per layout (version 2; the manifest lists their order). A part
+  made by a script carries its text (`script`).
 - System.Text.Json with source generation (kept even without AOT: fast and explicit). Each schema version has a
   migration step, and stored sample files from every version are tested to open.
 - Atomic save. Autosave every 30 seconds while there are unsaved changes, to `<data>/autosave/<session>` (the data
@@ -256,15 +256,23 @@ its renderer, and its 3D construction.
   format's schema) on the system clipboard, so it also works between windows. A paste gets new ids and renumbers
   designators already in use.
 
-## Scripting *(planned, M5)*
-- Roslyn C# scripts against a small, versioned public API (`CheeseBoard.Scripting.Api`). Uses:
-  - **part behaviours** for the simulator, such as a custom device, a digital block or an LFO chip;
-  - **parametric generators** for symbols, footprints, artwork and 3D;
-  - **macros** for automation, like CheeseCAD's API.
-- Scripts are compiled once and cached by content hash. Scripts in someone else's project file run only after the
-  user trusts that file, because a script is code with full user rights.
-- The API is LGPL or MIT with a GPLv3 §7 exception in the host (hub ADR 0002), so scripts and part packs can be
-  under any licence.
+## Scripting
+The user's view is in [scripting.md](scripting.md).
+- `CheeseBoard.Scripting` compiles C# scripts with Roslyn (`ScriptHost`), each text once. What a script sees are the public
+  members of its globals object: `MacroScript` for macros, `PartScript` for parts. Their XML documentation ships beside the app,
+  for the editor's completion (`ScriptServices`, the editor window grown out of CheeseCAD's).
+- **A part's script runs once, to make the `Part`** (symbol, footprint id, SPICE text), which is stored as plain data with the
+  script in `Part.Script`. So opening, drawing, laying out and exporting a project runs no code.
+- **Programmed parts** (`SpiceKind.Behaviour`) are the exception, while simulating: the netlist gets a source behind a resistor
+  per output pin, and after each accepted step `BehaviourDriver` hands the pins' voltages to the script and ramps the sources to
+  what it set. One step of delay keeps the script out of the solver's iterations. The simulator knows only `IPartBehaviour`
+  and a process-wide provider (`PartBehaviours`), which the app sets to the script host.
+- **Trust** is by the hash of a script's text (`ScriptTrust`): the app's examples, what was built here, and what the user allowed.
+  The provider refuses the others; the parts stay idle and the simulation says so.
+- `ScriptGuard`: every loop and function of a script gets a check, so an endless loop can be stopped (macros) or times out
+  (parts), and an endless recursion is an error instead of a crash. This is no sandbox.
+- Open, a user decision: the licence of the scripting API (LGPL or MIT with a GPLv3 §7 exception in the host, hub ADR 0002), so
+  that scripts and part packs can be under any licence.
 
 ## Publishing: no Native AOT
 Roslyn scripting (a user decision, 2026-12-13) needs the JIT, so CheeseBoard publishes like CheeseCAD: self-contained,

@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using CheeseBoard.App.Scripts;
 using CheeseSolutions.Avalonia;
 
 namespace CheeseBoard.App;
@@ -8,10 +9,13 @@ namespace CheeseBoard.App;
 /// <summary>A list of things to know, with OK.</summary>
 internal sealed class NotesDialog : Window
 {
-    public NotesDialog(string title, IReadOnlyList<string> notes)
+    /// <param name="title">The heading.</param>
+    /// <param name="notes">The lines.</param>
+    /// <param name="isOutput">What a script printed: one text with even letters, to copy.</param>
+    public NotesDialog(string title, IReadOnlyList<string> notes, bool isOutput = false)
     {
         Title = CheeseApp.Name;
-        Width = 520;
+        Width = isOutput ? 720 : 520;
         SizeToContent = SizeToContent.Height;
         MaxHeight = 560;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -19,7 +23,8 @@ internal sealed class NotesDialog : Window
         var ok = new Button { Content = "OK", IsDefault = true, IsCancel = true, Classes = { "accent" }, HorizontalAlignment = HorizontalAlignment.Right };
         ok.Click += (_, _) => Close();
         var list = new StackPanel { Spacing = 8 };
-        foreach (var note in notes) list.Children.Add(new SelectableTextBlock { Text = "•  " + note, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+        if (isOutput) list.Children.Add(new SelectableTextBlock { Text = string.Join("\n", notes), FontSize = 12, FontFamily = Fonts.Monospace, TextWrapping = TextWrapping.Wrap });
+        else foreach (var note in notes) list.Children.Add(new SelectableTextBlock { Text = "•  " + note, FontSize = 12, TextWrapping = TextWrapping.Wrap });
         Content = new StackPanel
         {
             Margin = new(20),
@@ -33,5 +38,5 @@ internal sealed class NotesDialog : Window
         };
     }
 
-    public static Task ShowAsync(Window owner, string title, IReadOnlyList<string> notes) => new NotesDialog(title, notes).ShowDialog(owner);
+    public static Task ShowAsync(Window owner, string title, IReadOnlyList<string> notes, bool isOutput = false) => new NotesDialog(title, notes, isOutput).ShowDialog(owner);
 }
