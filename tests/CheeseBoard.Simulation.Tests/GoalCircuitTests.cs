@@ -51,31 +51,34 @@ public sealed class GoalCircuitTests
     }
 
     [Fact]
-    public void The_vibrato_sweeps_the_phase_of_its_output()
+    public void The_vibrato_moves_the_pitch_of_its_output_once_settled()
     {
-        using var sim = CircuitSimulation.Start(Samples.Load("vibrato.cheeseboard"), new SimulationSettings(10e-6, PowerOn: true));
-        var (times, input, lfo, output) = (new List<double>(), new List<double>(), new List<double>(), new List<double>());
-        for (var t = 0.5; t < 1.0; t += 10e-6)
+        // As it sounds, and well after power-on: while the output still drifts towards its bias, anything timed on it
+        // seems to move, even with JFETs that do nothing.
+        var clip = AudioRenderer.Render(Samples.Load("vibrato.cheeseboard"), "OUT", 3, cancel: TestContext.Current.CancellationToken).Clip;
+        var samples = clip.Samples.Span[(2 * clip.SampleRate)..];
+        // The phase against a steady 440 Hz over five-period windows, unwrapped; its slope is the pitch.
+        const double signal = 440;
+        var window = (int)Math.Round(5 * clip.SampleRate / signal);
+        var (phases, amplitudes) = (new List<double>(), new List<double>());
+        for (var start = 0; start + window <= samples.Length; start += window)
         {
-            sim.AdvanceTo(t);
-            times.Add(t);
-            input.Add(sim.Voltage("Net-(C5-1)"));
-            lfo.Add(sim.Voltage("LFO"));
-            output.Add(sim.Voltage("OUT"));
+            var (re, im) = (0.0, 0.0);
+            for (var i = start; i < start + window; ++i)
+            {
+                var (sin, cos) = Math.SinCos(2 * Math.PI * signal * i / clip.SampleRate);
+                (re, im) = (re + samples[i] * cos, im - samples[i] * sin);
+            }
+            var phase = Math.Atan2(im, re);
+            if (phases.Count > 0) phase += 2 * Math.PI * Math.Round((phases[^1] - phase) / (2 * Math.PI));
+            phases.Add(phase);
+            amplitudes.Add(Math.Sqrt(re * re + im * im));
         }
-        List<(double Time, int Index)> Rising(List<double> v)
-        {
-            var mean = v.Average();
-            return [.. Enumerable.Range(1, v.Count - 1).Where(i => v[i - 1] < mean && v[i] >= mean).Select(i => (times[i], i))];
-        }
-        var ins = Rising(input).Select(x => x.Time).ToList();
-        // Each output crossing's delay after the input crossing before it, against the LFO at that moment.
-        var delays = Rising(output).Select(o => (Lfo: lfo[o.Index], Delay: o.Time - ins.LastOrDefault(t => t <= o.Time))).Where(d => d.Delay > 0).OrderBy(d => d.Lfo).ToList();
-        var fifth = delays.Count / 5;
-        var low = delays.Take(fifth).Average(d => d.Delay);
-        var high = delays.TakeLast(fifth).Average(d => d.Delay);
-        // At 440 Hz (2.27 ms) a vibrato moves the output by a good fraction of a period: here about 240 µs.
-        Assert.True(high - low > 100e-6, $"the delay moves only {(high - low) * 1e6:0} µs with the LFO");
+        var cents = phases.Zip(phases.Skip(1)).Select(p => 1200 * Math.Log2(1 + (p.Second - p.First) / (2 * Math.PI) / ((double)window / clip.SampleRate) / signal)).ToList();
+        // A clear vibrato, not a siren: up and down by a fifth of a semitone to a semitone, with the level fairly steady.
+        Assert.InRange(cents.Max(), 20, 100);
+        Assert.InRange(cents.Min(), -100, -20);
+        Assert.True(amplitudes.Min() > 0.6 * amplitudes.Max(), $"the level swings {amplitudes.Min() / amplitudes.Max():0.00}");
     }
 
     private static string ReferenceFolder()

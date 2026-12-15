@@ -5,7 +5,8 @@ namespace CheeseBoard.Formats;
 /// <summary>
 /// The SPICE models CheeseBoard ships: common transistors, JFETs and diodes (manufacturer-style parameters), tubes as
 /// Koren behavioural models, and a generic op-amp. Expressions avoid dividing by a voltage (written as <c>a*(1/b)</c>):
-/// SpiceSharpBehavioral 3.2 differentiates such divisions wrongly. Names are upper case.
+/// SpiceSharpBehavioral 3.2 differentiates such divisions wrongly. JFETs have no RD or RS: with either, SpiceSharp's JFET
+/// conducts nothing at all (an ohm does not matter beside a channel of hundreds). Names are upper case.
 /// </summary>
 internal static class SpiceModels
 {
@@ -17,10 +18,10 @@ internal static class SpiceModels
         ["BC547B"] = "NPN(IS=2.39f BF=294 VAF=63.2 IKF=0.3 ISE=3.55f NE=1.36 BR=7.7 NR=1 VAR=10 IKR=0.12 ISC=0 NC=2 RB=10 RE=0.2 RC=0.7 CJE=11.5p VJE=0.6 MJE=0.33 CJC=5.25p VJC=0.5 MJC=0.33 TF=0.41n TR=10n)",
         ["BC557B"] = "PNP(IS=3.83f BF=344 VAF=21.1 IKF=0.08 ISE=8.1f NE=1.5 BR=10 NR=1 VAR=10 IKR=0.1 RB=10 RE=0.6 RC=0.9 CJE=13p VJE=0.6 MJE=0.33 CJC=8p VJC=0.5 MJC=0.33 TF=0.6n TR=10n)",
         ["2N5088"] = "NPN(IS=5.911f XTI=3 EG=1.11 VAF=62.37 BF=1122 NE=1.394 ISE=5.911f IKF=14.92m XTB=1.5 BR=1.271 NC=2 ISC=0 IKR=0 RC=1.61 CJC=4.017p MJC=0.3174 VJC=0.75 FC=0.5 CJE=4.973p MJE=0.4146 VJE=0.75 TR=4.673n TF=821.7p ITF=0.35 VTF=4 XTF=7 RB=10)",
-        ["J201"] = "NJF(VTO=-0.8 BETA=1.4m LAMBDA=2m RD=1 RS=1 CGS=4p CGD=1.6p PB=0.5 IS=114.5f)",
-        ["2N5457"] = "NJF(VTO=-1.372 BETA=1.125m LAMBDA=2.3m RD=1 RS=1 CGS=2.82p CGD=2.82p PB=1 IS=181.3f)",
-        ["MPF102"] = "NJF(VTO=-3 BETA=1.3m LAMBDA=2.25m RD=1 RS=1 CGS=4.5p CGD=4.5p PB=1 IS=33.57f)",
-        ["J175"] = "PJF(VTO=-4.5 BETA=1.8m LAMBDA=10m RD=1 RS=1 CGS=10p CGD=10p PB=1 IS=10f)",
+        ["J201"] = "NJF(VTO=-0.8 BETA=1.4m LAMBDA=2m CGS=4p CGD=1.6p PB=0.5 IS=114.5f)",
+        ["2N5457"] = "NJF(VTO=-1.372 BETA=1.125m LAMBDA=2.3m CGS=2.82p CGD=2.82p PB=1 IS=181.3f)",
+        ["MPF102"] = "NJF(VTO=-3 BETA=1.3m LAMBDA=2.25m CGS=4.5p CGD=4.5p PB=1 IS=33.57f)",
+        ["J175"] = "PJF(VTO=-4.5 BETA=1.8m LAMBDA=10m CGS=10p CGD=10p PB=1 IS=10f)",
         ["2N7000"] = "NMOS(LEVEL=1 VTO=2.1 KP=0.1 LAMBDA=0.01 RD=1 RS=0.5 CGSO=20p CGDO=5p)",
         ["BS170"] = "NMOS(LEVEL=1 VTO=1.8 KP=0.12 LAMBDA=0.01 RD=1 RS=0.5 CGSO=24p CGDO=5p)",
         ["1N4148"] = "D(IS=2.52n RS=0.568 N=1.752 CJO=4p M=0.4 TT=20n BV=100 IBV=100u)",

@@ -65,7 +65,7 @@ Known limits a tester may hit:
 - [x] Signal generator settings in properties: waveform, amplitude, frequency, offset (written back as the value text)
 - [x] Vibrato example reworked: the sweep comes from the LFO's collector (about 7 V p-p), the JFETs' DC paths go across
       them (source at the drain's voltage, gate from LFO just below), the oscillator has emitter degeneration (R21);
-      the output's delay now moves by about 240 µs at 440 Hz with the LFO (8 Hz)
+      the output now really vibrates (see the JFET fix in the polish pass)
 - [x] Reference waveforms for the three goal circuits (`tests/CheeseBoard.Simulation.Tests/References`), made by
       SpiceSharp and checked by hand; **not yet cross-checked with ngspice** (not installed here)
 - [ ] Replace the reference waveforms with ngspice output (M10, or when ngspice is at hand)
@@ -112,6 +112,9 @@ Known limits a tester may hit:
 - [x] Listening, brought forward from M10: SIMULATE > Listen and Save WAV, `cheeseboard-cli listen`. Playback is tried on
       Linux (PipeWire) only; Windows and macOS are untested. Proposed next: a WAV file as a signal source, then a
       formula source
+- [x] JFETs conduct (their models' RD and RS made SpiceSharp's JFET an open circuit, so the vibrato had none): found by
+      listening. The sample now moves ±70 cents at 8 Hz once settled; a test measures the pitch. Supplies ramp up at
+      power-on, so direct-coupled oscillators start
 - Left from the review, not done: commands that can do nothing stay enabled (Rotate, Lock, Crop with nothing to
   act on); "Save changes?" is asked before the Open dialog, not after; the scope's voltage gutter may clip long
   labels; "Saved x" stays in the status bar until the next message; the 3D prepare time after an edit (0.5 s on the

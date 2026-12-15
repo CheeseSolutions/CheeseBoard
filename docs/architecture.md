@@ -106,7 +106,10 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   `SetPosition(component, 0..1)` for pots and switches while it runs (set on the running behaviours, whose
   parameters the reader cloned, then `Temperature()`). Branch currents come with current dots.
 - It starts at the operating point, or **power-on** (every capacitor empty, `uic`): oscillators need that, since
-  from an exact operating point nothing disturbs them.
+  from an exact operating point nothing disturbs them. The supplies then come up over 1 ms: from a step, SpiceSharp
+  finds no solution for some direct-coupled circuits.
+- **JFET models must not have `RD` or `RS`:** with either, SpiceSharp's JFET conducts nothing at all, without a
+  warning. The shipped models leave them out and a test checks each one's IDSS; imported models (M6) must drop them too.
 - **SpiceSharp** is the first engine. Tubes use Koren triode/pentode equations as behavioural sources, and output
   transformers use coupled inductors.
 - **Live loop** (`LiveSimulation`) on a background thread. It starts from power-on and runs a warm-up (0.3 s

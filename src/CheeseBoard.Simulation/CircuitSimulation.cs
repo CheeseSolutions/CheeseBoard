@@ -34,6 +34,9 @@ public sealed class SimulationException(string message, Exception? inner = null)
 /// </summary>
 public sealed class CircuitSimulation : IDisposable
 {
+    /// <summary>How long the supplies take to come up at power-on, in seconds.</summary>
+    private const double SupplyRise = 1e-3;
+
     private readonly Transient _transient;
     private readonly IEnumerator<int> _run;
     private readonly ImmutableDictionary<string, string> _nodes;
@@ -66,7 +69,7 @@ public sealed class CircuitSimulation : IDisposable
         settings ??= SimulationSettings.Default;
         var step = settings.MaxStep.ToString("R", CultureInfo.InvariantCulture);
         // Endless: a stop time no one reaches; the run is pulled point by point.
-        var netlist = SpiceNetlistExporter.Write(project, $".tran {step} 1e9 0 {step}" + (settings.PowerOn ? " uic" : ""));
+        var netlist = SpiceNetlistExporter.Write(project, $".tran {step} 1e9 0 {step}" + (settings.PowerOn ? " uic" : ""), settings.PowerOn ? SupplyRise : 0);
         if (!netlist.Nodes.ContainsKey("GND")) throw new SimulationException("The circuit has no ground (GND) to measure from.");
         var parser = new SpiceNetlistParser();
         parser.Settings.Lexing.HasTitle = true;
