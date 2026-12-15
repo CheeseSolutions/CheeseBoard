@@ -34,6 +34,15 @@ internal static class SampleProjects
             ["J2.S", "C8.2", "C9.1", "R20.1"], ["C9.2", "R16.1"],
             ["R1.1", "R3.1", "RV3.1", "R8.1", "R10.1", "R14.1", "R17.1"],
             ["R2.2", "R4.2", "C2.-", "R5.2", "RV1.W", "RV1.3", "RV2.3", "RV3.3", "V1.-", "R9.2", "R11.2", "R15.2", "R18.2", "R16.2"]]);
+        yield return ("tremolo.cheeseboard", Tremolo(), [
+            // Supply, buffer and gain stage.
+            ["D2.A"], ["D2.K", "C9.+", "R2.1", "Q1.D", "R5.1", "R7.1", "R12.1"],
+            ["V1.+", "R1.1", "C1.1"], ["C1.2", "R2.2", "R3.1", "Q1.G"], ["Q1.S", "R4.1", "C2.1"], ["C2.2", "R5.2", "R6.1", "Q2.B"],
+            ["Q2.C", "R7.2", "C3.1"], ["C3.2", "VOL.3"], ["VOL.W", "J1.T"], ["Q2.E", "R8.1"], ["R8.2", "R9.1", "C4.+"], ["C4.-", "Q3.D"],
+            // The LFO and its way to Q3's gate.
+            ["R12.2", "D1.A"], ["D1.K", "S1.1"], ["S1.2", "Q4.C", "C5.2", "C6.1", "R13.1"], ["C6.2", "R15.1", "C7.1"], ["C7.2", "R14.1", "C8.1"],
+            ["C8.2", "R13.2", "Q4.B"], ["R15.2", "SPEED.3"], ["C5.1", "R10.1"], ["R10.2", "DEPTH.3"], ["DEPTH.W", "Q3.G"], ["DEPTH.1", "R11.1"],
+            ["V1.-", "C9.-", "R1.2", "R3.2", "R4.2", "R6.2", "R9.2", "Q3.S", "VOL.1", "J1.S", "R11.2", "Q4.E", "R14.2", "SPEED.1", "SPEED.W"]]);
     }
 
     /// <summary>A 9 V source, a divider and an LED with its resistor: the smallest thing to look at.</summary>
@@ -46,7 +55,7 @@ internal static class SampleProjects
         var board = file switch
         {
             "starter.cheeseboard" => new BoardSpec(20, 14),
-            "vibrato.cheeseboard" => new BoardSpec(48, 32),
+            "vibrato.cheeseboard" or "tremolo.cheeseboard" => new BoardSpec(48, 32),
             _ => new BoardSpec(30, 20),
         };
         var layout = Layout.Create("Perfboard", board);
@@ -226,6 +235,99 @@ internal static class SampleProjects
         return s.Done();
     }
 
+    /// <summary>
+    /// The EA Tremolo (v4): a JFET buffer into a BJT gain stage whose emitter bypass goes through a second JFET, so the
+    /// LFO on that JFET's gate changes the gain. The pots' designators are their names, and pin 1 is the anticlockwise
+    /// end: more is louder, deeper, faster. S1 stands for the foot switch pads: it stops the LFO and its LED.
+    /// </summary>
+    public static Project Tremolo()
+    {
+        var s = new Sketch("EA tremolo");
+
+        // The supply: reverse polarity protection and a reservoir, along the top.
+        var d2 = s.Horizontal(BuiltInParts.Diode(BuiltInParts.DiodeKind.Rectifier), "D2", -20, -12, "1N5817", "A");
+        var c9 = s.Vertical(BuiltInParts.ElectrolyticCapacitor(), "C9", -14, -8, "47u", "+");
+
+        // Input and the source follower.
+        var v1 = s.Vertical(BuiltInParts.SignalSource(), "V1", -38, 5, "sine 100mV 440Hz", "+");
+        var r1 = s.Vertical(BuiltInParts.Resistor(), "R1", -22, 5, "1M", "1");
+        var c1 = s.Horizontal(BuiltInParts.Capacitor(), "C1", -16, 1, "47n", "1");
+        var r2 = s.Vertical(BuiltInParts.Resistor(), "R2", -8, -3, "1M", "1");
+        var r3 = s.Vertical(BuiltInParts.Resistor(), "R3", -8, 5, "1M", "1");
+        var q1 = s.Place(BuiltInParts.Jfet(pChannel: false), "Q1", 0, 0, "2N5457");
+        var r4 = s.Vertical(BuiltInParts.Resistor(), "R4", 2, 8, "10k", "1");
+        s.Wire(s.Pin(v1, "+"), s.Pin(r1, "1"), s.Pin(c1, "1"));
+        s.Wire(s.Pin(c1, "2"), s.Pin(r3, "1"), s.Pin(q1, "G"));
+
+        // The gain stage: R8 always degenerates it, R9 as much as Q3 lets C4 bypass it.
+        var c2 = s.Horizontal(BuiltInParts.Capacitor(), "C2", 8, 4, "220n", "1");
+        var r5 = s.Vertical(BuiltInParts.Resistor(), "R5", 14, 0, "560k", "1");
+        var r6 = s.Vertical(BuiltInParts.Resistor(), "R6", 14, 8, "150k", "1");
+        var q2 = s.Place(BuiltInParts.Bjt(pnp: false), "Q2", 20, 4, "2N5088");
+        var r7 = s.Vertical(BuiltInParts.Resistor(), "R7", 22, -4, "4k7", "1");
+        var r8 = s.Vertical(BuiltInParts.Resistor(), "R8", 22, 12, "180", "1");
+        var r9 = s.Vertical(BuiltInParts.Resistor(), "R9", 22, 20, "1k2", "1");
+        var c4 = s.Horizontal(BuiltInParts.ElectrolyticCapacitor(), "C4", 28, 16, "22u", "+");
+        var q3 = s.Place(BuiltInParts.Jfet(pChannel: false), "Q3", 34, 20, "2N5457", mirrored: true);
+        var c3 = s.Horizontal(BuiltInParts.Capacitor(), "C3", 28, 0, "470n", "1");
+        var volume = s.Place(BuiltInParts.Potentiometer(), "VOL", 34, 4, "100k", Rotation.R180, mirrored: true);
+        var j1 = s.Place(BuiltInParts.Jack(), "J1", 52, 5, "", mirrored: true);
+        s.Wire(s.Pin(q1, "S"), s.Pin(c2, "1"));
+        s.Wire(s.Pin(c2, "2"), s.Pin(r5, "2"), s.Pin(q2, "B"));
+        s.Wire(s.Pin(q2, "C"), s.Pin(c3, "1"));
+        s.Wire(s.Pin(r9, "1"), s.Pin(c4, "+"));
+        s.Wire(s.Pin(c3, "2"), s.Pin(volume, "3"));
+        s.Wire(s.Pin(volume, "W"), At(44, 4), s.Pin(j1, "T"));
+        s.Label("OUT", At(44, 4));
+
+        // The LFO: a common-emitter stage with three RC sections from collector back to base; SPEED is in the first.
+        var r12 = s.Vertical(BuiltInParts.Resistor(), "R12", 62, -8, "10k", "1");
+        var d1 = s.Vertical(BuiltInParts.Diode(BuiltInParts.DiodeKind.Led), "D1", 62, 0, "red", "A");
+        var s1 = s.Vertical(BuiltInParts.Switch(), "S1", 62, 8, "", "1");
+        var q4 = s.Place(BuiltInParts.Bjt(pnp: false), "Q4", 60, 16, "2N5088");
+        var r13 = s.Vertical(BuiltInParts.Resistor(), "R13", 66, 30, "2M2", "1");
+        var c6 = s.Horizontal(BuiltInParts.Capacitor(), "C6", 72, 12, "1u", "1");
+        var r15 = s.Vertical(BuiltInParts.Resistor(), "R15", 80, 16, "1k", "1");
+        var speed = s.Place(BuiltInParts.Potentiometer(), "SPEED", 80, 24, "100k", Rotation.R180, mirrored: true);
+        // The real pot is reverse-log (C100k) and ours is linear: this is about where the real one is at half turn.
+        s.Property(speed, "position", "0.9");
+        var c7 = s.Horizontal(BuiltInParts.Capacitor(), "C7", 88, 12, "1u", "1");
+        var r14 = s.Vertical(BuiltInParts.Resistor(), "R14", 94, 16, "15k", "1");
+        var c8 = s.Horizontal(BuiltInParts.Capacitor(), "C8", 100, 12, "1u", "1");
+        s.Wire(s.Pin(q4, "C"), At(66, 12), s.Pin(c6, "1"));
+        s.Wire(At(66, 12), s.Pin(r13, "1"));
+        s.Wire(s.Pin(c6, "2"), s.Pin(r15, "1"), s.Pin(c7, "1"));
+        s.Wire(s.Pin(c7, "2"), s.Pin(r14, "1"), s.Pin(c8, "1"));
+        s.Wire(s.Pin(c8, "2"), At(104, 34), s.Pin(r13, "2"), At(56, 34), s.Pin(q4, "B"));
+        s.Wire(s.Pin(speed, "W"), At(84, 28), s.Pin(speed, "1"));
+
+        // DEPTH taps the LFO for Q3's gate.
+        var c5 = s.Horizontal(BuiltInParts.Capacitor(), "C5", 52, 12, "470n", "1");
+        var r10 = s.Vertical(BuiltInParts.Resistor(), "R10", 46, 16, "120k", "1");
+        var depth = s.Place(BuiltInParts.Potentiometer(), "DEPTH", 46, 24, "250k", Rotation.R180);
+        var r11 = s.Vertical(BuiltInParts.Resistor(), "R11", 46, 32, "68k", "1");
+        s.Wire(s.Pin(q4, "C"), s.Pin(c5, "2"));
+        s.Wire(s.Pin(c5, "1"), s.Pin(r10, "1"));
+        s.Wire(s.Pin(depth, "W"), At(42, 21), s.Pin(q3, "G"));
+        s.Label("LFO", At(66, 12));
+        s.Label("GATE", At(42, 21));
+
+        var rail = new[] { (c9, "+"), (r2, "1"), (q1, "D"), (r5, "1"), (r7, "1"), (r12, "1") };
+        s.Wire([s.Pin(d2, "K"), .. rail.Select(p => s.Pin(p.Item1, p.Item2) with { Y = At(0, -12).Y })]);
+        foreach (var (id, pin) in rail)
+        {
+            var at = s.Pin(id, pin);
+            if (at.Y != At(0, -12).Y) s.Wire(at, at with { Y = At(0, -12).Y });
+        }
+        s.Label("VCC", s.Pin(c9, "+"));
+        s.Rail("+9V", s.Pin(d2, "A"));
+        foreach (var (id, pin) in new[] { (v1, "-"), (c9, "-"), (r1, "2"), (r3, "2"), (r4, "2"), (r6, "2"), (r9, "2"), (q3, "S"), (volume, "1"), (j1, "S"), (r11, "2"), (q4, "E"), (r14, "2"), (speed, "1") })
+        {
+            s.Ground(s.Pin(id, pin));
+        }
+        return s.Done();
+    }
+
     internal static Point At(long x, long y) => new(x * Units.SchematicGrid, y * Units.SchematicGrid);
 
     /// <summary>Draws a schematic through the same edits the editor uses.</summary>
@@ -233,10 +335,10 @@ internal static class SampleProjects
     {
         private readonly History _history = new(Project.Empty with { Name = name });
 
-        public ComponentId Place(Part part, string designator, long x, long y, string value, Rotation rotation = Rotation.R0)
+        public ComponentId Place(Part part, string designator, long x, long y, string value, Rotation rotation = Rotation.R0, bool mirrored = false)
         {
             var id = ComponentId.New();
-            _history.Do(SchematicEdits.AddComponent(part, new Transform(At(x, y), rotation), id));
+            _history.Do(SchematicEdits.AddComponent(part, new Transform(At(x, y), rotation, mirrored), id));
             _history.Do(SchematicEdits.SetDesignator(id, designator));
             _history.Do(SchematicEdits.SetValue(id, value));
             return id;
