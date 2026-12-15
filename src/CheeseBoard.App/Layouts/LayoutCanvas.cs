@@ -38,6 +38,13 @@ public sealed class LayoutCanvas : Control
     private static readonly IBrush BreadEdge = FootprintPainter.Brush("#c9c6ba");
     private static readonly IBrush GrooveBrush = FootprintPainter.Brush("#d6d3c7");
     private static readonly IBrush BreadHoleBrush = FootprintPainter.Brush("#3f3f42");
+    // Solder mask, the copper under it on the near and the far side, and bare pads.
+    private static readonly IBrush MaskBrush = FootprintPainter.Brush("#1c5c38");
+    private static readonly IBrush MaskEdge = FootprintPainter.Brush("#0f3a22");
+    private static readonly IBrush NearCopper = FootprintPainter.Brush("#54b072");
+    private static readonly IBrush FarCopper = FootprintPainter.Brush("#2c6f8e");
+    private static readonly IBrush SilkBrush = FootprintPainter.Brush("#99ffffff");
+    private static readonly IBrush PadBrush = FootprintPainter.Brush("#e3c16f");
     private static readonly IBrush PlusBrush = FootprintPainter.Brush("#d8423a");
     private static readonly IBrush MinusBrush = FootprintPainter.Brush("#2f5fb8");
 
@@ -228,7 +235,7 @@ public sealed class LayoutCanvas : Control
             case Key.Escape:
                 // One step back at a time: the wire or part in hand, then the tool, then the selection.
                 if (editor.Tool == LayoutTool.Select) editor.ClearSelection();
-                else if (editor.TracePath.IsEmpty && editor.JumperStart is null && editor.Placing is null) editor.SelectTool(LayoutTool.Select);
+                else if (editor.TracePath.IsEmpty && editor.TrackPath.IsEmpty && editor.JumperStart is null && editor.Placing is null) editor.SelectTool(LayoutTool.Select);
                 else editor.Cancel();
                 break;
             case Key.Enter:
@@ -251,6 +258,12 @@ public sealed class LayoutCanvas : Control
                 break;
             case Key.C when e.KeyModifiers == KeyModifiers.None:
                 editor.SelectTool(LayoutTool.Cut);
+                break;
+            case Key.X when e.KeyModifiers == KeyModifiers.None:
+                editor.SwitchLayer();
+                break;
+            case Key.V when e.KeyModifiers == KeyModifiers.None:
+                editor.AddVia();
                 break;
             case Key.F when e.KeyModifiers == KeyModifiers.None:
                 editor.SolderSide = !editor.SolderSide;
@@ -289,8 +302,10 @@ public sealed class LayoutCanvas : Control
         // The board, its holes and pads, and the edge labels.
         var outline = new Rect(ToScreen(board.Outline.Min), ToScreen(board.Outline.Max)).Normalize();
         var bread = layout.Kind == LayoutKind.Breadboard;
-        context.DrawRectangle(bread ? BreadBrush : BoardBrush, new Pen(bread ? BreadEdge : BoardEdge, Math.Max(1, Zoom * 0.06)), outline, Zoom * 0.25, Zoom * 0.25);
+        var pcb = layout.Kind == LayoutKind.Pcb;
+        context.DrawRectangle(bread ? BreadBrush : pcb ? MaskBrush : BoardBrush, new Pen(bread ? BreadEdge : pcb ? MaskEdge : BoardEdge, Math.Max(1, Zoom * 0.06)), outline, Zoom * 0.25, Zoom * 0.25);
         if (bread) DrawBreadboard(context, layout, outline);
+        else if (pcb) DrawPcb(context, layout, analysis.Copper!);
         else if (layout.Kind == LayoutKind.Stripboard) DrawStrips(context, layout, analysis);
         else DrawHoles(context, board, analysis);
         DrawEdgeLabels(context, layout, palette);
@@ -300,8 +315,8 @@ public sealed class LayoutCanvas : Control
         {
             DrawPartOutlines(context, analysis, palette);
             DrawTraces(context, layout, opacity: 1);
-            foreach (var pad in analysis.Placed.SelectMany(p => p.Pads)) context.DrawEllipse(SolderBrush, null, ToScreen(pad.Hole), Zoom * 0.24, Zoom * 0.24);
-            DrawJumpers(context, layout, analysis, endsOnly: true);
+            foreach (var pad in pcb ? [] : analysis.Placed.SelectMany(p => p.Pads)) context.DrawEllipse(SolderBrush, null, ToScreen(pad.Hole), Zoom * 0.24, Zoom * 0.24);
+            if (!pcb) DrawJumpers(context, layout, analysis, endsOnly: true);
         }
         else
         {
@@ -330,6 +345,65 @@ public sealed class LayoutCanvas : Control
                 if (!analysis.IsUsed(new(x, y))) dc.DrawEllipse(HoleBrush, null, at, holeRadius, holeRadius);
             }
         }
+    }
+
+    // The far layer shows through, the near one over it, then the pads and vias that go through both.
+    private void DrawPcb(DrawingContext dc, Layout layout, PcbCopper copper)
+    {
+        var rules = layout.PcbRules;
+        var near = Mirrored ? CopperLayer.Bottom : CopperLayer.Top;
+        // A board with one copper layer has nothing on its near side from above.
+        foreach (var layer in (CopperLayer[])[near == CopperLayer.Top ? CopperLayer.Bottom : CopperLayer.Top, near])
+        {
+            if (!rules.CopperLayers.Contains(layer)) continue;
+            var brush = layer == near ? NearCopper : FarCopper;
+            using var _ = layer == near ? default : dc.PushOpacity(0.75);
+            if (rules.Pour(layer) is { } net) DrawPour(dc, layout, copper, layer, net, brush);
+            foreach (var item in copper.Items.Where(i => i.Layer == layer)) DrawCopper(dc, item, brush, 0);
+        }
+        foreach (var item in copper.Items.Where(i => i.Layer is null))
+        {
+            DrawCopper(dc, item, item.Pad is null && item.Radius < 0.6 ? NearCopper : PadBrush, 0);
+            var hole = item.Drill / 2 * PerMm;
+            dc.DrawEllipse(HoleBrush, null, OnScreen(item.A), hole, hole);
+        }
+    }
+
+    // The fill, less the clearance round all other copper; its own pads keep a gap with four spokes.
+    private void DrawPour(DrawingContext dc, Layout layout, PcbCopper copper, CopperLayer layer, string net, IBrush brush)
+    {
+        var edge = (layout.Board.Pitch / 2 - PcbRules.EdgeClearance) / (double)layout.Board.Pitch;
+        dc.FillRectangle(brush, new Rect(ToScreen(new Vec2(-edge, -edge)), ToScreen(new Vec2(layout.Board.Columns - 1 + edge, layout.Board.Rows - 1 + edge))).Normalize());
+        var (gap, thermal) = (Units.ToMm(layout.PcbRules.Clearance), Units.ToMm(PcbRules.ThermalGap));
+        for (var i = 0; i < copper.Items.Count; ++i)
+        {
+            var item = copper.Items[i];
+            if (!item.IsOn(layer)) continue;
+            var mine = copper.NetsOf(copper.Group(i)).Contains(net);
+            if (!mine) DrawCopper(dc, item, MaskBrush, gap);
+            else if (item.Drill > 0) DrawCopper(dc, item, MaskBrush, thermal);
+        }
+        for (var i = 0; i < copper.Items.Count; ++i)
+        {
+            var item = copper.Items[i];
+            if (item.Drill <= 0 || !item.IsOn(layer) || !copper.NetsOf(copper.Group(i)).Contains(net)) continue;
+            var (reach, pen) = (item.Radius + thermal - 0.05, new Pen(brush, Units.ToMm(PcbRules.SpokeWidth) * PerMm, lineCap: PenLineCap.Round));
+            dc.DrawLine(pen, OnScreen(item.A - new Vec2(reach, 0)), OnScreen(item.A + new Vec2(reach, 0)));
+            dc.DrawLine(pen, OnScreen(item.A - new Vec2(0, reach)), OnScreen(item.A + new Vec2(0, reach)));
+        }
+    }
+
+    private double PerMm => Zoom / Units.ToMm(Units.StandardPitch);
+
+    private Point OnScreen(Vec2 mm) => ToScreen(mm / Units.ToMm(Units.StandardPitch));
+
+    private void DrawCopper(DrawingContext dc, CopperItem item, IBrush brush, double wider)
+    {
+        var radius = (item.Radius + wider) * PerMm;
+        var at = OnScreen(item.A);
+        if (item.IsSquare) dc.DrawRectangle(brush, null, new Rect(at.X - radius, at.Y - radius, 2 * radius, 2 * radius), wider * PerMm, wider * PerMm);
+        else if (item.A == item.B) dc.DrawEllipse(brush, null, at, radius, radius);
+        else dc.DrawLine(new Pen(brush, 2 * radius, lineCap: PenLineCap.Round), at, OnScreen(item.B));
     }
 
     // White plastic: the groove, the rails' lines and the holes.
@@ -444,16 +518,17 @@ public sealed class LayoutCanvas : Control
 
     private void DrawPartOutlines(DrawingContext dc, BoardAnalysis analysis, Palette palette)
     {
-        // On the board's own colour, the same in every theme: dark ink, like a pencil mark on the board.
+        // On the board's own colour, the same in every theme: dark ink, like a pencil mark on the board (white on a PCB's mask).
         _ = palette;
-        var pen = new Pen(OutlineBrush, 1, new DashStyle([3, 3], 0));
+        var pcb = Editor?.IsPcb == true;
+        var pen = new Pen(pcb ? SilkBrush : OutlineBrush, 1, new DashStyle([3, 3], 0));
         foreach (var part in analysis.Placed)
         {
             var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
             dc.DrawRectangle(null, pen, body, Zoom * 0.1, Zoom * 0.1);
             // Between two rows of holes, where nothing covers it.
             var middle = part.Body.Center;
-            Text(dc, part.Component.Designator, ToScreen(new Vec2(middle.X, Math.Floor(middle.Y) + 0.5)), Math.Clamp(Zoom * 0.4, 8, 14), InkBrush);
+            Text(dc, part.Component.Designator, ToScreen(new Vec2(middle.X, Math.Floor(middle.Y) + 0.5)), Math.Clamp(Zoom * 0.4, 8, 14), pcb ? Brushes.White : InkBrush);
         }
     }
 
@@ -461,6 +536,17 @@ public sealed class LayoutCanvas : Control
     private void DrawHoverNet(DrawingContext dc, BoardAnalysis analysis, Palette palette)
     {
         if (_hover is not { } hover || Editor is not { Tool: LayoutTool.Select } editor || editor.RubberBand is not null) return;
+        // On a PCB its tracks light up too, also when the pointer is on one.
+        int? group = null;
+        if (analysis.Copper is { } copper && copper.At(hover * Units.ToMm(Units.StandardPitch)) is { } hit)
+        {
+            group = copper.Group(hit);
+            var glow = palette.SelectionFill;
+            for (var i = 0; i < copper.Items.Count; ++i)
+            {
+                if (copper.Group(i) == group) DrawCopper(dc, copper.Items[i], glow, 0.15);
+            }
+        }
         var hole = hover.Round();
         // Over a part: which one it is (the board shows values and colour bands, not designators).
         var part = editor.HitTest(hover) as PlacedPart;
@@ -471,6 +557,10 @@ public sealed class LayoutCanvas : Control
             foreach (var h in analysis.ConnectedHoles(hole)) dc.DrawEllipse(null, ring, ToScreen(h), Zoom * 0.36, Zoom * 0.36);
             var nets = analysis.NetsAt(hole);
             if (nets.Count > 0) name = (name is null ? "" : name + " · ") + string.Join(" + ", nets);
+        }
+        else if (group is { } g && analysis.Copper!.NetsOf(g) is { Count: > 0 } reached)
+        {
+            name = string.Join(" + ", reached.Order(StringComparer.Ordinal));
         }
         if (name is not null) Label(dc, name, ToScreen(hover) + new Point(14, -30), palette);
     }
@@ -492,7 +582,12 @@ public sealed class LayoutCanvas : Control
                 dc.DrawEllipse(palette.SelectionFill, pen, ToScreen(cut.Hole), Zoom * 0.45, Zoom * 0.45);
                 continue;
             }
-            var holes = wire is Trace t ? t.Path.Select(p => ToScreen(p)).ToList() : [ToScreen(wire.Ends.A), ToScreen(wire.Ends.B)];
+            if (wire is Via via)
+            {
+                dc.DrawEllipse(palette.SelectionFill, pen, ToScreen(LayoutEditor.InPitches(via.At)), Zoom * 0.28, Zoom * 0.28);
+                continue;
+            }
+            var holes = wire is PcbTrack k ? k.Path.Select(p => ToScreen(LayoutEditor.InPitches(p))).ToList() : wire is Trace t ? t.Path.Select(p => ToScreen(p)).ToList() : [ToScreen(wire.Ends.A), ToScreen(wire.Ends.B)];
             var glow = new Pen(palette.SelectionFill, Zoom * 0.45, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
             for (var i = 1; i < holes.Count; ++i) dc.DrawLine(glow, holes[i - 1], holes[i]);
             for (var i = 1; i < holes.Count; ++i) dc.DrawLine(pen, holes[i - 1], holes[i]);
@@ -526,6 +621,17 @@ public sealed class LayoutCanvas : Control
                     FootprintPainter.Draw(dc, footprint, new BoardPlacement(cursor, editor.PlacingRotation), ToScreen, Zoom, c.Designator, c.Value, opacity: 0.6);
                 }
                 break;
+            case LayoutTool.Trace when editor.IsPcb:
+                var corners = editor.TrackPath.IsEmpty ? [] : editor.TrackPath.Concat(LayoutEditor.RouteTrack(editor.TrackPath[^1], editor.FineCursor).Skip(1)).ToList();
+                var width = Units.ToMm(editor.Layout!.PcbRules.TrackWidth) * PerMm;
+                var near = editor.Layer == (Mirrored ? CopperLayer.Bottom : CopperLayer.Top);
+                using (dc.PushOpacity(0.85))
+                {
+                    var track = new Pen(near ? NearCopper : FarCopper, width, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
+                    for (var i = 1; i < corners.Count; ++i) dc.DrawLine(track, ToScreen(LayoutEditor.InPitches(corners[i - 1])), ToScreen(LayoutEditor.InPitches(corners[i])));
+                }
+                dc.DrawEllipse(null, accent, ToScreen(LayoutEditor.InPitches(editor.FineCursor)), Math.Max(4, width), Math.Max(4, width));
+                break;
             case LayoutTool.Trace:
                 var preview = new Pen(WireBrush, Zoom * 0.16, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round);
                 var path = editor.TracePath.IsEmpty ? [] : editor.TracePath.Concat(LayoutEditor.Route(editor.TracePath[^1], cursor).Skip(1)).ToList();
@@ -541,7 +647,7 @@ public sealed class LayoutCanvas : Control
                 dc.DrawLine(new Pen(FootprintPainter.Brush(WireColours.At(0)), Zoom * 0.24, lineCap: PenLineCap.Round), ToScreen(start), ToScreen(cursor));
                 break;
         }
-        if (editor.Tool is LayoutTool.Trace or LayoutTool.Jumper or LayoutTool.Place or LayoutTool.Cut) dc.DrawEllipse(null, accent, ToScreen(cursor), Zoom * 0.4, Zoom * 0.4);
+        if ((editor.Tool is LayoutTool.Trace && !editor.IsPcb) || editor.Tool is LayoutTool.Jumper or LayoutTool.Place or LayoutTool.Cut) dc.DrawEllipse(null, accent, ToScreen(cursor), Zoom * 0.4, Zoom * 0.4);
         if (editor.RubberBand is { } band)
         {
             var r = new Rect(ToScreen(band.A), ToScreen(band.B)).Normalize();

@@ -9,7 +9,7 @@ namespace CheeseBoard.Core.Layouts;
 /// <summary>
 /// A printable build sheet of a layout as SVG at 1:1 (millimetres): the component side and, beside it, the solder side
 /// mirrored as you see it when soldering, both with hole labels, in black line art for any printer. On a stripboard the solder side has
-/// the strips, and both sides the cuts as crosses;
+/// the strips, and both sides the cuts as crosses; on a PCB it has the bottom layer's copper;
 /// a breadboard has one side and a list of its wires. A 10 mm bar checks
 /// the print's scale (print at 100%, not "fit to page").
 /// </summary>
@@ -65,7 +65,9 @@ public static class BoardPrint
     }
 
     // What to cut to length and to drill, on a stripboard.
-    private static string Wiring(Layout layout) => layout.Kind != LayoutKind.Stripboard ? ""
+    private static string Wiring(Layout layout) => layout.Kind == LayoutKind.Pcb
+        ? F($"; {(layout.PcbRules.Layers > 1 ? "two copper layers" : "one copper layer")}, {layout.Wires.Count(w => w is Via)} vias, {layout.Wires.Count(w => w is Jumper)} links")
+        : layout.Kind != LayoutKind.Stripboard ? ""
         : F($"; {layout.Wires.Count(w => w is Jumper)} links, {layout.Wires.Count(w => w is TrackCut)} cuts (×)");
 
     private static void Side(StringBuilder svg, Project project, Layout layout, List<PlacedPart> parts, double left, double top, bool mirrored)
@@ -103,12 +105,13 @@ public static class BoardPrint
                 svg.Append(F($"<rect x=\"{Math.Min(x0, x1) - 0.45 * pitch:0.###}\" y=\"{Y(strip[0].Y) - 0.31 * pitch:0.###}\" width=\"{Math.Abs(x1 - x0) + 0.9 * pitch:0.###}\" height=\"{0.62 * pitch:0.###}\" fill=\"#d6d6d6\"/>\n"));
             }
         }
+        if (mirrored && layout.Kind == LayoutKind.Pcb) Copper(svg, BoardAnalysis.Analyze(project, layout).Copper!, X, Y);
         var holes = new StringBuilder();
         for (var r = 0; r < board.Rows; ++r)
         {
             for (var c = 0; c < board.Columns; ++c)
             {
-                if (layout.HasHole(new(c, r))) holes.Append(F($"M{X(c) - 0.35:0.###},{Y(r):0.###} a0.35,0.35 0 1,0 0.7,0 a0.35,0.35 0 1,0 -0.7,0 "));
+                if (layout.Kind != LayoutKind.Pcb && layout.HasHole(new(c, r))) holes.Append(F($"M{X(c) - 0.35:0.###},{Y(r):0.###} a0.35,0.35 0 1,0 0.7,0 a0.35,0.35 0 1,0 -0.7,0 "));
             }
         }
         svg.Append(F($"<path d=\"{holes}\" fill=\"#bbbbbb\"/>\n"));
@@ -134,9 +137,9 @@ public static class BoardPrint
             // Leads seen from below: a ring each, with the part's designator by its first pad.
             foreach (var part in parts)
             {
-                foreach (var pad in part.Pads) svg.Append(F($"<circle cx=\"{X(pad.Hole.X):0.###}\" cy=\"{Y(pad.Hole.Y):0.###}\" r=\"0.8\" fill=\"white\" stroke=\"black\" stroke-width=\"0.35\"/>\n"));
+                foreach (var pad in layout.Kind == LayoutKind.Pcb ? [] : part.Pads) svg.Append(F($"<circle cx=\"{X(pad.Hole.X):0.###}\" cy=\"{Y(pad.Hole.Y):0.###}\" r=\"0.8\" fill=\"white\" stroke=\"black\" stroke-width=\"0.35\"/>\n"));
                 var body = part.Body;
-                Text(svg, X(body.Center.X), Y(body.Center.Y) + 0.7, 1.9, part.Component.Designator, "middle", colour: "#666666");
+                Text(svg, X(body.Center.X), Y(body.Center.Y) + 0.7, 1.9, part.Component.Designator, "middle", colour: layout.Kind == LayoutKind.Pcb ? "#2060c0" : "#666666");
             }
             return;
         }
@@ -180,6 +183,39 @@ public static class BoardPrint
             var mid = new Vec2((jumper.A.X + jumper.B.X) / 2.0, (jumper.A.Y + jumper.B.Y) / 2.0);
             Text(svg, X(mid.X) + 1.2, Y(mid.Y) - 0.8, 1.6, F($"J{index}"), "start");
         }
+    }
+
+    // The bottom layer: its fill in grey, tracks and pads in black. What is drilled is left white.
+    private static void Copper(StringBuilder svg, PcbCopper copper, Func<double, double> x, Func<double, double> y)
+    {
+        var (rules, board, pitch) = (copper.Rules, copper.Layout.Board, Units.ToMm(Units.StandardPitch));
+        void Item(CopperItem item, double wider, string colour)
+        {
+            var ((ax, ay), (bx, by)) = ((x(item.A.X / pitch), y(item.A.Y / pitch)), (x(item.B.X / pitch), y(item.B.Y / pitch)));
+            var r = item.Radius + wider;
+            svg.Append(item.IsSquare ? F($"<rect x=\"{ax - r:0.###}\" y=\"{ay - r:0.###}\" width=\"{2 * r:0.###}\" height=\"{2 * r:0.###}\" fill=\"{colour}\"/>\n")
+                : item.A == item.B ? F($"<circle cx=\"{ax:0.###}\" cy=\"{ay:0.###}\" r=\"{r:0.###}\" fill=\"{colour}\"/>\n")
+                : F($"<path d=\"M{ax:0.###},{ay:0.###} L{bx:0.###},{by:0.###}\" stroke=\"{colour}\" stroke-width=\"{2 * r:0.###}\" stroke-linecap=\"round\"/>\n"));
+        }
+        var items = Enumerable.Range(0, copper.Items.Count).Where(i => copper.Items[i].IsOn(CopperLayer.Bottom)).ToList();
+        if (rules.Pour(CopperLayer.Bottom) is { } net)
+        {
+            const string fill = "#c4c4c4";
+            var edge = 0.5 - (Units.ToMm(PcbRules.EdgeClearance) / pitch);
+            var (x0, x1) = (x(-edge), x(board.Columns - 1 + edge));
+            svg.Append(F($"<rect x=\"{Math.Min(x0, x1):0.###}\" y=\"{y(-edge):0.###}\" width=\"{Math.Abs(x1 - x0):0.###}\" height=\"{y(board.Rows - 1 + edge) - y(-edge):0.###}\" fill=\"{fill}\"/>\n"));
+            var mine = items.ToLookup(i => copper.NetsOf(copper.Group(i)).Contains(net));
+            foreach (var i in mine[false]) Item(copper.Items[i], Units.ToMm(rules.Clearance), "white");
+            foreach (var i in mine[true].Where(i => copper.Items[i].Drill > 0)) Item(copper.Items[i], Units.ToMm(PcbRules.ThermalGap), "white");
+            foreach (var i in mine[true].Where(i => copper.Items[i].Drill > 0))
+            {
+                var item = copper.Items[i];
+                var reach = item.Radius + Units.ToMm(PcbRules.ThermalGap);
+                foreach (var arm in (Vec2[])[new(reach, 0), new(0, reach)]) Item(new(CopperLayer.Bottom, item.A - arm, item.A + arm, Units.ToMm(PcbRules.SpokeWidth) / 2, false, 0, null, null), 0, fill);
+            }
+        }
+        foreach (var i in items) Item(copper.Items[i], 0, "black");
+        foreach (var i in items.Where(i => copper.Items[i].Drill > 0)) Item(copper.Items[i] with { Radius = copper.Items[i].Drill / 2, IsSquare = false }, 0, "white");
     }
 
     private static void Text(StringBuilder svg, double x, double y, double size, string text, string anchor, bool bold = false, string colour = "black") =>

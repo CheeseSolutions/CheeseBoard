@@ -20,6 +20,9 @@ public enum LayoutKind
 
     /// <summary>A solderless breadboard (<see cref="Layouts.Breadboard"/>): half columns and rails joined inside, and jumper wires.</summary>
     Breadboard,
+
+    /// <summary>A printed circuit board: leads on the hole grid, tracks and vias anywhere (<see cref="Layouts.PcbRules"/>).</summary>
+    Pcb,
 }
 
 /// <summary>A grid board: holes at (0..Columns−1, 0..Rows−1), <see cref="Pitch"/> apart.</summary>
@@ -88,6 +91,8 @@ public enum WireOrigin
 [JsonDerivedType(typeof(Trace), "trace")]
 [JsonDerivedType(typeof(Jumper), "jumper")]
 [JsonDerivedType(typeof(TrackCut), "cut")]
+[JsonDerivedType(typeof(PcbTrack), "track")]
+[JsonDerivedType(typeof(Via), "via")]
 public abstract record BoardWire(ElementId Id, WireOrigin Origin)
 {
     /// <summary>Every hole the wire is soldered to.</summary>
@@ -200,8 +205,17 @@ public sealed record TrackCut(ElementId Id, GridPoint Hole, WireOrigin Origin = 
 /// </summary>
 public sealed record Layout(ElementId Id, string Name, LayoutKind Kind, BoardSpec Board, ImmutableArray<LayoutPart> Parts, ImmutableArray<BoardWire> Wires)
 {
+    /// <summary>A PCB's rules; null on other boards.</summary>
+    public PcbRules? Pcb { get; init; }
+
+    /// <summary>The rules, or the usual ones if the layout has none of its own.</summary>
+    [JsonIgnore]
+    public PcbRules PcbRules => Pcb ?? DefaultRules;
+
+    private static readonly PcbRules DefaultRules = new();
+
     public static Layout Create(string name, BoardSpec? board = null, LayoutKind kind = LayoutKind.Perfboard) =>
-        new(ElementId.New(), name, kind, board ?? kind switch { LayoutKind.Stripboard => BoardSpec.Strips, LayoutKind.Breadboard => BoardSpec.Bread, _ => BoardSpec.Default }, [], []);
+        new(ElementId.New(), name, kind, board ?? kind switch { LayoutKind.Stripboard => BoardSpec.Strips, LayoutKind.Breadboard => BoardSpec.Bread, _ => BoardSpec.Default }, [], []) { Pcb = kind == LayoutKind.Pcb ? new() : null };
 
     /// <summary>Whether the board has a hole there (a breadboard has none in its gaps).</summary>
     public bool HasHole(GridPoint hole) => Board.Contains(hole) && (Kind != LayoutKind.Breadboard || Breadboard.HasHole(Board.Columns, hole));

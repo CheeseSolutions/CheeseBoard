@@ -97,8 +97,10 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public bool IsCutTool => Tool == LayoutTool.Cut;
 
-    /// <summary>Whether bare wire can be soldered under the board: only a perfboard is wired so.</summary>
-    public bool HasTraces => Layout?.Kind is null or LayoutKind.Perfboard;
+    /// <summary>Whether the board is wired along its face: bare wire on a perfboard, tracks on a PCB.</summary>
+    public bool HasTraces => Layout?.Kind is null or LayoutKind.Perfboard or LayoutKind.Pcb;
+
+    public bool IsPcb => Layout?.Kind == LayoutKind.Pcb;
 
     public bool IsBreadboard => Layout?.Kind == LayoutKind.Breadboard;
 
@@ -129,6 +131,22 @@ public sealed partial class LayoutEditor : ObservableObject
 
     /// <summary>The trace being drawn: its holes so far (the first is where it started).</summary>
     public ImmutableArray<GridPoint> TracePath { get; private set; } = [];
+
+    /// <summary>The PCB track being drawn: its corners so far, on <see cref="Layer"/>.</summary>
+    public ImmutableArray<Point> TrackPath { get; private set; } = [];
+
+    /// <summary>The place under the pointer that a PCB's tracks and vias snap to: a quarter of a pitch.</summary>
+    public Point FineCursor { get; private set; }
+
+    private const long FineGrid = Units.StandardPitch / 4;
+
+    /// <summary>The copper layer new tracks go on.</summary>
+    [ObservableProperty]
+    public partial CopperLayer Layer { get; private set; } = CopperLayer.Bottom;
+
+    public bool IsTopLayer => Layer == CopperLayer.Top;
+
+    partial void OnLayerChanged(CopperLayer value) => OnPropertyChanged(nameof(IsTopLayer));
 
     /// <summary>Where the jumper being drawn starts.</summary>
     public GridPoint? JumperStart { get; private set; }
@@ -178,6 +196,7 @@ public sealed partial class LayoutEditor : ObservableObject
     public void Cancel()
     {
         TracePath = [];
+        TrackPath = [];
         JumperStart = null;
         Placing = null;
         RubberBand = null;
@@ -191,7 +210,7 @@ public sealed partial class LayoutEditor : ObservableObject
     public void PointerPressed(Vec2 at, EditorModifiers modifiers, int clicks = 1)
     {
         if (Layout is not { } layout) return;
-        Cursor = at.Round();
+        Track(at);
         switch (Tool)
         {
             case LayoutTool.Select:
@@ -203,6 +222,9 @@ public sealed partial class LayoutEditor : ObservableObject
                 Tool = LayoutTool.Select;
                 Select([component], [], add: false);
                 UpdateHint();
+                break;
+            case LayoutTool.Trace when IsPcb:
+                PressTrack(clicks);
                 break;
             case LayoutTool.Trace:
                 PressTrace(clicks);
@@ -224,9 +246,15 @@ public sealed partial class LayoutEditor : ObservableObject
         Invalidate();
     }
 
-    public void PointerMoved(Vec2 at)
+    private void Track(Vec2 at)
     {
         Cursor = at.Round();
+        FineCursor = new Point((long)(at.X * Units.StandardPitch), (long)(at.Y * Units.StandardPitch)).Snap(FineGrid);
+    }
+
+    public void PointerMoved(Vec2 at)
+    {
+        Track(at);
         if (_dragging && Layout is { } layout)
         {
             var delta = Cursor - _dragOrigin - _dragApplied;
@@ -238,7 +266,7 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public void PointerReleased(Vec2 at, EditorModifiers modifiers = EditorModifiers.None)
     {
-        Cursor = at.Round();
+        Track(at);
         if (_dragging)
         {
             _dragging = false;
@@ -260,6 +288,11 @@ public sealed partial class LayoutEditor : ObservableObject
     /// <summary>Finishes the trace being drawn (Enter, or a double click).</summary>
     public void FinishTrace()
     {
+        if (IsPcb)
+        {
+            FinishTrack();
+            return;
+        }
         if (Layout is { } layout && TracePath.Length >= 2)
         {
             Schematic.Do(LayoutEdits.AddWire(layout.Id, Trace.FromHoles(ElementId.New(), TracePath)));
@@ -267,6 +300,66 @@ public sealed partial class LayoutEditor : ObservableObject
         TracePath = [];
         UpdateHint();
         Invalidate();
+    }
+
+    private void FinishTrack()
+    {
+        if (Layout is { } layout && TrackPath.Length >= 2) Schematic.Do(LayoutEdits.AddWire(layout.Id, new PcbTrack(ElementId.New(), Layer, TrackPath, layout.PcbRules.TrackWidth)));
+        TrackPath = [];
+        UpdateHint();
+        Invalidate();
+    }
+
+    /// <summary>The corners from one place to another on a PCB: diagonal first, then straight.</summary>
+    public static IReadOnlyList<Point> RouteTrack(Point from, Point to) =>
+        [.. Route(GridPoint.Nearest(from, FineGrid), GridPoint.Nearest(to, FineGrid)).Select(p => p.ToPoint(FineGrid))];
+
+    private void PressTrack(int clicks)
+    {
+        if (TrackPath.IsEmpty)
+        {
+            TrackPath = [FineCursor];
+            UpdateHint();
+            return;
+        }
+        if (FineCursor == TrackPath[^1])
+        {
+            if (clicks >= 2 || TrackPath.Length >= 2) FinishTrack();
+            return;
+        }
+        TrackPath = [.. TrackPath, .. RouteTrack(TrackPath[^1], FineCursor).Skip(1)];
+        // On other copper of this layer it has arrived.
+        if (clicks >= 2 || Analysis?.Copper?.At(new(Units.ToMm(FineCursor.X), Units.ToMm(FineCursor.Y)), Layer) is not null) FinishTrack();
+        UpdateHint();
+    }
+
+    /// <summary>Puts new tracks on the other copper layer.</summary>
+    public void SwitchLayer()
+    {
+        if (Layout is not { Kind: LayoutKind.Pcb } layout) return;
+        Layer = Layer == CopperLayer.Bottom && layout.PcbRules.Layers > 1 ? CopperLayer.Top : CopperLayer.Bottom;
+        UpdateHint();
+        Invalidate();
+    }
+
+    /// <summary>
+    /// A via at the pointer. The track being drawn goes to it and on from there on the other layer, all one undo step.
+    /// </summary>
+    public void AddVia()
+    {
+        if (Layout is not { Kind: LayoutKind.Pcb } layout || layout.PcbRules.Layers < 2) return;
+        var at = FineCursor;
+        var via = LayoutEdits.AddWire(layout.Id, new Via(ElementId.New(), at));
+        if (Tool != LayoutTool.Trace || TrackPath.IsEmpty)
+        {
+            Schematic.Do(via);
+            return;
+        }
+        var path = at == TrackPath[^1] ? TrackPath : [.. TrackPath, .. RouteTrack(TrackPath[^1], at).Skip(1)];
+        Schematic.Do(path.Length < 2 ? via : SchematicEditor.Combine("Add track and via",
+            LayoutEdits.AddWire(layout.Id, new PcbTrack(ElementId.New(), Layer, path, layout.PcbRules.TrackWidth)), via));
+        TrackPath = [at];
+        SwitchLayer();
     }
 
     /// <summary>Turns the part being placed, or the selection, a quarter turn clockwise.</summary>
@@ -336,6 +429,9 @@ public sealed partial class LayoutEditor : ObservableObject
         return (object?)partHit ?? wireHit;
     }
 
+    /// <summary>A position in hole pitches.</summary>
+    public static Vec2 InPitches(Point p) => new((double)p.X / Units.StandardPitch, (double)p.Y / Units.StandardPitch);
+
     private static double DistanceTo(BoardWire wire, Vec2 at)
     {
         var points = wire switch
@@ -343,6 +439,8 @@ public sealed partial class LayoutEditor : ObservableObject
             Trace t => t.Path.Select(p => (Vec2)p).ToList(),
             Jumper j => [j.A, j.B],
             TrackCut c => [c.Hole],
+            PcbTrack t => [.. t.Path.Select(InPitches)],
+            Via v => [InPitches(v.At)],
             _ => [],
         };
         if (points.Count == 1) return (points[0] - at).Length;
@@ -447,11 +545,14 @@ public sealed partial class LayoutEditor : ObservableObject
     private void UpdateHint() => Hint = Tool switch
     {
         LayoutTool.Place => "Click a hole to put the part there · R rotate · Esc cancel",
+        LayoutTool.Trace when IsPcb => (TrackPath.IsEmpty ? "Click where the track starts" : "Click for a corner; click copper (or double-click) to finish · Esc drop it")
+            + $" · {Layer.ToString().ToLowerInvariant()} layer" + (Layout?.PcbRules.Layers > 1 ? " · X other layer · V via" : ""),
         LayoutTool.Trace when TracePath.IsEmpty => "Click a hole to start bare wire (solder side)",
         LayoutTool.Trace => "Click holes to bend; click a lead or wire (or double-click) to finish · Enter finish · Esc drop it",
         LayoutTool.Cut => "Click a hole to cut the strip there; click a cut to close it · Esc done",
-        LayoutTool.Jumper when JumperStart is null => $"Click the hole where the {(IsStripboard ? "link" : IsBreadboard ? "wire" : "jumper")} starts",
+        LayoutTool.Jumper when JumperStart is null => $"Click the hole where the {(IsStripboard || IsPcb ? "link" : IsBreadboard ? "wire" : "jumper")} starts",
         LayoutTool.Jumper => "Click the hole where it ends · Esc cancel",
+        _ when IsPcb => "Drag parts and tracks · R rotate · Del back to the tray · L lock · T track · X layer · F flip the board",
         _ when IsBreadboard => "Drag parts and wires · R rotate · Del back to the tray · L lock · J wire",
         _ when IsStripboard => "Drag parts, links and cuts · R rotate · Del back to the tray · L lock · J link · C cut · F flip to the strips",
         _ => "Drag parts and wires · R rotate · Del back to the tray · L lock · T wire · J jumper · F flip to the solder side",

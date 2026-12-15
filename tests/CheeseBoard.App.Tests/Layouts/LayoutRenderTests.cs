@@ -148,6 +148,8 @@ public sealed class LayoutRenderTests : IDisposable
     [InlineData(LayoutKind.Breadboard, "class-a-transistor.cheeseboard", "Light")]
     [InlineData(LayoutKind.Breadboard, "class-a-tube.cheeseboard", "Dark")]
     [InlineData(LayoutKind.Breadboard, "tremolo.cheeseboard", "Dark")]
+    [InlineData(LayoutKind.Pcb, "class-a-transistor.cheeseboard", "Light")]
+    [InlineData(LayoutKind.Pcb, "tremolo.cheeseboard", "Dark")]
     public void Renders_other_kinds_of_board(LayoutKind kind, string file, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -158,7 +160,8 @@ public sealed class LayoutRenderTests : IDisposable
         var layouts = viewModel.Document.Layouts;
         viewModel.Document.Editor.Load(Example.All.Single(e => e.File == file).Load());
         layouts.AddLayoutCommand.Execute(kind);
-        if (file.StartsWith("tremolo", StringComparison.Ordinal)) (layouts.BoardColumns, layouts.BoardRows) = kind == LayoutKind.Breadboard ? (126, 18) : (64, 48);
+        if (file.StartsWith("tremolo", StringComparison.Ordinal)) (layouts.BoardColumns, layouts.BoardRows) = kind == LayoutKind.Breadboard ? (126, 18) : kind == LayoutKind.Pcb ? (48, 32) : (64, 48);
+        if (kind == LayoutKind.Pcb) layouts.BottomFill = "GND";
         layouts.QuickPlace();
         Pump(layouts.AutorouteAsync());
         Assert.True(layouts.Editor!.Analysis!.IsDone, string.Join("\n", layouts.Editor.Analysis.Problems.Select(p => p.Message)));
@@ -170,7 +173,7 @@ public sealed class LayoutRenderTests : IDisposable
         {
             layouts.Editor.SolderSide = side == "strips";
             layouts.Show3D = side.StartsWith("3d", StringComparison.Ordinal);
-            if (side == "3d-below" && kind == LayoutKind.Stripboard) window.FindControl<BoardView3D>("View3D")!.Orbit(0.4, -2.5);
+            if (side == "3d-below" && kind != LayoutKind.Breadboard) window.FindControl<BoardView3D>("View3D")!.Orbit(0.4, -2.5);
             var frame = window.CaptureRenderedFrame();
             Assert.NotNull(frame);
             if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is not { Length: > 0 } dir) continue;

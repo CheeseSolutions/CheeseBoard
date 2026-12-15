@@ -38,8 +38,10 @@ public static partial class BoardModel
         Vec3 Hole(GridPoint h, double z = 0) => new(h.X * p, -h.Y * p, z);
 
         var bread = layout.Kind == LayoutKind.Breadboard;
+        var pcb = layout.Kind == LayoutKind.Pcb;
         if (bread) meshes.AddRange(Plastic(layout, p));
-        else meshes.Add(Substrate(board, p));
+        else meshes.Add(Substrate(board, p, pcb ? analysis.Copper!.Items.Where(i => i.Pad is not null || i.Drill > 0.5).Select(i => (i.A / p).Round()).ToHashSet() : null));
+        if (pcb) meshes.AddRange(Printed(analysis.Copper!, board, p));
 
         // Underneath, each hole sits in a copper pad (a single-sided perfboard), and a used one is filled with solder
         // around its lead. The pads lie a hair off the face so the depth test keeps them on top.
@@ -51,8 +53,16 @@ public static partial class BoardModel
             for (var x = 0; x < board.Columns; ++x)
             {
                 var hole = new GridPoint(x, y);
-                if (layout.Kind != LayoutKind.Stripboard) copper.Ring(Hole(hole, -Thickness - 0.03), HoleRadius, 0.95, up: false, HoleSegments);
-                else if (!cuts.Contains(hole)) StripTile(copper, Hole(hole, -Thickness - 0.03), x == 0 ? 1.05 : p / 2, x == board.Columns - 1 ? 1.05 : p / 2, 0.85);
+                if (pcb) { }
+                else if (layout.Kind != LayoutKind.Stripboard)
+                {
+                    copper.Ring(Hole(hole, -Thickness - 0.03), HoleRadius, 0.95, up: false, HoleSegments);
+                }
+                else if (!cuts.Contains(hole))
+                {
+                    StripTile(copper, Hole(hole, -Thickness - 0.03), x == 0 ? 1.05 : p / 2, x == board.Columns - 1 ? 1.05 : p / 2, 0.85);
+                }
+
                 if (analysis.IsUsed(hole)) solder.Lathe(Hole(hole, -Thickness - 0.02), Hole(hole, -Thickness - 0.75), SolderFillet, 12);
             }
         }
@@ -106,6 +116,8 @@ public static partial class BoardModel
 
     private const double BreadThickness = 8.5;
 
+    private static readonly Rgba MaskColour = Rgba.Parse("#1c5c38");
+
     // A breadboard's body: two halves and the floor of the groove between them, the rails' lines, and the holes as dark
     // squares (they do not go through).
     private static IEnumerable<Mesh3> Plastic(Layout layout, double p)
@@ -130,6 +142,97 @@ public static partial class BoardModel
         var holes = new MeshBuilder("Holes", Rgba.Parse("#3f3f42")) { IsDetail = true };
         foreach (var hole in BoardConductors.Of(layout).Pieces.SelectMany(h => h)) holes.Square(new(hole.X * p, -hole.Y * p, 0.03), 0.9, new(0, 0, 1));
         yield return holes.Build();
+    }
+
+    // A PCB's copper: flat shapes a hair above each other on both faces (fill, the gaps in it, tracks, pads), tracks and
+    // fill under the green mask, pads bare.
+    private static IEnumerable<Mesh3> Printed(PcbCopper copper, BoardSpec board, double p)
+    {
+        var rules = copper.Rules;
+        var tracks = new MeshBuilder("Tracks", Rgba.Parse("#3f9a5f")) { IsDetail = true };
+        var gaps = new MeshBuilder("Mask", MaskColour) { IsDetail = true };
+        var pads = new MeshBuilder("Pads", Rgba.Parse("#e3c16f")) { IsDetail = true };
+        var holes = new MeshBuilder("Via holes", Rgba.Parse("#1a1a1a")) { IsDetail = true };
+        foreach (var layer in (CopperLayer[])[CopperLayer.Bottom, CopperLayer.Top])
+        {
+            var up = layer == CopperLayer.Top;
+            double Z(int level) => up ? 0.03 * level : -Thickness - (0.03 * level);
+            if (rules.CopperLayers.Contains(layer) && rules.Pour(layer) is { } net)
+            {
+                var inset = (p / 2) - Units.ToMm(PcbRules.EdgeClearance);
+                Quad(tracks, new(-inset, -inset), new(((board.Columns - 1) * p) + inset, -inset), new(((board.Columns - 1) * p) + inset, ((board.Rows - 1) * p) + inset), new(-inset, ((board.Rows - 1) * p) + inset), Z(1), up);
+                for (var i = 0; i < copper.Items.Count; ++i)
+                {
+                    var item = copper.Items[i];
+                    if (!item.IsOn(layer)) continue;
+                    if (!copper.NetsOf(copper.Group(i)).Contains(net))
+                    {
+                        Flat(gaps, item, Units.ToMm(rules.Clearance), Z(2), up);
+                        continue;
+                    }
+                    if (item.Drill <= 0) continue;
+                    Flat(gaps, item, Units.ToMm(PcbRules.ThermalGap), Z(2), up);
+                    var reach = item.Radius + Units.ToMm(PcbRules.ThermalGap);
+                    foreach (var arm in (Vec2[])[new(reach, 0), new(0, reach)])
+                    {
+                        Flat(tracks, new(layer, item.A - arm, item.A + arm, Units.ToMm(PcbRules.SpokeWidth) / 2, false, 0, null, null), 0, Z(3), up);
+                    }
+                }
+            }
+            foreach (var item in copper.Items.Where(i => i.Layer == layer)) Flat(tracks, item, 0, Z(3), up);
+            foreach (var item in copper.Items.Where(i => i.Layer is null))
+            {
+                var via = item.Pad is null && item.Drill <= 0.5;
+                // On a single-sided board the pads are underneath only.
+                if (up && rules.Layers == 1) continue;
+                if (via) Flat(tracks, item, 0, Z(4), up);
+                else if (item.IsSquare) SquarePad(pads, item, Z(4), up);
+                else pads.Ring(new(item.A.X, -item.A.Y, Z(4)), HoleRadius, item.Radius, up, 20);
+                if (via) holes.Disc(new(item.A.X, -item.A.Y, Z(5)), item.Drill / 2, new(0, 0, up ? 1 : -1), 10);
+            }
+        }
+        return new[] { tracks, gaps, pads, holes }.Where(b => !b.IsEmpty).Select(b => b.Build());
+
+        static void Quad(MeshBuilder mesh, Vec2 a, Vec2 b, Vec2 c, Vec2 d, double z, bool up)
+        {
+            // Y is down in the layout: clockwise there is counter-clockwise from below.
+            Vec3 V(Vec2 v) => new(v.X, -v.Y, z);
+            if (up) mesh.Triangle(V(a), V(d), V(c)).Triangle(V(a), V(c), V(b));
+            else mesh.Triangle(V(a), V(c), V(d)).Triangle(V(a), V(b), V(c));
+        }
+
+        static void Flat(MeshBuilder mesh, CopperItem item, double wider, double z, bool up)
+        {
+            var radius = item.Radius + wider;
+            if (item.IsSquare)
+            {
+                Quad(mesh, item.A + new Vec2(-radius, -radius), item.A + new Vec2(radius, -radius), item.A + new Vec2(radius, radius), item.A + new Vec2(-radius, radius), z, up);
+                return;
+            }
+            mesh.Disc(new(item.A.X, -item.A.Y, z), radius, new(0, 0, up ? 1 : -1), 12);
+            if (item.A == item.B) return;
+            mesh.Disc(new(item.B.X, -item.B.Y, z), radius, new(0, 0, up ? 1 : -1), 12);
+            var along = (item.B - item.A) / (item.B - item.A).Length * radius;
+            var side = new Vec2(along.Y, -along.X);
+            Quad(mesh, item.A + side, item.B + side, item.B - side, item.A - side, z, up);
+        }
+
+        static void SquarePad(MeshBuilder mesh, CopperItem item, double z, bool up)
+        {
+            const int segments = 16;
+            var centre = new Vec3(item.A.X, -item.A.Y, z);
+            for (var i = 0; i < segments; ++i)
+            {
+                Vec3 At(int k, bool outer)
+                {
+                    var (c, s) = (Math.Cos(2 * Math.PI * k / segments), Math.Sin(2 * Math.PI * k / segments));
+                    return centre + (new Vec3(c, s, 0) * (outer ? item.Radius / Math.Max(Math.Abs(c), Math.Abs(s)) : HoleRadius));
+                }
+                var (a, b, c2, d) = (At(i, false), At(i, true), At(i + 1, true), At(i + 1, false));
+                if (up) mesh.Triangle(a, b, c2).Triangle(a, c2, d);
+                else mesh.Triangle(a, c2, b).Triangle(a, d, c2);
+            }
+        }
     }
 
     // A breadboard wire: up from a hole, over in an arch that is higher the longer it is, and down.
@@ -165,9 +268,10 @@ public static partial class BoardModel
     // The board itself, one closed mesh: a tile per hole (the top and bottom faces round the hole, and the hole's wall),
     // the four corner tiles rounded, and the edge all the way round. The holes go through: one sees the bench, or the
     // light, through every hole that has no lead in it.
-    private static Mesh3 Substrate(BoardSpec board, double p)
+    // With a set of holes (a PCB), only those are drilled.
+    private static Mesh3 Substrate(BoardSpec board, double p, HashSet<GridPoint>? drilled)
     {
-        var mesh = new MeshBuilder("Board", BoardColour);
+        var mesh = new MeshBuilder("Board", drilled is null ? BoardColour : MaskColour);
         var h = p / 2;
         var (top, bottom) = (0.0, -Thickness);
         var inner = new (double X, double Y)[HoleSegments];
@@ -199,6 +303,23 @@ public static partial class BoardModel
                 Vec3 I(int i, double z) => new(cx + inner[i % HoleSegments].X, cy + inner[i % HoleSegments].Y, z);
                 Vec3 O(int j, double z) => new(cx + outer[j % outer.Count].X, cy + outer[j % outer.Count].Y, z);
 
+                // The board's edge, facing out.
+                for (var j = 0; j < outer.Count; ++j)
+                {
+                    if (!outer[j].Edge) continue;
+                    mesh.Triangle(O(j, top), O(j, bottom), O(j + 1, top));
+                    mesh.Triangle(O(j + 1, top), O(j, bottom), O(j + 1, bottom));
+                }
+                if (drilled?.Contains(new(x, y)) == false)
+                {
+                    for (var j = 0; j < outer.Count; ++j)
+                    {
+                        mesh.Triangle(new(cx, cy, top), O(j, top), O(j + 1, top));
+                        mesh.Triangle(new(cx, cy, bottom), O(j + 1, bottom), O(j, bottom));
+                    }
+                    continue;
+                }
+
                 // Both faces: the band between the hole and the outline, walking both round by angle.
                 var (ii, jj) = (0, 0);
                 while (ii < HoleSegments || jj < outer.Count)
@@ -224,13 +345,6 @@ public static partial class BoardModel
                     mesh.Triangle(I(i, top), I(i + 1, top), I(i, bottom));
                     mesh.Triangle(I(i + 1, top), I(i + 1, bottom), I(i, bottom));
                 }
-                // The board's edge, facing out.
-                for (var j = 0; j < outer.Count; ++j)
-                {
-                    if (!outer[j].Edge) continue;
-                    mesh.Triangle(O(j, top), O(j, bottom), O(j + 1, top));
-                    mesh.Triangle(O(j + 1, top), O(j, bottom), O(j + 1, bottom));
-                }
             }
         }
         var (left, right, upper, lower) = (-h, (board.Columns - 0.5) * p, h, -(board.Rows - 0.5) * p);
@@ -243,7 +357,7 @@ public static partial class BoardModel
                 new(new(right - h, lower, bottom), new Vec3(right - h, lower + h, bottom)), new(new(right, lower + h, bottom)),
             ],
             new(0, 0, Thickness),
-            from y in Enumerable.Range(0, board.Rows) from x in Enumerable.Range(0, board.Columns) select (new Vec3(x * p, -y * p, bottom), HoleRadius));
+            from y in Enumerable.Range(0, board.Rows) from x in Enumerable.Range(0, board.Columns) where drilled?.Contains(new(x, y)) != false select (new Vec3(x * p, -y * p, bottom), HoleRadius));
         return mesh.Build();
     }
 

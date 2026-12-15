@@ -21,6 +21,13 @@ public static class LayoutEdits
     /// <summary>Changes the board's size or pitch; parts and wires stay where they are (DRC flags what falls off).</summary>
     public static Edit SetBoard(ElementId layout, BoardSpec board) => On(layout, "Resize board", l => l with { Board = l.Kind == LayoutKind.Breadboard ? board with { Rows = Breadboard.Rows } : board }, $"layout-board:{layout}");
 
+    /// <summary>Changes a PCB's rules. Tracks there keep their width.</summary>
+    public static Edit SetRules(ElementId layout, PcbRules rules) => On(layout, "Change board rules", l => l with { Pcb = rules }, $"layout-rules:{layout}");
+
+    /// <summary>Sets the width of tracks.</summary>
+    public static Edit SetTrackWidth(ElementId layout, IReadOnlyCollection<ElementId> tracks, long width) => On(layout, "Change track width",
+        l => l with { Wires = [.. l.Wires.Select(w => w is PcbTrack t && tracks.Contains(t.Id) ? t with { Width = width } : w)] }, $"track-width:{string.Join(',', tracks.Select(t => t.Value).Order())}");
+
     /// <summary>
     /// The holes a layout's contents need, corner to corner: every placed part's pads and the body that hangs over them
     /// (a body may reach half a pitch past its outer holes, to the board's edge), and every wire. Null when the board is
@@ -49,6 +56,8 @@ public static class LayoutEdits
     {
         // A breadboard comes as it is.
         if (p.FindLayout(layout) is not { Kind: not LayoutKind.Breadboard } l || ContentBounds(p, l) is not var (min, max)) return p;
+        // A PCB keeps room for its fill and pads at the edge.
+        if (l.Kind == LayoutKind.Pcb) margin = Math.Max(1, margin);
         var delta = new GridPoint(margin - min.X, margin - min.Y);
         return p.WithLayout(l with
         {
@@ -107,7 +116,7 @@ public static class LayoutEdits
         return On(layout, locked ? "Lock" : "Unlock", l => l with { Parts = [.. l.Parts.Select(p => set.Contains(p.Component) ? p with { Locked = locked } : p)] });
     }
 
-    public static Edit AddWire(ElementId layout, BoardWire wire) => On(layout, wire switch { Jumper => "Add jumper", TrackCut => "Cut strip", _ => "Add trace" }, l => l with { Wires = l.Wires.Add(wire) });
+    public static Edit AddWire(ElementId layout, BoardWire wire) => On(layout, wire switch { Jumper => "Add jumper", TrackCut => "Cut strip", PcbTrack => "Add track", Via => "Add via", _ => "Add trace" }, l => l with { Wires = l.Wires.Add(wire) });
 
     public static Edit RemoveWires(ElementId layout, IEnumerable<ElementId> wires)
     {

@@ -89,4 +89,4 @@ Tremolo, 2026-12-15).
 | M8 | Stripboard (done) | Strips, track cuts, wire links, a stripboard placer and router. Falstad and DIYLC import were optional and are not made |
 | M9 | Breadboard (done) | Rows and rails, ICs straddling the gap, colour-coded jumpers, a breadboard router |
 | M10 | Analyses and audio (done) | Frequency response, DC sweep, the circuit at rest; WAV and test sounds in through the circuit; LTspice `.asc` import (came with M6). No ngspice engine: our results match it (see architecture), so it would add a native library and nothing else |
-| M11 | PCB | Layers, pads, tracks, vias, zones, clearance DRC, Gerber X2 and Excellon, Specctra DSN/SES for Freerouting |
+| M11 | PCB (done) | Layers, pads, tracks, vias, zones, clearance DRC, Gerber X2 and Excellon, Specctra DSN/SES for Freerouting |

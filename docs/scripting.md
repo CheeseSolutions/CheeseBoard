@@ -20,7 +20,7 @@ schematic, y going down.
 | Parts | `Parts`, `Selected`, `Find("R1")`; of one: `Name`, `Value`, `Number`, `Part`, `X`, `Y`, `Pins`, `Net(pin)`, `["footprint"]`, `Move`, `Rotate`, `Delete` |
 | Drawing | `Add("Resistor", "10k")`, `Wire`, `Label`, `Ground`, `Supply`, `Connect("OUT", "R1.2", "Q1.C")`, `Redraw()`; `Library` lists what can be added |
 | Circuit | `Nets`, `Check()`, `AtRest()`, `Gain(net, hertz)`, `Record(net, seconds)` (`PeakToPeak`, `Min`, `Max`, `Volts`) |
-| Boards | `Boards`, `AddBoard`, `AddStripboard`, `AddBreadboard`, `Place(board, part, column, row)`, `Autoroute(board)` |
+| Boards | `Boards`, `AddBoard`, `AddStripboard`, `AddBreadboard`, `AddPcb`, `Place(board, part, column, row)`, `Autoroute(board)` |
 | Out | `Print`, `Text(4700, "Ohm")`, `Export("spice")`, `"kicad"`, `"bom"` |
 | The rest | `Project` and `Apply(edit)`: the document and the edits of `CheeseBoard.Core` (these may change between versions) |
 

@@ -31,13 +31,16 @@ public readonly record struct RatsnestLine(string Net, GridPoint A, GridPoint B)
 
 /// <summary>
 /// What a layout's physical state means: which holes are connected (leads, wires, touching diagonals), each net's
-/// status, the air wires still to route, and the DRC problems (DRC001–DRC014). Derived from the snapshot, never stored.
+/// status, the air wires still to route, and the DRC problems (DRC001–DRC016). Derived from the snapshot, never stored.
 /// </summary>
 public sealed class BoardAnalysis
 {
     private readonly UnionFind<GridPoint> _connected;
     private readonly Dictionary<GridPoint, HashSet<string>> _rootNets;
     private readonly BoardConductors _conductors;
+
+    /// <summary>A PCB's copper; null on other boards.</summary>
+    public PcbCopper? Copper { get; private init; }
 
     private BoardAnalysis(Layout layout, BoardConductors conductors, UnionFind<GridPoint> connected, Dictionary<GridPoint, HashSet<string>> rootNets, ImmutableArray<PlacedPart> placed,
         ImmutableArray<ComponentId> unplaced, Dictionary<GridPoint, List<PlacedPad>> padsByHole, Dictionary<(ComponentId, string), string> padNets,
@@ -133,8 +136,8 @@ public sealed class BoardAnalysis
         var problems = new List<Diagnostic>();
         var uf = new UnionFind<GridPoint>();
         var bread = layout.Kind == LayoutKind.Breadboard;
-        // Soldered together it works, if untidily; a breadboard's hole takes one.
-        var sharing = bread ? Severity.Error : Severity.Warning;
+        // Soldered together it works, if untidily; a breadboard's or a PCB's hole takes one.
+        var sharing = bread || layout.Kind == LayoutKind.Pcb ? Severity.Error : Severity.Warning;
         void Add(Severity severity, string code, string message, IEnumerable<GridPoint> holes, ComponentId? component = null, ElementId? wire = null) =>
             problems.Add(new(severity, code, message, null)
             {
@@ -207,7 +210,7 @@ public sealed class BoardAnalysis
         }
         foreach (var wire in layout.Wires)
         {
-            if (wire is TrackCut) continue;
+            if (wire is TrackCut or PcbTrack or Via) continue;
             if (wire is Trace bad && !bad.IsWellFormed())
             {
                 Add(Severity.Error, "DRC004", "A trace has a segment that is neither straight nor 45°", bad.Path, wire: wire.Id);
@@ -289,6 +292,21 @@ public sealed class BoardAnalysis
                 foreach (var pad in pads) padNets.TryAdd((part.Component.Id, pad.Name), net.Name);
             }
         }
+        PcbCopper? copper = null;
+        if (layout.Kind == LayoutKind.Pcb)
+        {
+            copper = PcbCopper.Build(layout, placed, pad => padNets.GetValueOrDefault((pad.Component, pad.Pad.Name)));
+            foreach (var group in copper.Groups)
+            {
+                GridPoint? first = null;
+                foreach (var pad in group.Select(i => copper.Items[i].Pad).OfType<PlacedPad>())
+                {
+                    if (first is { } f) uf.Union(f, pad.Hole);
+                    else first = pad.Hole;
+                }
+            }
+            foreach (var problem in PcbChecks.Run(copper)) problems.Add(problem);
+        }
         var rootNets = new Dictionary<GridPoint, HashSet<string>>();
         var rootFloating = new Dictionary<GridPoint, List<PlacedPad>>();
         foreach (var (hole, pads) in padsByHole)
@@ -355,7 +373,8 @@ public sealed class BoardAnalysis
             Add(Severity.Info, "DRC012", $"{unplaced.Count} part(s) not on the board yet: {string.Join(", ", unplaced.Take(12).Select(c => c.Designator))}{(unplaced.Count > 12 ? ", …" : "")}", []);
         }
         return new(layout, conductors, uf, rootNets, [.. placed], [.. unplaced.Select(c => c.Id)], padsByHole, padNets, statuses.ToImmutable(), ratsnest.ToImmutable(),
-            [.. problems.OrderByDescending(p => p.Severity)]);
+            [.. problems.OrderByDescending(p => p.Severity)])
+        { Copper = copper };
     }
 
     /// <summary>The pads a schematic pin (by number) goes to on a placed part; the symbol's pin name is the fallback.</summary>
