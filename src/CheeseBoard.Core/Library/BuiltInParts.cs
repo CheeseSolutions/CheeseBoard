@@ -19,7 +19,7 @@ public static partial class BuiltInParts
     [
         Resistor(), Potentiometer(), DualPotentiometer(), Trimmer(), Capacitor(), ElectrolyticCapacitor(), Inductor(), Transformer(), LightResistor(), Thermistor(),
         Diode(DiodeKind.Rectifier), Diode(DiodeKind.Zener), Diode(DiodeKind.Led),
-        Bjt(pnp: false), Bjt(pnp: true), Jfet(pChannel: false), Jfet(pChannel: true), Mosfet(),
+        Bjt(pnp: false), Bjt(pnp: true), Jfet(pChannel: false), Jfet(pChannel: true), Mosfet(), Mosfet(pChannel: true),
         OpAmp(), DualOpAmp(), Triode(), Pentode(),
         VoltageSource(), Battery(), SignalSource(),
         Switch(), SwitchSpdt(), SwitchDpdt(), FootSwitch(), PushButton(normallyClosed: false), PushButton(normallyClosed: true),
@@ -174,7 +174,7 @@ public static partial class BuiltInParts
     }
 
     /// <summary>An N-channel enhancement MOSFET; <paramref name="pinout"/> in pad order, like SGD (2N7000).</summary>
-    public static Part Mosfet(string pinout = "SGD")
+    public static Part Mosfet(string pinout = "SGD", bool pChannel = false)
     {
         pinout = NormalizePinout(pinout, "GDS");
         var b = new SymbolBuilder()
@@ -184,10 +184,12 @@ public static partial class BuiltInParts
             .Circle(0.35, 0, 1.2)
             .Line(-0.5, -0.6, -0.5, 0.6)
             .Line(-0.25, -0.7, -0.25, -0.3, 0.12).Line(-0.25, -0.15, -0.25, 0.15, 0.12).Line(-0.25, 0.3, -0.25, 0.7, 0.12)
-            .Line(-0.25, -0.5, 1, -0.5).Line(-0.25, 0.5, 1, 0.5).Line(-0.25, 0, 0.5, 0).Line(0.5, 0, 0.5, 0.5)
-            .Arrow(0.45, 0, -0.2, 0, 1, 0.3);
-        return new($"{Prefix}nmos:{pinout}", "N-channel MOSFET", "Semiconductors", "Q", b.Build(-0.85, -1.2, 1.55, 1.2), Unit.None, "2N7000")
-        { Spice = new(SpiceKind.Mosfet, ["D", "G", "S"]) { Polarity = "NMOS" }, Keywords = ["mosfet", "fet", "transistor", "nmos"], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
+            .Line(-0.25, -0.5, 1, -0.5).Line(-0.25, 0.5, 1, 0.5).Line(-0.25, 0, 0.5, 0).Line(0.5, 0, 0.5, 0.5);
+        if (pChannel) b.Arrow(-0.2, 0, 0.45, 0, 1, 0.3);
+        else b.Arrow(0.45, 0, -0.2, 0, 1, 0.3);
+        var kind = pChannel ? "pmos" : "nmos";
+        return new($"{Prefix}{kind}:{pinout}", pChannel ? "P-channel MOSFET" : "N-channel MOSFET", "Semiconductors", "Q", b.Build(-0.85, -1.2, 1.55, 1.2), Unit.None, pChannel ? "BS250" : "2N7000")
+        { Spice = new(SpiceKind.Mosfet, ["D", "G", "S"]) { Polarity = pChannel ? "PMOS" : "NMOS" }, Keywords = ["mosfet", "fet", "transistor", kind], Description = $"Leads in pad order {string.Join('-', pinout.ToCharArray())}" };
     }
 
     /// <summary>A single op-amp with the 8-pin pinout (TL071, NE5534 style).</summary>

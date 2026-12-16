@@ -34,6 +34,8 @@ const string Usage = """
                                 a layout's printable build sheet: both sides at 1:1 as SVG
       export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf|out.step> [--layout <name>] [--detailed]
                                 a layout's 3D model: the board and its parts, in millimetres
+      import <file.asc|file.net> -o <out.cheeseboard>
+                                an LTspice schematic or a KiCad netlist as a project
       parts <library file>...   the parts and footprints a KiCad (.kicad_sym, .kicad_mod) or SPICE (.lib) library holds
       --version                 the version
     """;
@@ -130,6 +132,20 @@ switch (args)
             File.WriteAllBytes(output, exporter.Export(scene));
             Console.Error.WriteLine($"{layout.Name}: {scene.Meshes.Length} meshes, {scene.TriangleCount} triangles");
         });
+    case ["import", var source, .. var options] when Option(options, "-o") is { } output:
+        try
+        {
+            var import = SchematicImports.Read(source);
+            foreach (var warning in import.Warnings) Console.Error.WriteLine($"note: {warning}");
+            ProjectFile.Save(import.Project, output, "cli");
+            Console.Error.WriteLine($"{import.Project.Name}: {import.Project.Schematic.Components.Length} components, {SchematicNetlist.Compute(import.Project).Nets.Length} nets");
+            return 0;
+        }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"{source}: {e.Message}");
+            return 1;
+        }
     case ["parts", .. { Length: > 0 } files]:
         try
         {

@@ -24,6 +24,29 @@ public sealed class SpiceNetlistTests(ITestOutputHelper output)
         Assert.Equal(4.5, v["MID"], 3);
     }
 
+    // A follower: where its input is, its output is too, up to 1.5 V from the rails.
+    [Theory]
+    [InlineData(4.5, 4.5, 0.01)]
+    [InlineData(2, 2, 0.01)]
+    [InlineData(7, 7, 0.01)]
+    [InlineData(8.9, 7.5, 0.2)]
+    [InlineData(0.1, 1.5, 0.2)]
+    public void The_generic_op_amp_follows_and_stops_short_of_its_rails(double input, double output, double tolerance)
+    {
+        var model = SpiceModels.Subcircuit("TL071", 5);
+        var v = SpiceRunner.OperatingPoint(FormattableString.Invariant($"* follower\nVS VCC 0 9\nVI IN 0 {input}\nXU1 IN OUT OUT VCC 0 TL071\nRL OUT 0 10k\n{model}\n.op\n.end\n"), "OUT");
+        Assert.Equal(output, v["OUT"], tolerance);
+    }
+
+    // With gain: 10 times a tenth of a volt.
+    [Fact]
+    public void The_generic_op_amp_amplifies()
+    {
+        var model = SpiceModels.Subcircuit("TL071", 5);
+        var v = SpiceRunner.OperatingPoint($"* inverting\nVP VCC 0 12\nVN VEE 0 -12\nVI IN 0 0.1\nR1 IN INV 10k\nR2 INV OUT 100k\nXU1 0 INV OUT VCC VEE TL071\n{model}\n.op\n.end\n", "OUT");
+        Assert.Equal(-1, v["OUT"], 0.001);
+    }
+
     [Fact]
     public void The_transistor_stage_is_biased_for_class_A()
     {

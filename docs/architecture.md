@@ -87,6 +87,15 @@ Project
   `.model` and `.subckt`, carrying its text in `SpiceModel.Model`; op-amps told by their nodes, anything else a box).
   An imported footprint is an id that holds all of it (`CustomFootprint`), so it needs no store of its own: leads that
   miss the 2.54 mm grid go to the nearest free holes, a row closer than the grid is spread to a hole each.
+- **Circuits from elsewhere** (`Formats/SchematicImports`) open as a new, unsaved project with a list of notes on what
+  did not come over. LTspice `.asc`: our own drawings of its standard symbols with its pin positions, so every wire
+  meets its pin (16 of its units are a grid step; finer drawings are enlarged); `.asy` files beside the schematic are
+  read; `.param` expressions are worked out to values; `VDMOS` becomes a plain MOSFET; pulses become even square waves.
+  Op-amps it does not know are told from where the wires end. KiCad `.net`: parts by the user's own symbols, then
+  name, prefix and pin names, else a box.
+- **`SchematicDrafter`** (Core) draws a schematic for a netlist, for KiCad imports and Redraw: two-pin parts are hung
+  onto the pins of transistors and ICs, up to three at a pin (supplies up, ground down, signals sideways) and in
+  chains; everything further away is joined by labels and ports. Tests check that it draws exactly the nets it was given.
 - The **user library** is `library.json` in the data folder (`UserLibraryFile`): read again before every change, so two
   windows do not undo each other's; a damaged one is set aside, never overwritten.
 - **Real-world parts** carry a SPICE model (2N3904, BC549, J201, 2N5457, TL072, 12AX7, EL84, ...). **Ideal parts**
@@ -126,7 +135,8 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   from an exact operating point nothing disturbs them. The supplies then come up over 1 ms: from a step, SpiceSharp
   finds no solution for some direct-coupled circuits.
 - **JFET models must not have `RD` or `RS`:** with either, SpiceSharp's JFET conducts nothing at all, without a
-  warning. The shipped models leave them out and a test checks each one's IDSS; imported models (M6) must drop them too.
+  warning. The shipped models leave them out and a test checks each one's IDSS; `SpiceLibrary.ForSimulator` drops them from
+  imported ones, with every parameter SpiceSharp does not know (it refuses the whole model for one).
 - **SpiceSharp** is the first engine. Tubes use Koren triode/pentode equations as behavioural sources, and output
   transformers use coupled inductors.
 - **Live loop** (`LiveSimulation`) on a background thread. It starts from power-on and runs a warm-up (0.3 s

@@ -424,9 +424,16 @@ public sealed partial class DocumentViewModel : ObservableObject
         Open(path);
     }
 
-    /// <summary>Opens a project file, reporting a failure in <see cref="Message"/>.</summary>
+    /// <summary>Shows what there is to know about an import (title, the notes).</summary>
+    public Func<string, IReadOnlyList<string>, Task>? ShowNotes { get; set; }
+
+    /// <summary>
+    /// Opens a project file, or another program's circuit as a new, unsaved project; reports a failure in
+    /// <see cref="Message"/>.
+    /// </summary>
     public bool Open(string path)
     {
+        if (SchematicImports.Handles(path)) return Import(path);
         try
         {
             Editor.Load(ProjectFile.Load(path));
@@ -442,6 +449,43 @@ public sealed partial class DocumentViewModel : ObservableObject
             Message = $"Could not open {Path.GetFileName(path)}: {e.Message}";
             return false;
         }
+    }
+
+    private bool Import(string path)
+    {
+        var file = Path.GetFileName(path);
+        try
+        {
+            var import = SchematicImports.Read(path, Library.Mine.Parts);
+            Editor.Load(import.Project);
+            Loaded();
+            // There is no project file of it yet: closing asks.
+            Editor.History.MarkUnsaved();
+            FilePath = null;
+            OnPropertyChanged(nameof(Title));
+            Message = import.Warnings.Length switch
+            {
+                0 => $"Imported {file}: save it to keep it as a project",
+                1 => $"Imported {file}, with a note: {import.Warnings[0]}",
+                var n => $"Imported {file}, with {n} notes",
+            };
+            if (import.Warnings.Length > 0) _ = ShowNotes?.Invoke($"{file} is imported, but not all of it as it was", import.Warnings);
+            return true;
+        }
+        catch (Exception e) when (e is FormatException or IOException or UnauthorizedAccessException)
+        {
+            Message = $"Could not import {file}: {e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>Draws the schematic anew from its nets.</summary>
+    [RelayCommand]
+    private void Redraw()
+    {
+        if (Editor.Project.Schematic.Components.IsEmpty) return;
+        Editor.Redraw();
+        Message = "Drew the schematic anew; Undo brings yours back";
     }
 
     [RelayCommand]

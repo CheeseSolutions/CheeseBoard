@@ -180,7 +180,14 @@ public sealed partial class MainWindow : Window
         var document = viewModel.Document;
         document.PickOpenPath = async () =>
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Open project", FileTypeFilter = [ProjectFiles] });
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open",
+                FileTypeFilter = [
+                    new("CheeseBoard, LTspice and KiCad netlists") { Patterns = ["*" + ProjectFile.Extension, .. Formats.SchematicImports.Patterns] },
+                    ProjectFiles, new("LTspice schematic") { Patterns = ["*.asc"] }, new("KiCad netlist") { Patterns = ["*.net"] },
+                ],
+            });
             return files.Count > 0 ? files[0].TryGetLocalPath() : null;
         };
         document.PickSavePath = async name =>
@@ -249,6 +256,7 @@ public sealed partial class MainWindow : Window
             });
             return file?.TryGetLocalPath();
         };
+        document.ShowNotes = (title, notes) => NotesDialog.ShowAsync(this, title, notes);
         document.AskSaveChanges = name => SaveChangesDialog.AskAsync(this, name);
         document.Layouts.ConfirmDelete = name => ConfirmDialog.AskAsync(this, $"Delete {name}?",
             "The layout, its parts' places and its wires go; the schematic stays. Undo brings it back.", "Delete");
@@ -292,6 +300,8 @@ public sealed partial class MainWindow : Window
             else if (document.Layouts.Show3D) View3D.ResetView();
             else Board.ZoomToFit();
         };
+        // Once the command has run: the new drawing is elsewhere.
+        RedrawButton.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.ZoomToFit);
         ZoomInButton.Click += (_, _) => Zoom(1.25);
         ZoomOutButton.Click += (_, _) => Zoom(1 / 1.25);
         // A layout tab opens the LAYOUT ribbon, the schematic tab the SCHEMATIC one (unless SIMULATE or VIEW is open).

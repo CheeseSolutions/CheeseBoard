@@ -437,6 +437,13 @@ public sealed partial class SchematicEditor : ObservableObject
         Selection = Selection.Empty;
     }
 
+    /// <summary>Draws the whole schematic anew from its nets (one undo step).</summary>
+    public void Redraw()
+    {
+        Selection = Selection.Empty;
+        Do(SchematicDrafter.Redraw());
+    }
+
     /// <summary>R/X: turns the part being placed, or the selected components.</summary>
     public void RotateOrMirror(bool mirror)
     {

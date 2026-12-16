@@ -135,14 +135,17 @@ Known limits a tester may hit:
       circuit at rest with each part's heat; follows the circuit and the knobs. CLI: `response`, `rest`
 - [x] WAV files and two guitar test sounds through the signal source (Listen; CLI `listen --input`)
 - [x] Decided: no ngspice engine, our results match it (to be confirmed by the user)
-- [ ] LTspice `.asc` import: comes with M6, next to the other imports and the schematic drafter they share
+- [x] LTspice `.asc` import: done in M6
 
 ## M6: library and snippets
 - [x] Import of KiCad symbols and footprints and SPICE models, the user's own parts for every project (Parts panel: Import…,
       My parts; right click keeps or removes one); CLI `parts`
 - Known limits: an imported KiCad symbol of an op-amp or IC has no simulation model (its SPICE file is a part of its
   own); imported footprints have a plain box as their 3D body, 5 mm high; KiCad's own 3D models are not read
-- [ ] Schematics drawn from KiCad netlists and LTspice files; tidy
+- [x] LTspice schematics and KiCad netlists open as projects (Open; CLI `import`); Redraw in MODIFY
+- Known limits: LTspice's switches, behavioural and current-controlled sources and transmission lines are left out with
+  a note; parts whose value is a formula of a voltage get 10k; uneven pulses become even ones; of `VDMOS` models the
+  capacitances are lost. Tried on 61 schematics from GitHub (not in the repo): all open
 - [ ] Snippets
 
 ## UI pass (after the first human test, 2026-12-13)

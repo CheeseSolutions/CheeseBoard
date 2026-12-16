@@ -33,7 +33,7 @@ public static partial class SpiceLibrary
                 "NPN" or "PNP" => BuiltInParts.Bjt(d.Type == "PNP"),
                 "NJF" or "PJF" => BuiltInParts.Jfet(d.Type == "PJF"),
                 "NMOS" => BuiltInParts.Mosfet(),
-                "PMOS" => BuiltInParts.Mosfet() is var m ? m with { Name = "P-channel MOSFET", Spice = m.Spice! with { Polarity = "PMOS" } } : null,
+                "PMOS" => BuiltInParts.Mosfet(pChannel: true),
                 "D" => BuiltInParts.Diode(BuiltInParts.DiodeKind.Rectifier),
                 "SUBCKT" => ForSubcircuit(d.Nodes),
                 _ => null,
@@ -92,7 +92,8 @@ public static partial class SpiceLibrary
             }
             else if (ModelLine().Match(lines[i]) is { Success: true } model)
             {
-                definitions.Add(new(model.Groups[1].Value, model.Groups[2].Value.ToUpperInvariant(), lines[i], []));
+                var single = new Definition(model.Groups[1].Value, model.Groups[2].Value.ToUpperInvariant(), lines[i], []);
+                definitions.Add(single.Type == "VDMOS" ? FromVdmos(single) : single);
             }
         }
         return [.. definitions.DistinctBy(d => d.Name, StringComparer.OrdinalIgnoreCase)];
@@ -152,9 +153,45 @@ public static partial class SpiceLibrary
         return new("", "Subcircuit", "ICs", "U", b.Build(-half, -1, half, rows, showPinNumbers: true)) { Spice = new(SpiceKind.Subcircuit, nodes) };
     }
 
-    /// <summary>A model text without the RD and RS of its JFETs, which SpiceSharp's JFET cannot have (see <see cref="SpiceModels"/>).</summary>
-    internal static string WithoutJfetResistance(string text) => string.Join('\n', text.Split('\n').Select(line =>
-        ModelLine().Match(line) is { Success: true } m && m.Groups[2].Value.ToUpperInvariant() is "NJF" or "PJF" ? JfetResistance().Replace(line, " ") : line));
+    /// <summary>
+    /// A model text as SpiceSharp takes it: it refuses a model for any parameter it does not know (vendors' models are
+    /// full of them: temperature coefficients, ratings, makers' names), and its JFET conducts nothing with an RD or RS.
+    /// </summary>
+    internal static string ForSimulator(string text) => string.Join('\n', text.Split('\n').Select(line =>
+    {
+        if (ModelLine().Match(line) is not { Success: true } m || Known(m.Groups[2].Value.ToUpperInvariant()) is not { } known) return line;
+        var kept = Assignment().Matches(line[m.Length..]).Where(a => known.Contains(a.Groups[1].Value, StringComparer.OrdinalIgnoreCase) && !a.Groups[2].Value.Contains("if(", StringComparison.OrdinalIgnoreCase))
+            .Select(a => a.Groups[1].Value.Equals("LEVEL", StringComparison.OrdinalIgnoreCase) && a.Groups[2].Value is not ("1" or "2" or "3") ? "LEVEL=1" : $"{a.Groups[1].Value}={a.Groups[2].Value}");
+        return $".model {m.Groups[1].Value} {m.Groups[2].Value}({string.Join(' ', kept)})";
+    }));
+
+    private static string[]? Known(string type) => type switch
+    {
+        "D" => DiodeParameters,
+        "NPN" or "PNP" => BjtParameters,
+        "NJF" or "PJF" => JfetParameters,
+        "NMOS" or "PMOS" => MosfetParameters,
+        "R" or "RES" => ["TC1", "TC2", "RSH", "DEFW", "NARROW", "TNOM"],
+        _ => null,
+    };
+
+    private static readonly string[] DiodeParameters = "IS RS N TT CJO CJ0 VJ M EG XTI FC BV IBV KF AF TNOM".Split(' ');
+
+    private static readonly string[] BjtParameters =
+        "IS BF NF VAF VA IKF IK ISE NE BR NR VAR VB IKR ISC NC RB IRB RBM RE RC CJE VJE PE MJE ME TF XTF VTF ITF PTF CJC VJC PC MJC MC XCJC TR CJS CCS VJS PS MJS MS XTB EG XTI KF AF FC TNOM".Split(' ');
+
+    private static readonly string[] JfetParameters = "VTO VT0 BETA LAMBDA CGS CGD PB IS B FC KF AF TNOM".Split(' ');
+
+    private static readonly string[] MosfetParameters =
+        "LEVEL VTO VT0 KP GAMMA PHI LAMBDA RD RS CBD CBS IS PB CGSO CGDO CGBO RSH CJ MJ CJSW MJSW JS TOX NSUB NSS TPG LD UO U0 KF AF FC TNOM".Split(' ');
+
+    // LTspice's power MOSFET as a plain one of the same threshold, gain and resistances; its capacitances have no place there.
+    private static Definition FromVdmos(Definition d)
+    {
+        var type = Regex.IsMatch(d.Text, @"\bpchan\b", RegexOptions.IgnoreCase) ? "PMOS" : "NMOS";
+        var kept = Assignment().Matches(d.Text).Where(a => a.Groups[1].Value.ToUpperInvariant() is "VTO" or "KP" or "LAMBDA" or "RD" or "RS").Select(a => $"{a.Groups[1].Value}={a.Groups[2].Value}");
+        return d with { Type = type, Text = $".model {d.Name} {type}(LEVEL=1 {string.Join(' ', kept)})" };
+    }
 
     [GeneratedRegex(@"^\.subckt\s+(\S+)\s+(.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex SubcircuitLine();
@@ -162,8 +199,8 @@ public static partial class SpiceLibrary
     [GeneratedRegex(@"^\.model\s+(\S+)\s+(?:ako:\s*\S+\s+)?([A-Za-z]+)", RegexOptions.IgnoreCase)]
     private static partial Regex ModelLine();
 
-    [GeneratedRegex(@"\b(RD|RS)\s*=\s*[^\s)]+", RegexOptions.IgnoreCase)]
-    private static partial Regex JfetResistance();
+    [GeneratedRegex(@"(\w+)\s*=\s*(\{[^}]*\}|[^\s),]+)")]
+    private static partial Regex Assignment();
 
     [GeneratedRegex(@"\s\$(\s|$)")]
     private static partial Regex InlineComment();

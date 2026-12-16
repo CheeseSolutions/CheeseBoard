@@ -80,6 +80,48 @@ public sealed class RenderTests : IDisposable
         window.Close();
     }
 
+    /// <summary>Another program's circuit opened as a project, and an example drawn anew.</summary>
+    [AvaloniaTheory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public void Importing_schematics(string theme)
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        var document = viewModel.Document;
+        IReadOnlyList<string> notes = [];
+        document.ShowNotes = (title, list) =>
+        {
+            notes = list;
+            var dialog = new NotesDialog(title, list);
+            dialog.Show();
+            Keep(dialog, $"schematic-import-notes-{theme.ToLowerInvariant()}");
+            dialog.Close();
+            return Task.CompletedTask;
+        };
+        foreach (var file in new[] { "stage.asc", "stage.net" })
+        {
+            Assert.True(document.Open(LibraryFile(file)), document.Message);
+            Assert.NotEmpty(notes);
+            Assert.Null(document.FilePath);
+            Assert.True(document.Editor.History.IsDirty);
+            Keep(window, $"schematic-import-{Path.GetExtension(file)[1..]}-{theme.ToLowerInvariant()}");
+        }
+
+        Assert.True(document.Open(Path.Combine(Repo(), "samples", "vibrato.cheeseboard")), document.Message);
+        var before = document.Editor.Project;
+        document.RedrawCommand.Execute(null);
+        Assert.NotEqual(before.Schematic, document.Editor.Project.Schematic);
+        window.FindControl<SchematicCanvas>("Canvas")!.ZoomToFit();
+        Keep(window, $"schematic-redrawn-{theme.ToLowerInvariant()}");
+        document.Editor.Undo();
+        Assert.Same(before, document.Editor.Project);
+        window.Close();
+    }
+
     private static void Keep(Window window, string name)
     {
         Avalonia.Threading.Dispatcher.UIThread.RunJobs();
