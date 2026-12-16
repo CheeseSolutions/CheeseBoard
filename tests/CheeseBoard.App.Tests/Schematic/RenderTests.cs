@@ -36,6 +36,10 @@ public sealed class RenderTests : IDisposable
     [InlineData("inputs", "Dark")]
     [InlineData("inputs", "Light")]
     [InlineData("tremolo-live", "Dark")]
+    [InlineData("analysis-response", "Dark")]
+    [InlineData("analysis-family", "Light")]
+    [InlineData("analysis-family", "Dark")]
+    [InlineData("analysis-rest", "Dark")]
     public void Renders(string sample, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -47,6 +51,8 @@ public sealed class RenderTests : IDisposable
         {
             "gallery" => SampleCircuits.Gallery(),
             "inputs" => SampleCircuits.Inputs(),
+            "analysis-response" or "analysis-rest" => Example.All.Single(e => e.File == "class-a-tube.cheeseboard").Load(),
+            "analysis-family" => Example.All.Single(e => e.File == "tremolo.cheeseboard").Load(),
             "tremolo-live" => Example.All.Single(e => e.File == "tremolo.cheeseboard").Load(),
             "class-a" => SampleCircuits.ClassAStage(),
             "problems" => Broken(Example.All[0].Load()),
@@ -60,6 +66,7 @@ public sealed class RenderTests : IDisposable
         if (sample == "live") RunLive(window, viewModel, canvas);
         if (sample == "currents") RunWithGenerator(window, viewModel);
         if (sample is "inputs" or "tremolo-live") Operate(window, viewModel);
+        if (sample.StartsWith("analysis", StringComparison.Ordinal)) Analyse(window, viewModel, canvas, sample);
         var frame = window.CaptureRenderedFrame();
         Assert.NotNull(frame);
         if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } dir)
@@ -91,6 +98,29 @@ public sealed class RenderTests : IDisposable
         window.FindControl<TabControl>("Ribbon")!.SelectedIndex = 1;
         var label = viewModel.Document.Editor.Project.Schematic.Labels.First(l => l.Name == "LFO");
         window.MouseMove(canvas.TranslatePoint(canvas.ToScreen(label.Position), window)!.Value, Avalonia.Input.RawInputModifiers.None);
+    }
+
+    // Opens the Analysis panel and waits for its answer; hovers the chart for a readout.
+    private static void Analyse(Window window, MainViewModel viewModel, SchematicCanvas canvas, string sample)
+    {
+        var analysis = viewModel.Document.Analysis;
+        window.FindControl<TabControl>("Ribbon")!.SelectedIndex = 1;
+        analysis.IsOpen = true;
+        analysis.Refresh();
+        if (sample == "analysis-family") analysis.Vary = analysis.Variables.Single(v => v.Label.StartsWith("VOL", StringComparison.Ordinal));
+        if (sample == "analysis-rest") analysis.Analysis = analysis.Choices[2];
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (sample switch { "analysis-family" => analysis.Legend.Length == 0, "analysis-rest" => analysis.Rows.Length == 0, _ => analysis.Chart.Curves.Length == 0 })
+        {
+            Assert.True(DateTime.UtcNow < deadline, analysis.Summary);
+            Thread.Sleep(20);
+            analysis.Refresh();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        }
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        canvas.ZoomToFit();
+        var chart = window.FindControl<ChartView>("AnalysisChart")!;
+        if (chart.IsVisible) window.MouseMove(chart.TranslatePoint(new Point(chart.Bounds.Width * 0.4, 60), window)!.Value, Avalonia.Input.RawInputModifiers.None);
     }
 
     // Runs the circuit and moves every control off its starting place.

@@ -56,6 +56,44 @@ public sealed class ListenViewModelTests
     }
 
     [Fact]
+    public async Task Plays_a_test_sound_or_an_opened_file_through_the_circuit()
+    {
+        var player = new FakePlayer();
+        using var listen = Listen(Amp(), player);
+        listen.Input = listen.Inputs[1];
+        await listen.ListenAsync();
+        Assert.Null(listen.Message);
+
+        var folder = Directory.CreateTempSubdirectory("cheeseboard").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "riff.wav");
+            new AudioClip([.. Enumerable.Range(0, 4800).Select(i => (float)Math.Sin(i * 0.05))], 48000).SaveWav(path);
+            listen.PickInputPath = () => Task.FromResult<string?>(path);
+            await listen.OpenInputAsync();
+            Assert.Equal("riff", listen.Input!.Label);
+            await listen.ListenAsync();
+            // As long as the file, and a little for what rings on.
+            Assert.Equal(0.4, player.Played[^1].Seconds, 2);
+            Assert.NotSame(player.Played[0], player.Played[1]);
+
+            await File.WriteAllTextAsync(path, "no sound", TestContext.Current.CancellationToken);
+            await listen.OpenInputAsync();
+            Assert.StartsWith("Could not open riff.wav", listen.Message, StringComparison.Ordinal);
+            Assert.Equal("riff", listen.Input!.Label);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+
+        using var silent = Listen(new SchematicEditor(Example.All.Single(e => e.File == "starter.cheeseboard").Load()), player);
+        silent.Input = silent.Inputs[2];
+        await silent.ListenAsync();
+        Assert.Contains("no signal source", silent.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_button_stops_the_sound()
     {
         var started = new TaskCompletionSource();

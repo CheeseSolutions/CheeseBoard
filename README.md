@@ -23,14 +23,16 @@ Early development, before the first release. Built so far:
 - **Schematic editor**: parts library (passives, diodes, BJTs, JFETs, MOSFETs, op-amps, triodes and pentodes,
   sources, switches, jacks), wires, net labels, supply rails, copy and paste, undo, autosave and recovery
 - **Live simulation** (SpiceSharp): voltage colours and moving current dots on the wires, readouts on hover, pots and
-  switches you operate on the drawing, a signal generator, and a scope with a lane per probed net; listen to any net or save it as a WAV
+  switches you operate on the drawing, a signal generator, and a scope with a lane per probed net; listen to any net or save it as a WAV,
+  with a recording of yours through the circuit
+- **Analyses**: frequency response with families of curves, DC sweeps, and the voltages, currents and heat at rest
 - **Checks**: an electrical rules check on the schematic and a design rules check on each board, marked on the
   drawing
 - **Perfboard layouts** (several per schematic): a tray of parts, drag and rotate, bare wire and jumpers, a mirrored
   solder-side view, realistic footprints with colour bands, and Quick place, Autoroute and Auto layout
 - **Output**: SPICE and KiCad netlists, a bill of materials, a printable build sheet (both sides at actual size), and
   the board in 3D, viewed in the app or exported as glTF, STL, 3MF or STEP (for enclosure design in CheeseCAD)
-- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, listen, board, export --3d
+- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, response, rest, listen, board, export --3d
 - Sample circuits: a starter, class-A transistor and tube stages, and a JFET/BJT vibrato, each with a finished board
 
 Planned: stripboard, breadboard and PCB layouts, scripting, snippets (see `docs/milestones.md`).

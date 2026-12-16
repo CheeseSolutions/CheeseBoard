@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Collections.ObjectModel;
 using CheeseBoard.App.Audio;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Values;
@@ -8,7 +9,18 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace CheeseBoard.App.Schematic;
 
-/// <summary>How much to listen to, in simulated (and heard) seconds.</summary>
+/// <summary>What the circuit's signal source plays while listening: its own waveform (no clip), or a sound.</summary>
+public sealed record ListenInput(string Label, Func<AudioClip>? Load)
+{
+    private AudioClip? _clip;
+
+    /// <summary>The sound, made or read once.</summary>
+    public AudioClip? Clip => _clip ??= Load?.Invoke();
+
+    public override string ToString() => Label;
+}
+
+/// <summary>How much to listen to, in simulated (and heard) seconds; 0 is as long as the input sound.</summary>
 public sealed record ListenLength(string Label, double Seconds)
 {
     public override string ToString() => Label;
@@ -21,7 +33,7 @@ public sealed record ListenLength(string Label, double Seconds)
 /// </summary>
 public sealed partial class ListenViewModel : ObservableObject, IDisposable
 {
-    private sealed record Rendered(Project Project, string Net, double Seconds, ImmutableDictionary<ComponentId, double> Positions, ImmutableDictionary<ComponentId, SignalSpec> Signals, AudioRender Audio);
+    private sealed record Rendered(Project Project, string Net, double Seconds, ImmutableDictionary<ComponentId, double> Positions, ImmutableDictionary<ComponentId, SignalSpec> Signals, ListenInput Input, AudioRender Audio);
 
     private readonly SchematicEditor _editor;
     private readonly Func<ImmutableDictionary<ComponentId, double>> _positions;
@@ -39,6 +51,7 @@ public sealed partial class ListenViewModel : ObservableObject, IDisposable
         _positions = positions;
         _signals = signals ?? (() => ImmutableDictionary<ComponentId, SignalSpec>.Empty);
         Length = Lengths[1];
+        Input = Inputs[0];
         _editor.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(SchematicEditor.History)) return;
@@ -55,7 +68,49 @@ public sealed partial class ListenViewModel : ObservableObject, IDisposable
     /// <summary>Asks where to save a WAV, given a suggested name without extension; null if cancelled.</summary>
     public Func<string, Task<string?>>? PickWavPath { get; set; }
 
-    public IReadOnlyList<ListenLength> Lengths { get; } = [new("1 s", 1), new("3 s", 3), new("10 s", 10), new("30 s", 30)];
+    public IReadOnlyList<ListenLength> Lengths { get; } = [new("1 s", 1), new("3 s", 3), new("10 s", 10), new("30 s", 30), new("All", 0)];
+
+    /// <summary>What can be played through the circuit: the source's own signal, test sounds, and the WAV files opened.</summary>
+    public ObservableCollection<ListenInput> Inputs { get; } =
+    [
+        new("Its signal", null),
+        new("Guitar chord", TestSounds.GuitarChord),
+        new("Guitar notes", TestSounds.GuitarNotes),
+    ];
+
+    /// <summary>What plays through the circuit's (first) signal source.</summary>
+    [ObservableProperty]
+    public partial ListenInput? Input { get; set; }
+
+    /// <summary>Asks for a WAV file to open; null if cancelled.</summary>
+    public Func<Task<string?>>? PickInputPath { get; set; }
+
+    /// <summary>Opens a WAV file to play through the circuit.</summary>
+    [RelayCommand]
+    public async Task OpenInputAsync()
+    {
+        if (PickInputPath is null || await PickInputPath() is not { } path) return;
+        try
+        {
+            var clip = await Task.Run(() => AudioClip.LoadWav(path));
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (clip.IsSilent)
+            {
+                Message = $"{Path.GetFileName(path)} is silent";
+                return;
+            }
+            var input = new ListenInput(name, () => clip);
+            if (Inputs.Skip(3).FirstOrDefault(i => i.Label == name) is { } old) Inputs.Remove(old);
+            Inputs.Add(input);
+            Input = input;
+            Length = Lengths[^1];
+            Message = FormattableString.Invariant($"{Path.GetFileName(path)}: {clip.Seconds:0.#} s, plays through the signal source at its level");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            Message = $"Could not open {Path.GetFileName(path)}: {e.Message}";
+        }
+    }
 
     [ObservableProperty]
     public partial ListenLength Length { get; set; }
@@ -174,8 +229,17 @@ public sealed partial class ListenViewModel : ObservableObject, IDisposable
 
     private async Task<AudioRender> RenderAsync(string net, CancellationToken cancel)
     {
-        var (project, seconds, positions, signals) = (_editor.Project, Length.Seconds, _positions(), _signals());
-        if (_last is { } last && ReferenceEquals(last.Project, project) && last.Net == net && last.Seconds == seconds
+        var (project, positions, signals, input) = (_editor.Project, _positions(), _signals(), Input ?? Inputs[0]);
+        var clip = input.Clip;
+        // A little past the end of a sound: what the circuit does with it may ring on.
+        var seconds = Length.Seconds > 0 ? Length.Seconds : clip is null ? 3 : clip.Seconds + 0.3;
+        AudioInput? through = null;
+        if (clip is not null)
+        {
+            if (Analyses.Sources(project) is not [var source, ..]) throw new SimulationException("there is no signal source for the sound to come from; place one at the input");
+            through = new(source.Id, clip);
+        }
+        if (_last is { } last && ReferenceEquals(last.Project, project) && last.Net == net && last.Seconds == seconds && last.Input == input
             && last.Positions.Count == positions.Count && !last.Positions.Except(positions).Any()
             && last.Signals.Count == signals.Count && !last.Signals.Except(signals).Any())
         {
@@ -190,8 +254,8 @@ public sealed partial class ListenViewModel : ObservableObject, IDisposable
         });
         try
         {
-            var audio = await Task.Run(() => AudioRenderer.Render(project, net, seconds, positions, ((IProgress<double>)progress).Report, signals, cancel), cancel);
-            _last = new(project, net, seconds, positions, signals, audio);
+            var audio = await Task.Run(() => AudioRenderer.Render(project, net, seconds, positions, ((IProgress<double>)progress).Report, signals, through, cancel), cancel);
+            _last = new(project, net, seconds, positions, signals, input, audio);
             return audio;
         }
         finally
