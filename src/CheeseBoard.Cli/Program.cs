@@ -8,6 +8,7 @@ using CheeseBoard.Core.Persistence;
 using CheeseBoard.Core.ThreeD;
 using CheeseBoard.Core.Values;
 using CheeseBoard.Formats;
+using CheeseBoard.Scripting;
 using CheeseBoard.Simulation;
 
 const string Usage = """
@@ -37,8 +38,24 @@ const string Usage = """
       import <file.asc|file.net> -o <out.cheeseboard>
                                 an LTspice schematic or a KiCad netlist as a project
       parts <library file>...   the parts and footprints a KiCad (.kicad_sym, .kicad_mod) or SPICE (.lib) library holds
+      script <file.csx> [<file.cheeseboard>] [-o <out.cheeseboard>]
+                                runs a macro on a project (or an empty one); -o saves what it made of it
+      part <file.csx>           checks a part's script and shows the part it makes
       --version                 the version
+
+      --allow-scripts           with any command: lets parts programmed by scripts run in simulations. A script can do
+                                anything you can: only for projects you trust
     """;
+
+if (args.Contains("--allow-scripts"))
+{
+    args = [.. args.Where(a => a != "--allow-scripts")];
+    ScriptHost.Install(_ => true);
+}
+else
+{
+    ScriptHost.Install(_ => false);
+}
 
 switch (args)
 {
@@ -158,6 +175,39 @@ switch (args)
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             Console.Error.WriteLine(e.Message);
+            return 1;
+        }
+    case ["script", var script, .. var rest]:
+        try
+        {
+            var input = rest is [var first, ..] && first != "-o" ? first : null;
+            var project = input is null ? Project.Empty : ProjectFile.Load(input);
+            using var stop = new CancellationTokenSource();
+            Console.CancelKeyPress += (_, e) =>
+            {
+                e.Cancel = true;
+                stop.Cancel();
+            };
+            var made = ScriptHost.RunMacro(File.ReadAllText(script), project, print: Console.WriteLine, cancel: stop.Token);
+            if (Option(rest, "-o") is { } target) ProjectFile.Save(made, target, "cli");
+            return 0;
+        }
+        catch (Exception e) when (e is ScriptException or ProjectFileException or IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            Console.Error.WriteLine($"{script}: {e.Message}");
+            return 1;
+        }
+    case ["part", var script]:
+        try
+        {
+            var part = ScriptHost.MakePart(File.ReadAllText(script));
+            Console.WriteLine($"{part.Name} ({part.ReferencePrefix}): {part.Symbol.Pins.Length} pins, {(part.Spice is { } s ? s.Kind.ToString() : "not simulated")}, footprint {part.Footprint ?? "by its pins"}");
+            foreach (var pin in part.Symbol.Pins) Console.WriteLine($"  {pin.Number,-4} {pin.Name,-10} {pin.Type}");
+            return 0;
+        }
+        catch (Exception e) when (e is ScriptException or IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"{script}: {e.Message}");
             return 1;
         }
     default:

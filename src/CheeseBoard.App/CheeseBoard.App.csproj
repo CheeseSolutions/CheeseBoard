@@ -18,6 +18,9 @@
        suite updater show a "new version available" notice instead of Velopack. -->
   <ItemGroup>
     <PackageReference Include="Avalonia" />
+    <!-- The script editor: text editing, and the compiler's completion. -->
+    <PackageReference Include="Avalonia.AvaloniaEdit" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Features" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
@@ -38,6 +41,7 @@
   <ItemGroup>
     <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
     <ProjectReference Include="..\CheeseBoard.Formats\CheeseBoard.Formats.csproj" />
+    <ProjectReference Include="..\CheeseBoard.Scripting\CheeseBoard.Scripting.csproj" />
     <ProjectReference Include="..\CheeseBoard.Simulation\CheeseBoard.Simulation.csproj" />
   </ItemGroup>
   <!-- The sample circuits (repo samples/) open from the ribbon's Examples menu. -->

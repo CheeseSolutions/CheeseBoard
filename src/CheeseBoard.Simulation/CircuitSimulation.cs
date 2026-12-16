@@ -48,15 +48,17 @@ public sealed class CircuitSimulation : IDisposable
     private readonly ImmutableDictionary<string, ElementPins> _elements;
     private List<(ImmutableArray<PinRef> Pins, Func<double>[] Read, CurrentKind Kind)>? _currents;
     private IBiasingSimulationState? _state;
+    private readonly IReadOnlyList<BehaviourDriver> _behaviours;
     private bool _ended;
 
     private CircuitSimulation(Transient transient, SpiceSharp.Circuit circuit, ImmutableDictionary<string, string> nodes,
-        Dictionary<ComponentId, Control> controls, Dictionary<ComponentId, LiveSignal> signals, SpiceNetlist netlist)
+        Dictionary<ComponentId, Control> controls, Dictionary<ComponentId, LiveSignal> signals, SpiceNetlist netlist, IReadOnlyList<BehaviourDriver> behaviours)
     {
+        _behaviours = behaviours;
         _signals = signals;
         _elements = netlist.Elements;
         OpaquePins = netlist.OpaquePins;
-        var warnings = netlist.Warnings;
+        var warnings = netlist.Warnings.AddRange(behaviours.Where(b => b.IsIdle).Select(b => b.Idle));
         _transient = transient;
         _circuit = circuit;
         _nodes = nodes;
@@ -76,7 +78,7 @@ public sealed class CircuitSimulation : IDisposable
         var model = Read(netlist);
         var transient = model.Simulations.OfType<Transient>().Single();
         var signals = LiveSignals(project, model.Circuit, settings.PowerOn);
-        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), signals, netlist);
+        var simulation = new CircuitSimulation(transient, model.Circuit, netlist.Nodes, Controls(project), signals, netlist, BehaviourDriver.For(project, model.Circuit, settings.MaxStep));
         simulation.Pull();
         return simulation;
     }
@@ -124,6 +126,7 @@ public sealed class CircuitSimulation : IDisposable
         {
             if (!_run.MoveNext()) _ended = true;
             _state ??= _transient.GetState<IBiasingSimulationState>();
+            foreach (var behaviour in _behaviours) behaviour.Step(Time, Voltage);
         }
         catch (Exception e) when (e is not SimulationException and not OutOfMemoryException)
         {

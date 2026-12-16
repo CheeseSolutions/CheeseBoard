@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using CheeseBoard.App.Schematic;
 using CheeseBoard.Core.Persistence;
+using CheeseBoard.Scripting;
 using CheeseSolutions.Avalonia;
 using CheeseSolutions.Avalonia.Updates;
 using CheeseSolutions.Platform;
@@ -21,7 +22,8 @@ internal sealed class MainViewModel : INotifyPropertyChanged, IUpdateHost
         _app = app;
         _theme = theme;
         Document = new(CheeseApp.Version, new UserLibraryFile(Path.Combine(app.Paths.Data, UserLibraryFile.FileName)),
-            new SnippetFolder(Path.Combine(app.Paths.Data, SnippetFolder.FolderName)))
+            new SnippetFolder(Path.Combine(app.Paths.Data, SnippetFolder.FolderName)),
+            new MacroFolder(Path.Combine(app.Paths.Data, MacroFolder.FolderName)), new ScriptTrust(Path.Combine(app.Paths.Data, ScriptTrust.FileName)))
         {
             Recent = new(app.Settings.Settings.RecentFiles, () => app.Settings.Save()),
             Autosave = new Autosave(AutosaveFolder(app.Paths)),

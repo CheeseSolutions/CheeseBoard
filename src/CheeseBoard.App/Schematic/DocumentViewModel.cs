@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using CheeseBoard.App.Scripts;
 using CheeseBoard.Core.Checks;
 using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Editing;
@@ -6,6 +7,7 @@ using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Persistence;
 using CheeseBoard.Core.Values;
 using CheeseBoard.Formats;
+using CheeseBoard.Scripting;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -22,7 +24,9 @@ public sealed partial class DocumentViewModel : ObservableObject
     /// <param name="appVersion">The app's version, for the files it writes.</param>
     /// <param name="library">Where the user's own parts are kept; null for nowhere (tests).</param>
     /// <param name="snippets">Where the user's snippets are kept; null for nowhere (tests).</param>
-    public DocumentViewModel(string appVersion, UserLibraryFile? library = null, SnippetFolder? snippets = null)
+    /// <param name="macros">Where the user's macros are kept; null for nowhere (tests).</param>
+    /// <param name="trust">Which scripts may run; null for only those of the app and this session.</param>
+    public DocumentViewModel(string appVersion, UserLibraryFile? library = null, SnippetFolder? snippets = null, MacroFolder? macros = null, ScriptTrust? trust = null)
     {
         _appVersion = appVersion;
         Editor = new SchematicEditor(Project.Empty);
@@ -38,6 +42,17 @@ public sealed partial class DocumentViewModel : ObservableObject
             if (e.PropertyName == nameof(SnippetsViewModel.Message) && Snippets.Message is { } message) Message = message;
         };
         Simulation = new SimulationViewModel(Editor);
+        trust ??= new ScriptTrust();
+        ScriptHost.Install(trust.IsTrusted);
+        Scripts = new ScriptsViewModel(Editor, Library, macros, trust);
+        Scripts.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ScriptsViewModel.Message) && Scripts.Message is { } message) Message = message;
+        };
+        Scripts.Trusted += () =>
+        {
+            if (Simulation.IsRunning) Simulation.RestartCommand.Execute(null);
+        };
         Listen = new ListenViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
         Analysis = new AnalysisViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
         Listen.PropertyChanged += (_, e) =>
@@ -115,6 +130,9 @@ public sealed partial class DocumentViewModel : ObservableObject
     public PartLibraryViewModel Library { get; }
 
     public SnippetsViewModel Snippets { get; }
+
+    /// <summary>Macros, parts made by scripts, and which scripts may run.</summary>
+    public ScriptsViewModel Scripts { get; }
 
     /// <summary>The live simulation: run, pause, speed, the controls.</summary>
     public SimulationViewModel Simulation { get; }

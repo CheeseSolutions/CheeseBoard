@@ -25,6 +25,8 @@ Early development, before the first release. Built so far:
   gets a schematic drawn for it. Redraw does the same to your own.
 - **Snippets**: keep a piece of a circuit, with its piece of finished board, and put it into the next one. A few common
   stages are there from the start.
+- **Scripts** in C#: macros over the open circuit, and parts described by code, down to what they do while simulating
+  (an LFO, a delay line); see `docs/scripting.md`
 - **Schematic editor**: parts library (passives, diodes, BJTs, JFETs, MOSFETs, op-amps, triodes and pentodes,
   sources, switches, jacks), wires, net labels, supply rails, copy and paste, undo, autosave and recovery
 - **Live simulation** (SpiceSharp): voltage colours and moving current dots on the wires, readouts on hover, pots and
@@ -37,10 +39,10 @@ Early development, before the first release. Built so far:
   solder-side view, realistic footprints with colour bands, and Quick place, Autoroute and Auto layout
 - **Output**: SPICE and KiCad netlists, a bill of materials, a printable build sheet (both sides at actual size), and
   the board in 3D, viewed in the app or exported as glTF, STL, 3MF or STEP (for enclosure design in CheeseCAD)
-- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, response, rest, listen, board, export --3d
+- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, response, rest, listen, board, export --3d, import, parts, script, part
 - Sample circuits: a starter, class-A transistor and tube stages, and a JFET/BJT vibrato, each with a finished board
 
-Planned: stripboard, breadboard and PCB layouts, scripting, snippets (see `docs/milestones.md`).
+Planned: stripboard, breadboard and PCB layouts (see `docs/milestones.md`).
 
 ## Screenshots
 ![Live simulation of the vibrato, with the scope](docs/images/simulation.png)

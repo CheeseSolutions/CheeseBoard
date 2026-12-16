@@ -119,6 +119,14 @@ public sealed partial class PartLibraryViewModel : ObservableObject
 
     private bool CanKeep(Part? part) => part is not null && !_all.Any(p => p.Id == part.Id) && !Mine.Parts.Any(p => p.Id == part.Id);
 
+    /// <summary>Puts a part made here into the user's own, or over the one of the same id.</summary>
+    internal bool AddMine(Part part)
+    {
+        var done = Change(l => l.With([part], part.Footprint is { } f && f.StartsWith(CustomFootprint.Prefix, StringComparison.Ordinal) ? [f] : []));
+        Filter();
+        return done;
+    }
+
     /// <summary>Removes a part from the user's own; projects that use it have their copy.</summary>
     [RelayCommand(CanExecute = nameof(CanRemove))]
     private void Remove(Part part)

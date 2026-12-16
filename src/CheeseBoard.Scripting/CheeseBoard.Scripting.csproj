@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- C# scripts (Roslyn): macros over a document, and parts made and programmed by a script. What scripts see are the
+       public members of PartScript and MacroScript; their documentation shows in the editor. -->
+  <PropertyGroup>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="CheeseBoard.Scripting.Tests" />
+  </ItemGroup>
+  <!-- The scripts a new one starts from: shown in the app, run by the tests. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Examples\**\*.csx" LogicalName="Examples/%(RecursiveDir)%(Filename)" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Scripting" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CheeseBoard.Core\CheeseBoard.Core.csproj" />
+    <ProjectReference Include="..\CheeseBoard.Formats\CheeseBoard.Formats.csproj" />
+    <ProjectReference Include="..\CheeseBoard.Simulation\CheeseBoard.Simulation.csproj" />
+  </ItemGroup>
+</Project>

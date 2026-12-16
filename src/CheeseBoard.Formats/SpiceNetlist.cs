@@ -160,6 +160,9 @@ public sealed class SpiceNetlistExporter : IExporter
                     Pinned(Prefixed('L', name) + "_P", CurrentKind.TwoTerminal, [pins[0], pins[1]]);
                     Pinned(Prefixed('L', name) + "_S", CurrentKind.TwoTerminal, [pins[2], pins[3]]);
                     break;
+                case SpiceKind.Behaviour:
+                    Behaviour(c, part, spice);
+                    break;
                 case SpiceKind.Subcircuit:
                     // The simulator cannot tell the currents inside a subcircuit (a tube): its pins take what is left.
                     foreach (var pin in Pins(spice.Pins.Concat(spice.MoreUnits.SelectMany(u => u)))) _opaque.Add(pin);
@@ -176,6 +179,28 @@ public sealed class SpiceNetlistExporter : IExporter
                     }
                     break;
             }
+        }
+
+        /// <summary>The element that drives an output of a programmed part, by the pin's number.</summary>
+        private void Behaviour(SchematicComponent c, Part part, SpiceModel spice)
+        {
+            foreach (var pin in part.Symbol.Pins)
+            {
+                _opaque.Add(new(c.Id, pin.Number));
+                var node = Node(c, part, pin.Number);
+                var name = BehaviourSource(c.Designator, pin.Number)[1..];
+                if (pin.Type == PinType.Output)
+                {
+                    Line("V" + name, [$"{name}_D", "0"], "DC 0");
+                    Line("R" + name, [$"{name}_D", node], ValueText.FormatSpice(Math.Max(spice.OutputOhms, 1e-3)));
+                }
+                else if (node != "0")
+                {
+                    Line("R" + name, [node, "0"], "1G");
+                }
+            }
+            // The text goes to other simulators only for this analysis; our own puts the behaviour in.
+            if (analysis == ".op") _warnings.Add($"{c.Designator} is programmed: only CheeseBoard's simulator runs it; here its outputs stay at 0 V");
         }
 
         private static PinRef PinOf(SchematicComponent c, Part part, string pinName) =>
@@ -444,6 +469,9 @@ public sealed class SpiceNetlistExporter : IExporter
             return driven;
         }
     }
+
+    /// <summary>The name of the source that drives an output pin of a programmed part.</summary>
+    public static string BehaviourSource(string designator, string pin) => $"VB_{Sanitize(designator)}_{Sanitize(pin)}";
 
     /// <summary>A SPICE element name: the designator, with the element letter in front unless it already starts with it.</summary>
     public static string Prefixed(char letter, string designator)

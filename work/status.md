@@ -3,9 +3,10 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-15)
-**M0 to M4, M4.5, M7 (STEP) and M10 (but for LTspice import) are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
+**M0 to M7 (with M4.5) and M10 are built; M8, M9 and M11 are left.** The user asked (2026-12-15) for all the remaining milestones to be worked through
 without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
-afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open:
+afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #41, then scripting.
+For the user to decide: the licence of the scripting API (architecture, Scripting); no ngspice engine (M10). Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
    Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
@@ -16,8 +17,7 @@ afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10)
    `make_icons.py` needs `shapely` (pip, in a scratch venv).
 3. **First preview release:** dispatch `release.yml` (it opens a "Release vX.Y.Z" PR from `changes/unreleased`);
    both the dispatch and the merge need the user's approval.
-4. **Leftovers** (open boxes below): the canvas speed spike; KiCad netlist *import* (`KiCadNetlist.Parse` exists and is tested in Formats,
-   but nothing in the app or CLI uses it yet); OpenGL 3D, only if the software view gets too slow.
+4. **Leftovers** (open boxes below): the canvas speed spike; OpenGL 3D, only if the software view gets too slow.
 
 Known limits a tester may hit:
 - Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes, and
@@ -148,6 +148,16 @@ Known limits a tester may hit:
   capacitances are lost. Tried on 61 schematics from GitHub (not in the repo): all open
 - [x] Snippets (Parts panel, Snippets tab): the selection with its piece of board, six built-in stages; Ctrl+A
 - Left: editing an imported part (name, footprint, default value) in the app; a ghost of the snippet under the cursor
+
+## M5: scripting
+- [x] Macros (SCRIPTS tab): files in the data folder, an editor with completion and the compiler's messages, four examples,
+      Stop; one run is one undo step. CLI `script`
+- [x] Parts made by scripts: box or drawn symbol, own footprint, SPICE text or a `Step` run while simulating; five examples
+      (LFO, delay line, divider, pin header, SPICE model); edited from the Parts panel or the selected part
+- [x] Scripts from elsewhere run only after the user saw and allowed them; opening a project runs no code
+- Known limits: programmed parts stay at 0 V in the analyses (response, sweep, at rest); their inputs draw no current;
+  scripts cannot shape the 3D body beyond its outline and height. The completion engine added 13 MB, so the size
+  budgets went up by 15 MB
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

@@ -4,12 +4,14 @@
     <Project Path="src/CheeseBoard.Cli/CheeseBoard.Cli.csproj" />
     <Project Path="src/CheeseBoard.Core/CheeseBoard.Core.csproj" />
     <Project Path="src/CheeseBoard.Formats/CheeseBoard.Formats.csproj" />
+    <Project Path="src/CheeseBoard.Scripting/CheeseBoard.Scripting.csproj" />
     <Project Path="src/CheeseBoard.Simulation/CheeseBoard.Simulation.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CheeseBoard.App.Tests/CheeseBoard.App.Tests.csproj" />
     <Project Path="tests/CheeseBoard.Core.Tests/CheeseBoard.Core.Tests.csproj" />
     <Project Path="tests/CheeseBoard.Formats.Tests/CheeseBoard.Formats.Tests.csproj" />
+    <Project Path="tests/CheeseBoard.Scripting.Tests/CheeseBoard.Scripting.Tests.csproj" />
     <Project Path="tests/CheeseBoard.Simulation.Tests/CheeseBoard.Simulation.Tests.csproj" />
   </Folder>
 </Solution>
