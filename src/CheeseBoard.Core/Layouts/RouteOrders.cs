@@ -9,7 +9,7 @@ internal sealed record RouteAttempt(List<BoardWire> Wires, List<string> Failed, 
 internal static class RouteOrders
 {
     public static AutorouteResult Best(IReadOnlyList<string> targets, ImmutableArray<BoardWire> kept, AutorouteOptions options, Func<IReadOnlyList<string>, RouteAttempt> run,
-        CancellationToken cancel)
+        IProgress<AutorouteProgress>? progress, CancellationToken cancel)
     {
         var rng = new Random(options.Seed);
         RouteAttempt? best = null;
@@ -22,6 +22,7 @@ internal static class RouteOrders
                 var attempt = run(order);
                 ++attempts;
                 if (best is null || (attempt.Failed.Count, attempt.Cost).CompareTo((best.Failed.Count, best.Cost)) < 0) best = attempt;
+                progress?.Report(new(attempts, [.. kept, .. best.Wires], best.Failed.Count));
                 if (best.Failed.Count == 0 && attempts >= Math.Min(6, options.Attempts)) break;
                 if (attempt.Failed.Count > 0)
                 {

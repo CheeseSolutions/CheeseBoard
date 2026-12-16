@@ -230,8 +230,13 @@ public sealed class LayoutCanvas : Control
         var handled = true;
         var control = Modifiers(e.KeyModifiers).HasFlag(EditorModifiers.Control);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        // While a search runs only the view is for the keys, and Esc to stop it.
+        if (editor.IsWorking && e.Key is not (Key.Escape or Key.Home or Key.F)) return;
         switch (e.Key)
         {
+            case Key.Escape when editor.IsWorking:
+                editor.StopWork();
+                break;
             case Key.Escape:
                 // One step back at a time: the wire or part in hand, then the tool, then the selection.
                 if (editor.Tool == LayoutTool.Select) editor.ClearSelection();
@@ -298,7 +303,7 @@ public sealed class LayoutCanvas : Control
     {
         var palette = _palette ??= Palette.Resolve(this);
         context.FillRectangle(palette.Background, new Rect(Bounds.Size));
-        if (Editor is not { Layout: { } layout, Analysis: { } analysis } editor) return;
+        if (Editor is not { Shown: var (layout, analysis) } editor) return;
         var board = layout.Board;
         var mirrored = editor.SolderSide;
 
@@ -333,7 +338,7 @@ public sealed class LayoutCanvas : Control
         DrawSelection(context, editor, layout, analysis, palette);
         DrawRatsnest(context, analysis, palette);
         DrawProblems(context, analysis, palette);
-        DrawToolOverlay(context, editor, palette);
+        if (!editor.IsWorking) DrawToolOverlay(context, editor, palette);
     }
 
     private void DrawHoles(DrawingContext dc, BoardSpec board, BoardAnalysis analysis)

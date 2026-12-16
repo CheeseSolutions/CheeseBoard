@@ -217,6 +217,10 @@ its renderer, and its 3D construction.
   strip it needs, nets keep a free hole between them, and each such gap gets a cut; links go straight up, down or
   along. The placers know strips too: `QuickPlacer` refuses places where two nets' leads would be neighbours on a strip,
   `AutoLayout` estimates links and cuts instead of air wires. Snippets bring only their parts to a stripboard.
+- **Automatic steps** (quick place, autoroute, auto layout) run off the UI thread through `LayoutsViewModel.WorkAsync`. The
+  searches report every try (`AutorouteProgress`, `AutoLayoutProgress`), far more often than a UI can take, so the latest
+  report is polled ten times a second. The best board so far is `LayoutEditor.ShowPreview`: only the canvas shows it, the
+  project changes once, at the end. Meanwhile the tools wait; Stop or Esc keeps the best so far, a changed project ends the step.
 - **Screw holes** (`MountingHole`, M2.5 to M4) are among the layout's wires too, centred on a hole of the grid; they need no
   schematic part. Placers and routers keep clear of what the screw's head covers, strips and fills stop there, and
   DRC017–DRC019 report what is in the way. Four in the corners (`LayoutEdits.AddCornerHoles`) follow the corners when the

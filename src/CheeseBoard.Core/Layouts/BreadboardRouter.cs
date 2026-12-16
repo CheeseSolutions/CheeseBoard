@@ -24,12 +24,12 @@ internal static class BreadboardRouter
     // Ground and the supply from column to column, past their rails: only where there is no other way.
     private const double PastRailCost = 25;
 
-    public static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions options, CancellationToken cancel)
+    public static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions options, IProgress<AutorouteProgress>? progress, CancellationToken cancel)
     {
         var start = options.RipUpAutoWires ? Autorouter.RipUp(project, layout, netlist, options.Nets) : layout;
         var context = new Context(project, start, netlist, options.AllowJumpers);
         return RouteOrders.Best([.. context.Nets.Where(n => options.Nets?.Contains(n) != false)], [.. start.Wires.Where(w => w.Origin == WireOrigin.Auto)], options,
-            order => context.Run(order, cancel), cancel);
+            order => context.Run(order, cancel), progress, cancel);
     }
 
     private sealed class Context

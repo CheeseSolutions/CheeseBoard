@@ -25,12 +25,12 @@ internal static class PcbRouter
 
     private static readonly (int X, int Y)[] Steps = [(1, 0), (0, 1), (1, 1), (-1, 1), (-1, 0), (0, -1), (-1, -1), (1, -1)];
 
-    public static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions options, CancellationToken cancel)
+    public static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions options, IProgress<AutorouteProgress>? progress, CancellationToken cancel)
     {
         var start = options.RipUpAutoWires ? RipUp(project, layout, netlist, options.Nets) : layout;
         var context = new Context(project, start, netlist, options.AllowJumpers);
         return RouteOrders.Best([.. context.Nets.Where(n => options.Nets?.Contains(n) != false)], [.. start.Wires.Where(w => w.Origin == WireOrigin.Auto)], options,
-            order => context.Run(order, cancel), cancel);
+            order => context.Run(order, cancel), progress, cancel);
     }
 
     private static Layout RipUp(Project project, Layout layout, Netlist netlist, IReadOnlySet<string>? nets)

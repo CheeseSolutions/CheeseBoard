@@ -202,7 +202,7 @@
             <TabItem Header="LAYOUT" Name="LayoutTab">
               <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                 <StackPanel Orientation="Horizontal" Margin="4,0,4,2">
-                  <ui:RibbonGroup Header="BOARD">
+                  <ui:RibbonGroup Header="BOARD" IsEnabled="{Binding !Document.Layouts.ShowsWork}">
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonButton Name="AddBoardButton" Glyph="perfboard" Label="New board ▾"
                                        ToolTip.Tip="Lay the schematic out on a perfboard, a stripboard, a breadboard or a PCB: a new tab with every part in the tray">
@@ -254,7 +254,7 @@
                       </StackPanel>
                     </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="TOOLS" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.IsBoard}">
+                  <ui:RibbonGroup Header="TOOLS" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.CanEditBoard}">
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonToggle Glyph="select" Label="Select" IsChecked="{Binding Document.Layouts.Editor.IsSelectTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Select}"
@@ -287,11 +287,9 @@
                                        ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must; on a stripboard, links and cuts; on a breadboard, wires, with ground and supply on the rails; on a PCB, tracks and vias. Your own wires stay." />
                       <ui:RibbonButton Glyph="auto-layout" Label="Auto layout" Command="{Binding Document.Layouts.AutoLayoutCommand}"
                                        ToolTip.Tip="Try many placements (up to 15 s) and keep the one with the shortest wiring and fewest jumpers. Locked parts stay." />
-                      <ui:RibbonButton Name="StopAutoButton" Glyph="pause" Label="Stop" Command="{Binding Document.Layouts.StopAutoCommand}" IsVisible="{Binding Document.Layouts.IsBusy}"
-                                       ToolTip.Tip="Stop and keep the best layout so far" />
                     </StackPanel>
                   </ui:RibbonGroup>
-                  <ui:RibbonGroup Header="MODIFY" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.IsBoard}">
+                  <ui:RibbonGroup Header="MODIFY" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.CanEditBoard}">
                     <StackPanel Spacing="1">
                       <ui:RibbonSmallButton Glyph="rotate" Label="Rotate" Command="{Binding Document.Layouts.RotateCommand}" ToolTip.Tip="Turn the selection or the part being placed (R)" />
                       <ui:RibbonSmallButton Glyph="delete" Label="To the tray" Command="{Binding Document.Layouts.DeleteCommand}" ToolTip.Tip="Parts back to the tray, wires deleted (Del)" />
@@ -569,6 +567,17 @@
             <TextBlock DockPanel.Dock="Top" Classes="heading" Text="Tray" Margin="2,0,0,2" />
             <TextBlock DockPanel.Dock="Bottom" Name="LayoutProgress" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="2,6,0,0" Text="{Binding Document.Layouts.Progress}"
                        ToolTip.Tip="How far the board is: nets wired completely, and parts still in the tray" />
+            <!-- The automatic step at work: beside the board, which shows its best result so far -->
+            <Border DockPanel.Dock="Bottom" Name="WorkCard" IsVisible="{Binding Document.Layouts.ShowsWork}" Margin="0,6,0,0" Padding="10"
+                    Background="{DynamicResource Background}" BorderBrush="{DynamicResource Accent}" BorderThickness="1" CornerRadius="6">
+              <StackPanel Spacing="8">
+                <TextBlock FontWeight="SemiBold" Text="{Binding Document.Layouts.WorkTitle}" TextWrapping="Wrap" />
+                <ProgressBar Minimum="0" Maximum="1" Height="4" MinWidth="0" Value="{Binding Document.Layouts.WorkProgress, TargetNullValue=0, FallbackValue=0}" IsIndeterminate="{Binding !Document.Layouts.WorkIsTimed}" />
+                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding Document.Layouts.WorkDetail}" MinHeight="96" />
+                <Button Name="StopAutoButton" Content="Stop" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding Document.Layouts.StopAutoCommand}"
+                        ToolTip.Tip="Stop and keep the best result so far (Esc)" />
+              </StackPanel>
+            </Border>
             <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="2,0,0,6"
                        Text="Click a part, then a hole to put it there. R turns it." />
             <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="12" Margin="2,6" Text="Every part is on the board." IsVisible="{Binding Document.Layouts.TrayIsEmpty}" />

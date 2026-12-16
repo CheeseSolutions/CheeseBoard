@@ -52,7 +52,7 @@ public sealed class LayoutRenderTests : IDisposable
             layouts.BoardColumns = 60;
             layouts.BoardRows = 40;
         }
-        layouts.QuickPlace();
+        Pump(layouts.QuickPlaceAsync());
         Assert.Empty(layouts.Editor!.Analysis!.Unplaced);
         if (scene is not ("unrouted" or "inputs"))
         {
@@ -101,7 +101,7 @@ public sealed class LayoutRenderTests : IDisposable
             layouts.AddLayout();
             layouts.BoardColumns = 60;
             layouts.BoardRows = 40;
-            layouts.QuickPlace();
+            Pump(layouts.QuickPlaceAsync());
         }
         layouts.Selected = layouts.Views[1];
         layouts.Show3D = true;
@@ -162,7 +162,7 @@ public sealed class LayoutRenderTests : IDisposable
         layouts.AddLayoutCommand.Execute(kind);
         if (file.StartsWith("tremolo", StringComparison.Ordinal)) (layouts.BoardColumns, layouts.BoardRows) = kind == LayoutKind.Breadboard ? (126, 18) : kind == LayoutKind.Pcb ? (48, 32) : (64, 48);
         if (kind == LayoutKind.Pcb) layouts.BottomFill = "GND";
-        layouts.QuickPlace();
+        Pump(layouts.QuickPlaceAsync());
         Pump(layouts.AutorouteAsync());
         Assert.True(layouts.Editor!.Analysis!.IsDone, string.Join("\n", layouts.Editor.Analysis.Problems.Select(p => p.Message)));
         layouts.CropCommand.Execute(null);
@@ -230,7 +230,7 @@ public sealed class LayoutRenderTests : IDisposable
         var schematic = new SchematicEditor(Example.All.Single(e => e.File == "class-a-transistor.cheeseboard").Load());
         var layouts = new LayoutsViewModel(schematic);
         layouts.AddLayout();
-        layouts.QuickPlace();
+        Pump(layouts.QuickPlaceAsync());
         Pump(layouts.AutorouteAsync());
         Assert.True(layouts.Editor!.Analysis!.IsDone);
         Assert.StartsWith("Routed every net", layouts.AutoStatus, StringComparison.Ordinal);

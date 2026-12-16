@@ -109,7 +109,7 @@ public sealed class AutorouterTests(ITestOutputHelper output)
         Assert.Equal(first.Wires.Select(w => w.Id), again.Wires.Select(w => w.Id));
         Assert.Empty(again.RoutedNets);
 
-        var redone = Autorouter.Route(routed, layout, new AutorouteOptions { RipUpAutoWires = true }, TestContext.Current.CancellationToken);
+        var redone = Autorouter.Route(routed, layout, new AutorouteOptions { RipUpAutoWires = true }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(redone.IsComplete);
         Assert.DoesNotContain(redone.Wires, w => first.Wires.Any(f => f.Id == w.Id));
         var done = Apply(routed, layout, redone);
@@ -120,7 +120,7 @@ public sealed class AutorouterTests(ITestOutputHelper output)
     public void Routing_only_some_nets_leaves_the_others()
     {
         var (project, layout) = QuickPlaced(SampleProjects.Starter(), new BoardSpec(20, 14));
-        var result = Autorouter.Route(project, layout, new AutorouteOptions { Nets = new HashSet<string> { "MID" } }, TestContext.Current.CancellationToken);
+        var result = Autorouter.Route(project, layout, new AutorouteOptions { Nets = new HashSet<string> { "MID" } }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.Equal(["MID"], result.RoutedNets);
         var routed = Apply(project, layout, result);
         var analysis = BoardAnalysis.Analyze(routed, routed.FindLayout(layout)!);
@@ -132,12 +132,35 @@ public sealed class AutorouterTests(ITestOutputHelper output)
     public void Without_jumpers_only_traces_are_made()
     {
         var (project, layout) = QuickPlaced(SampleProjects.ClassATransistor(), new BoardSpec(30, 20));
-        var result = Autorouter.Route(project, layout, new AutorouteOptions { AllowJumpers = false }, TestContext.Current.CancellationToken);
+        var result = Autorouter.Route(project, layout, new AutorouteOptions { AllowJumpers = false }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.All(result.Wires, w => Assert.IsType<Trace>(w));
         Assert.Equal(0, result.Jumpers);
         // Whatever it routed must not short anything.
         var routed = Apply(project, layout, result);
         Assert.DoesNotContain(BoardAnalysis.Analyze(routed, routed.FindLayout(layout)!).Problems, p => p.Code == "DRC009");
+    }
+
+    [Theory]
+    [InlineData(LayoutKind.Perfboard)]
+    [InlineData(LayoutKind.Stripboard)]
+    [InlineData(LayoutKind.Breadboard)]
+    [InlineData(LayoutKind.Pcb)]
+    public void Every_try_is_reported_and_the_last_report_is_the_result(LayoutKind kind)
+    {
+        var project = SampleProjects.ClassATransistor() with { Layouts = [] };
+        var layout = Layout.Create("Board", kind == LayoutKind.Breadboard ? new BoardSpec(63, 18) : new BoardSpec(30, 20), kind);
+        project = project.WithLayout(layout);
+        project = LayoutEdits.SetPlacements(layout.Id, QuickPlacer.Place(project, layout.Id)).Apply(project);
+        var reports = new List<AutorouteProgress>();
+        var result = Autorouter.Route(project, layout.Id, progress: new Reports(reports), cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(Enumerable.Range(1, result.Attempts), reports.Select(r => r.Attempt));
+        Assert.Equal(result.Wires.Select(w => w.Holes.ToArray()), reports[^1].Wires.Select(w => w.Holes.ToArray()));
+        Assert.Equal(result.FailedNets.Length, reports[^1].FailedNets);
+    }
+
+    private sealed class Reports(List<AutorouteProgress> to) : IProgress<AutorouteProgress>
+    {
+        public void Report(AutorouteProgress value) => to.Add(value);
     }
 
     [Fact]
@@ -147,7 +170,7 @@ public sealed class AutorouterTests(ITestOutputHelper output)
         var (project, layout) = QuickPlaced(SampleProjects.Vibrato(), new BoardSpec(48, 32));
         int Over(double cost)
         {
-            var wires = Autorouter.Route(project, layout, new AutorouteOptions { JumperOverPartCost = cost }, TestContext.Current.CancellationToken).Wires;
+            var wires = Autorouter.Route(project, layout, new AutorouteOptions { JumperOverPartCost = cost }, cancellationToken: TestContext.Current.CancellationToken).Wires;
             var bodies = BoardAnalysis.PlacedParts(project, project.FindLayout(layout)!).Select(p => p.Body.Inflate(-0.01)).ToList();
             return wires.OfType<Jumper>().Sum(j => GridPoint.Line(j.A, j.B).Count(h => bodies.Any(b => b.Contains(h))));
         }
@@ -188,7 +211,7 @@ public sealed class AutorouterTests(ITestOutputHelper output)
     {
         // The starter on a board just big enough for its parts and no jumpers.
         var (project, layout) = QuickPlaced(SampleProjects.Starter(), new BoardSpec(9, 6));
-        var result = Autorouter.Route(project, layout, new AutorouteOptions { AllowJumpers = false, Attempts = 4 }, TestContext.Current.CancellationToken);
+        var result = Autorouter.Route(project, layout, new AutorouteOptions { AllowJumpers = false, Attempts = 4 }, cancellationToken: TestContext.Current.CancellationToken);
         var routed = Apply(project, layout, result);
         var analysis = BoardAnalysis.Analyze(routed, routed.FindLayout(layout)!);
         Assert.DoesNotContain(analysis.Problems, p => p.Code is "DRC009" or "DRC005");

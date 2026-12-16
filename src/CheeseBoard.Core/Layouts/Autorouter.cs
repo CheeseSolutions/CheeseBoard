@@ -41,6 +41,12 @@ public sealed record AutorouteOptions
     public IReadOnlySet<string>? Nets { get; init; }
 }
 
+/// <summary>A progress report of a running <see cref="Autorouter"/>, after each try.</summary>
+/// <param name="Attempt">Net orderings tried so far.</param>
+/// <param name="Wires">Every autorouted wire of the best try so far, as in <see cref="AutorouteResult.Wires"/>.</param>
+/// <param name="FailedNets">How many nets that try could not connect.</param>
+public sealed record AutorouteProgress(int Attempt, ImmutableArray<BoardWire> Wires, int FailedNets);
+
 /// <summary>The outcome of autorouting.</summary>
 /// <param name="Wires">
 /// Every autorouted wire the layout should have: the kept earlier ones and the new ones. Apply them with
@@ -76,20 +82,23 @@ public static class Autorouter
     /// <summary>Routes the unrouted nets of a layout.</summary>
     /// <exception cref="ArgumentException">The project has no such layout.</exception>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public static AutorouteResult Route(Project project, ElementId layout, AutorouteOptions? options = null, CancellationToken cancellationToken = default) =>
-        Route(project, PlaceableParts.LayoutOf(project, layout), options, cancellationToken);
+    public static AutorouteResult Route(Project project, ElementId layout, AutorouteOptions? options = null, IProgress<AutorouteProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        Route(project, PlaceableParts.LayoutOf(project, layout), options, progress, cancellationToken);
 
     /// <summary>Routes the unrouted nets of a layout (which need not be in the project yet).</summary>
     /// <exception cref="OperationCanceledException">The token was cancelled.</exception>
-    public static AutorouteResult Route(Project project, Layout layout, AutorouteOptions? options = null, CancellationToken cancellationToken = default) =>
-        Route(project, layout, SchematicNetlist.Compute(project), options, cancellationToken);
+    public static AutorouteResult Route(Project project, Layout layout, AutorouteOptions? options = null, IProgress<AutorouteProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        Route(project, layout, SchematicNetlist.Compute(project), options, progress, cancellationToken);
 
-    internal static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions? options, CancellationToken cancellationToken)
+    internal static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions? options, IProgress<AutorouteProgress>? progress,
+        CancellationToken cancellationToken)
     {
         options ??= new AutorouteOptions();
-        if (layout.Kind == LayoutKind.Pcb) return PcbRouter.Route(project, layout, netlist, options, cancellationToken);
-        if (layout.Kind == LayoutKind.Breadboard) return BreadboardRouter.Route(project, layout, netlist, options, cancellationToken);
-        if (layout.Kind == LayoutKind.Stripboard) return StripRouter.Route(project, layout, netlist, options, cancellationToken);
+        if (layout.Kind == LayoutKind.Pcb) return PcbRouter.Route(project, layout, netlist, options, progress, cancellationToken);
+        if (layout.Kind == LayoutKind.Breadboard) return BreadboardRouter.Route(project, layout, netlist, options, progress, cancellationToken);
+        if (layout.Kind == LayoutKind.Stripboard) return StripRouter.Route(project, layout, netlist, options, progress, cancellationToken);
         var start = options.RipUpAutoWires ? RipUp(project, layout, netlist, options.Nets) : layout;
         var analysis = BoardAnalysis.Analyze(project, start, netlist);
         var kept = start.Wires.Where(w => w.Origin == WireOrigin.Auto).ToImmutableArray();
@@ -118,6 +127,7 @@ public static class Autorouter
                 var attempt = context.Run(order, cancellationToken);
                 ++attempts;
                 if (best is null || attempt.CompareTo(best) < 0) best = attempt;
+                progress?.Report(new(attempts, [.. kept, .. WithIds(best)], best.Failed.Count));
                 // A complete result after a few tries at improving it is good enough.
                 if (best.Failed.Count == 0 && attempts >= Math.Min(6, options.Attempts)) break;
                 if (attempt.Failed.Count > 0)
@@ -132,15 +142,17 @@ public static class Autorouter
         }
 
         var result = best!;
-        var wires = result.Wires.Select(w => w switch
-        {
-            Trace t => (BoardWire)(t with { Id = ElementId.New() }),
-            Jumper j => j with { Id = ElementId.New() },
-            _ => w,
-        }).ToList();
+        var wires = WithIds(result);
         var failedSet = result.Failed.ToHashSet(StringComparer.Ordinal);
         return new([.. kept, .. wires], [.. targets.Where(t => !failedSet.Contains(t))], [.. result.Failed], wires.Count(w => w is Jumper), attempts);
     }
+
+    private static List<BoardWire> WithIds(Attempt attempt) => [.. attempt.Wires.Select(w => w switch
+    {
+        Trace t => (BoardWire)(t with { Id = ElementId.New() }),
+        Jumper j => j with { Id = ElementId.New() },
+        _ => w,
+    })];
 
     /// <summary>The layout without the autorouter's wires (those touching the given nets, or all).</summary>
     public static Layout RipUp(Project project, Layout layout, IReadOnlySet<string>? nets = null) =>

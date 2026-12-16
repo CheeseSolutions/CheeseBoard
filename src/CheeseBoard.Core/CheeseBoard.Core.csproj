@@ -2,6 +2,8 @@
   <!-- The headless domain and the app's API (R7): no UI references, AOT-compatible. -->
   <PropertyGroup>
     <IsAotCompatible>true</IsAotCompatible>
+    <!-- Also in Debug: the routers and auto layout are some 25 times slower without, too slow to try the app with dotnet run. -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="CheeseBoard.Core.Tests" />
