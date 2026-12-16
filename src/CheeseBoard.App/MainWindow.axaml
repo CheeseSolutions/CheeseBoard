@@ -701,7 +701,7 @@
               </StackPanel>
               <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.HasPartSelection}">
                 <TextBlock Classes="muted" FontSize="12" Text="Footprint" />
-                <ComboBox ItemsSource="{Binding Document.Layouts.FootprintChoices}" SelectedItem="{Binding Document.Layouts.SelectedFootprint}" HorizontalAlignment="Stretch" />
+                <ComboBox Name="FootprintBox" ItemsSource="{Binding Document.Layouts.FootprintChoices}" SelectedItem="{Binding Document.Layouts.SelectedFootprint}" HorizontalAlignment="Stretch" />
                 <CheckBox Content="Locked" IsChecked="{Binding Document.Layouts.SelectedPartLocked}" ToolTip.Tip="Automatic placing leaves a locked part where it is" />
               </StackPanel>
               <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,0" IsVisible="{Binding !Document.Layouts.HasPartsSelection}"

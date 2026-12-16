@@ -697,7 +697,9 @@ public sealed partial class LayoutsViewModel : ObservableObject
     public bool HasSeveralParts => SelectionTitle.Length > 0;
 
     /// <summary>The ways the selected parts can be mounted, those they all have.</summary>
-    public IReadOnlyList<string> MountingChoices
+    public IReadOnlyList<string> MountingChoices { get; private set; } = [];
+
+    private List<string> CommonMountings
     {
         get
         {
@@ -711,12 +713,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
     {
         get
         {
+            if (_swapping) return null;
             var ways = SelectedPlaced.Select(p => Mounting.Of(MountingsOf(p.Component.Id), p.Footprint.Id)?.Name).Distinct().ToList();
             return ways is [var one] ? one : null;
         }
         set
         {
-            if (value is not null && value != SelectedMounting) Mount([.. SelectedPlaced.Select(p => p.Component.Id)], value);
+            if (!_refreshing && value is not null && value != SelectedMounting) Mount([.. SelectedPlaced.Select(p => p.Component.Id)], value);
         }
     }
 
@@ -750,7 +753,9 @@ public sealed partial class LayoutsViewModel : ObservableObject
     internal Func<IEnumerable<string>> MyFootprints { get; set; } = () => [];
 
     /// <summary>The footprints the selected part can have: those with a pad for every pin, the default first.</summary>
-    public IReadOnlyList<FootprintChoice> FootprintChoices
+    public IReadOnlyList<FootprintChoice> FootprintChoices { get; private set; } = [];
+
+    private List<FootprintChoice> FootprintsOfSelected
     {
         get
         {
@@ -773,12 +778,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
     {
         get
         {
+            if (_swapping) return null;
             var chosen = Editor?.SelectedPart is { } p ? Editor.Layout?.Find(p.Component.Id)?.Footprint : null;
             return FootprintChoices.FirstOrDefault(c => c.Id == chosen);
         }
         set
         {
-            if (value is null || Editor?.SelectedPart is not { } p || Editor.Layout is not { } layout) return;
+            if (_refreshing || value is null || Editor?.SelectedPart is not { } p || Editor.Layout is not { } layout) return;
             if (layout.Find(p.Component.Id)?.Footprint != value.Id) _schematic.Do(LayoutEdits.SetFootprint(layout.Id, p.Component.Id, value.Id));
         }
     }
@@ -838,6 +844,46 @@ public sealed partial class LayoutsViewModel : ObservableObject
         Views.Remove(view);
     }
 
+    // A box that gets another list writes its old choice back if that is in the new one too: not the user's doing, and it
+    // would undo what they just chose in the other box.
+    private bool _refreshing;
+
+    // While a box gets another list it has no choice, or it would go on showing the old one.
+    private bool _swapping;
+
+    private void Swap(string choices, string selected, Action swap)
+    {
+        _swapping = true;
+        OnPropertyChanged(selected);
+        swap();
+        OnPropertyChanged(choices);
+        _swapping = false;
+    }
+
+    private void RefreshChoices()
+    {
+        if (_refreshing) return;
+        _refreshing = true;
+        try
+        {
+            if (CommonMountings is var ways && !ways.SequenceEqual(MountingChoices))
+            {
+                Swap(nameof(MountingChoices), nameof(SelectedMounting), () => MountingChoices = ways);
+            }
+            if (FootprintsOfSelected is var footprints && !footprints.SequenceEqual(FootprintChoices))
+            {
+                Swap(nameof(FootprintChoices), nameof(SelectedFootprint), () => FootprintChoices = footprints);
+            }
+            OnPropertyChanged(nameof(SelectedMounting));
+            OnPropertyChanged(nameof(MountingDescription));
+            OnPropertyChanged(nameof(SelectedFootprint));
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+    }
+
     private void Refresh()
     {
         Tray.Clear();
@@ -859,11 +905,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(HasPartsSelection));
         OnPropertyChanged(nameof(HasSeveralParts));
         OnPropertyChanged(nameof(SelectionTitle));
-        OnPropertyChanged(nameof(MountingChoices));
-        OnPropertyChanged(nameof(SelectedMounting));
-        OnPropertyChanged(nameof(MountingDescription));
-        OnPropertyChanged(nameof(FootprintChoices));
-        OnPropertyChanged(nameof(SelectedFootprint));
+        RefreshChoices();
         OnPropertyChanged(nameof(SelectedPartLocked));
         OnPropertyChanged(nameof(Progress));
         OnPropertyChanged(nameof(Scene));
