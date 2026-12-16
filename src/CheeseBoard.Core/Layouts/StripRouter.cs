@@ -27,12 +27,12 @@ internal static class StripRouter
     private const double CutCost = 3;
     private const int LongestLink = 24;
 
-    public static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions options, CancellationToken cancel)
+    public static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions options, IProgress<AutorouteProgress>? progress, CancellationToken cancel)
     {
         var start = options.RipUpAutoWires ? Autorouter.RipUp(project, layout, netlist, options.Nets) : layout;
         var kept = start.Wires.Where(w => w.Origin == WireOrigin.Auto).ToImmutableArray();
         var context = new Context(project, start, netlist, options.AllowJumpers);
-        return RouteOrders.Best([.. context.Nets.Where(n => options.Nets?.Contains(n) != false)], kept, options, order => context.Run(order, cancel), cancel);
+        return RouteOrders.Best([.. context.Nets.Where(n => options.Nets?.Contains(n) != false)], kept, options, order => context.Run(order, cancel), progress, cancel);
     }
 
     private sealed class Context

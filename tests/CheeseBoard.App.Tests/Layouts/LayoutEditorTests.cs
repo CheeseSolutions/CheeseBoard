@@ -37,6 +37,43 @@ public sealed class LayoutEditorTests
     }
 
     [Fact]
+    public async Task Auto_layout_shows_its_best_board_while_it_searches_and_keeps_it_when_stopped()
+    {
+        var before = _schematic.Project;
+        var running = _layouts.AutoLayoutAsync();
+        Assert.True(_layouts.IsBusy);
+        while (Editor.Shown?.Layout.Wires.IsEmpty != false) await Task.Delay(20, TestContext.Current.CancellationToken);
+
+        // Only on the canvas: the project is as it was, and the tools wait.
+        Assert.True(_layouts.ShowsWork);
+        Assert.Contains("Best so far", _layouts.WorkDetail, StringComparison.Ordinal);
+        Assert.Same(before, _schematic.Project);
+        Assert.False(_layouts.CanEditBoard);
+        Editor.SelectTool(LayoutTool.Jumper);
+        Click(1, 1);
+        Assert.Null(Editor.JumperStart);
+
+        Editor.StopWork();
+        await running;
+        Assert.False(_layouts.ShowsWork || _layouts.IsBusy || Editor.IsWorking);
+        Assert.NotEmpty(Layout.Wires);
+        Assert.Same(Layout, Editor.Shown!.Value.Layout);
+        _schematic.Undo();
+        Assert.Same(before, _schematic.Project);
+    }
+
+    [Fact]
+    public async Task Auto_layout_stops_when_the_project_changes()
+    {
+        var running = _layouts.AutoLayoutAsync();
+        _layouts.BoardColumns = 41;
+        await running.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+        Assert.Contains("the project changed", _layouts.AutoStatus, StringComparison.Ordinal);
+        Assert.Empty(Layout.Wires);
+        Assert.Equal(41, Layout.Board.Columns);
+    }
+
+    [Fact]
     public void Screw_holes_go_in_the_corners_or_where_one_clicks()
     {
         _layouts.CornerHolesCommand.Execute(ScrewSize.M4);

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using CheeseBoard.App.Schematic;
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Editing;
 using CheeseBoard.Core.Geometry;
 using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.ThreeD;
@@ -81,6 +83,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsSchematic));
         OnPropertyChanged(nameof(IsLayout));
         OnPropertyChanged(nameof(IsBoard));
+        OnPropertyChanged(nameof(CanEditBoard));
         OnPropertyChanged(nameof(IsStripboard));
         OnPropertyChanged(nameof(JumperLabel));
         OnPropertyChanged(nameof(IsBreadboard));
@@ -277,7 +280,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
     [RelayCommand]
     private void Place(TrayItem? item)
     {
-        if (item is null || Editor is null) return;
+        if (item is null || Editor is null || IsBusy) return;
         Show3D = false; // a part is put down on the board, not in the 3D view
         Editor.BeginPlace(item.Component);
     }
@@ -286,85 +289,182 @@ public sealed partial class LayoutsViewModel : ObservableObject
     [ObservableProperty]
     public partial string AutoStatus { get; private set; } = "";
 
-    /// <summary>Whether auto layout is running (the ribbon offers Stop).</summary>
+    /// <summary>Whether an automatic step is running: no other one starts, and the board is not edited.</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(QuickPlaceCommand), nameof(AutorouteCommand), nameof(AutoLayoutCommand))]
     public partial bool IsBusy { get; private set; }
 
-    private CancellationTokenSource? _autoLayout;
+    /// <summary>Whether the card of the running step shows; steps that take no time to speak of do without.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditBoard))]
+    public partial bool ShowsWork { get; private set; }
+
+    /// <summary>Whether the board's tools are for use: its drawing is open and no automatic step is at work.</summary>
+    public bool CanEditBoard => IsBoard && !ShowsWork;
+
+    /// <summary>What is running: "Arranging Perfboard".</summary>
+    [ObservableProperty]
+    public partial string WorkTitle { get; private set; } = "";
+
+    /// <summary>The best result so far, and how the search goes.</summary>
+    [ObservableProperty]
+    public partial string WorkDetail { get; private set; } = "";
+
+    /// <summary>How much of its time a search has used, 0 to 1; null if it ends when it is done.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(WorkIsTimed))]
+    public partial double? WorkProgress { get; private set; }
+
+    public bool WorkIsTimed => WorkProgress is not null;
+
+    private CancellationTokenSource? _work;
 
     private bool CanAuto() => !IsBusy;
 
-    /// <summary>Puts every part from the tray on the board, near the parts it connects to.</summary>
-    [RelayCommand(CanExecute = nameof(CanAuto))]
-    public void QuickPlace()
-    {
-        if (Editor?.Layout is not { } layout) return;
-        var placements = QuickPlacer.Place(_schematic.Project, layout.Id);
-        if (placements.Count > 0) _schematic.Do(LayoutEdits.SetPlacements(layout.Id, placements, "Quick place"));
-        var left = Editor.Analysis?.Unplaced.Length ?? 0;
-        AutoStatus = $"Placed {placements.Count} part(s)" + (left > 0 ? $"; {left} did not fit: make the board bigger" : "");
-    }
+    /// <summary>What a running step has to show: its best board so far, and a word about it.</summary>
+    private sealed record WorkReport(Layout? Best, string Detail);
 
-    /// <summary>Wires the unrouted nets: bare wire where it can, jumpers where it must; links and cuts on strips. Manual wires stay.</summary>
-    [RelayCommand(CanExecute = nameof(CanAuto))]
-    public async Task AutorouteAsync()
+    /// <summary>What an automatic step does to the project in the end (nothing if null), and how it went.</summary>
+    private sealed record WorkResult(Edit? Edit, string Status);
+
+    private static readonly TimeSpan WorkTick = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>
+    /// Runs an automatic step off the UI thread. A search can report hundreds of times a second, so it is asked how far
+    /// it is at a steady pace instead; its best board so far shows on the canvas. The step stops as soon as the project changes.
+    /// </summary>
+    private async Task WorkAsync(string doing, string name, TimeSpan? limit, Func<Project, Layout, CancellationToken, WorkResult> work, Func<WorkReport?>? report = null)
     {
-        if (Editor?.Layout is not { } layout) return;
+        if (IsBusy || Editor is not { Layout: { } layout } editor) return;
         var project = _schematic.Project;
+        using var cancel = new CancellationTokenSource();
+        _work = cancel;
         IsBusy = true;
-        AutoStatus = "Routing…";
+        (WorkTitle, WorkDetail, WorkProgress) = ($"{doing} {layout.Name}", "", limit is null ? null : 0);
+        AutoStatus = $"{doing}…";
+        editor.BeginWork(StopAuto);
         try
         {
-            var result = await Task.Run(() => Autorouter.Route(project, layout.Id, new AutorouteOptions { RipUpAutoWires = true }));
+            var clock = Stopwatch.StartNew();
+            var running = Task.Run(() => work(project, layout, cancel.Token));
+            while (true)
+            {
+                // A timeout or a failure does not throw here: the step itself is awaited below.
+                await ((Task)running).WaitAsync(WorkTick).ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.SuppressThrowing);
+                if (running.IsCompleted) break;
+                if (!ReferenceEquals(project, _schematic.Project)) await cancel.CancelAsync();
+                if (limit is { } most) WorkProgress = Math.Min(1, clock.Elapsed / most);
+                if (cancel.IsCancellationRequested)
+                {
+                    WorkDetail = "Stopping…";
+                }
+                else if (report?.Invoke() is { } now)
+                {
+                    WorkDetail = now.Detail;
+                    if (now.Best is { } best) editor.ShowPreview(best);
+                }
+                ShowsWork = true;
+            }
+            var result = await running;
             if (!ReferenceEquals(project, _schematic.Project))
             {
-                AutoStatus = "Routing dropped: the project changed meanwhile. Run it again.";
+                AutoStatus = $"{name} stopped: the project changed meanwhile. Run it again.";
                 return;
             }
-            _schematic.Do(LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires));
-            AutoStatus = result.IsComplete
-                ? $"Routed every net ({Count(result.Jumpers, layout.Kind switch { LayoutKind.Stripboard => "link", LayoutKind.Breadboard => "wire", _ => "jumper" })}{(layout.Kind == LayoutKind.Stripboard ? ", " + Count(result.Cuts, "cut") : layout.Kind == LayoutKind.Pcb ? ", " + Count(result.Vias, "via") : "")})"
-                : $"Could not route {string.Join(", ", result.FailedNets)}: move parts apart or make the board bigger";
+            if (result.Edit is { } edit) _schematic.Do(edit);
+            AutoStatus = result.Status;
         }
         finally
         {
-            IsBusy = false;
+            _work = null;
+            editor.EndWork();
+            (ShowsWork, IsBusy) = (false, false);
         }
+    }
+
+    /// <summary>Puts every part from the tray on the board, near the parts it connects to.</summary>
+    [RelayCommand(CanExecute = nameof(CanAuto))]
+    public Task QuickPlaceAsync() => WorkAsync("Placing parts on", "Quick place", null, (project, layout, cancel) =>
+    {
+        var placements = QuickPlacer.Place(project, layout.Id);
+        if (cancel.IsCancellationRequested) return new(null, "Quick place stopped");
+        var edit = placements.Count > 0 ? LayoutEdits.SetPlacements(layout.Id, placements, "Quick place") : null;
+        var left = BoardAnalysis.Analyze(project, layout).Unplaced.Length - placements.Count;
+        return new(edit, $"Placed {placements.Count} part(s)" + (left > 0 ? $"; {left} did not fit: make the board bigger" : ""));
+    });
+
+    /// <summary>Wires the unrouted nets: bare wire where it can, jumpers where it must; links and cuts on strips. Manual wires stay.</summary>
+    [RelayCommand(CanExecute = nameof(CanAuto))]
+    public Task AutorouteAsync()
+    {
+        var latest = new Latest<AutorouteProgress>();
+        Layout? start = null;
+        (AutorouteProgress Progress, WorkReport Report)? shown = null;
+        return WorkAsync("Routing", "Autoroute", null, (project, layout, cancel) =>
+        {
+            Volatile.Write(ref start, Autorouter.RipUp(project, layout));
+            try
+            {
+                var result = Autorouter.Route(project, layout.Id, new AutorouteOptions { RipUpAutoWires = true }, latest, cancel);
+                return new(LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires), result.IsComplete
+                    ? $"Routed every net ({Count(result.Jumpers, layout.Kind switch { LayoutKind.Stripboard => "link", LayoutKind.Breadboard => "wire", _ => "jumper" })}{(layout.Kind == LayoutKind.Stripboard ? ", " + Count(result.Cuts, "cut") : layout.Kind == LayoutKind.Pcb ? ", " + Count(result.Vias, "via") : "")})"
+                    : $"Could not route {string.Join(", ", result.FailedNets)}: move parts apart or make the board bigger");
+            }
+            catch (OperationCanceledException)
+            {
+                return latest.Value is { } best
+                    ? new(LayoutEdits.ReplaceAutoWires(layout.Id, best.Wires), "Autoroute stopped: " + (best.FailedNets == 0 ? "every net routed" : $"{Count(best.FailedNets, "net")} left to route"))
+                    : new(null, "Autoroute stopped");
+            }
+        }, () =>
+        {
+            if (latest.Value is not { } best || Volatile.Read(ref start) is not { } bare) return null;
+            if (!ReferenceEquals(shown?.Progress, best))
+            {
+                shown = (best, new(bare with { Wires = [.. bare.Wires, .. best.Wires] }, $"Try {best.Attempt}: " + (best.FailedNets == 0 ? "every net routed, looking for shorter wiring" : $"{Count(best.FailedNets, "net")} left to route")));
+            }
+            return shown?.Report;
+        });
     }
 
     private static string Count(int n, string what) => $"{n} {what}{(n == 1 ? "" : "s")}";
 
     /// <summary>Searches for a placement that routes with short wires and few jumpers, then places and routes it.</summary>
     [RelayCommand(CanExecute = nameof(CanAuto))]
-    public async Task AutoLayoutAsync()
+    public Task AutoLayoutAsync()
     {
-        if (Editor?.Layout is not { } layout) return;
-        var project = _schematic.Project;
-        IsBusy = true;
-        using var cancel = new CancellationTokenSource();
-        _autoLayout = cancel;
-        var progress = new Progress<AutoLayoutProgress>(p => AutoStatus = $"Round {p.Round}: {p.BestScore.Summary}");
-        AutoStatus = "Arranging…";
-        try
+        var options = new AutoLayoutOptions { TimeLimit = AutoLayoutTime };
+        var latest = new Latest<AutoLayoutProgress>();
+        var clock = Stopwatch.StartNew();
+        Layout? best = null;
+        var (better, since) = (-1, TimeSpan.Zero); // the first board is the start
+        return WorkAsync("Arranging", "Auto layout", options.TimeLimit, (project, layout, cancel) =>
         {
-            var options = new AutoLayoutOptions { TimeLimit = TimeSpan.FromSeconds(15) };
-            var result = await Task.Run(() => AutoLayout.Run(project, layout.Id, options, progress, cancel.Token));
-            if (!ReferenceEquals(project, _schematic.Project))
-            {
-                AutoStatus = "Auto layout dropped: the project changed meanwhile. Run it again.";
-                return;
-            }
-            _schematic.Do(SchematicEditor.Combine("Auto layout",
+            var result = AutoLayout.Run(project, layout.Id, options, latest, cancel);
+            return new(SchematicEditor.Combine("Auto layout",
                 LayoutEdits.SetPlacements(layout.Id, result.Placements, "Auto layout"),
-                LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires)));
-            AutoStatus = $"{result.Score.Summary} (was {result.InitialScore.Summary})";
-        }
-        finally
+                LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires)), $"{result.Score.Summary} (was {result.InitialScore.Summary})");
+        }, () =>
         {
-            _autoLayout = null;
-            IsBusy = false;
-        }
+            if (latest.Value is not { } now) return null;
+            if (!ReferenceEquals(best, now.Best)) (best, better, since) = (now.Best, better + 1, clock.Elapsed);
+            var quiet = (int)(clock.Elapsed - since).TotalSeconds;
+            return new(now.Best, $"Best so far: {now.BestScore.Summary}\n"
+                + (better == 0 ? $"{now.Round:N0} boards tried" : $"{now.Round:N0} boards tried, last improvement {(quiet == 0 ? "just now" : $"{quiet} s ago")}"));
+        });
+    }
+
+    /// <summary>How long auto layout searches.</summary>
+    public TimeSpan AutoLayoutTime { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>The last report of a search on other threads.</summary>
+    private sealed class Latest<T> : IProgress<T> where T : class
+    {
+        private T? _value;
+
+        public T? Value => Volatile.Read(ref _value);
+
+        public void Report(T value) => Volatile.Write(ref _value, value);
     }
 
     /// <summary>Whether the open layout shows in 3D instead of the board editor.</summary>
@@ -376,6 +476,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         if (value) Editor?.Cancel();
         OnPropertyChanged(nameof(Scene));
         OnPropertyChanged(nameof(IsBoard));
+        OnPropertyChanged(nameof(CanEditBoard));
         OnPropertyChanged(nameof(EditorHint));
     }
 
@@ -507,9 +608,9 @@ public sealed partial class LayoutsViewModel : ObservableObject
     /// <summary>The open layout's build sheet exporter, for Print sheet; null on the schematic.</summary>
     public IExporter? SheetExporter => Editor is { } editor ? new BoardSheetExporter(editor.LayoutId) : null;
 
-    /// <summary>Stops auto layout early; it keeps the best layout so far.</summary>
+    /// <summary>Stops the running automatic step; the board keeps the best result so far.</summary>
     [RelayCommand]
-    private void StopAuto() => _autoLayout?.Cancel();
+    private void StopAuto() => _work?.Cancel();
 
     /// <summary>The layout's name; typing renames it.</summary>
     public string LayoutName

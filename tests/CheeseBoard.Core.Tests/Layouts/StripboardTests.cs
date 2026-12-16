@@ -96,11 +96,11 @@ public sealed class StripboardTests(ITestOutputHelper output)
         var project = Sample("starter.cheeseboard").WithLayout(layout);
         var placed = project.WithLayout(layout with { Parts = [] });
         placed = LayoutEdits.SetPlacements(layout.Id, QuickPlacer.Place(placed, layout.Id)).Apply(placed);
-        var first = Autorouter.Route(placed, layout.Id, new(), TestContext.Current.CancellationToken);
+        var first = Autorouter.Route(placed, layout.Id, new(), cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(first.IsComplete);
         var mine = first.Wires.Select(w => w switch { TrackCut c => (BoardWire)(c with { Origin = WireOrigin.Manual }), Jumper j => j with { Origin = WireOrigin.Manual }, _ => w }).ToList();
         var manual = placed.WithLayout(placed.FindLayout(layout.Id)! with { Wires = [.. mine] });
-        var again = Autorouter.Route(manual, layout.Id, new() { RipUpAutoWires = true }, TestContext.Current.CancellationToken);
+        var again = Autorouter.Route(manual, layout.Id, new() { RipUpAutoWires = true }, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(again.IsComplete);
         Assert.Empty(again.Wires);
     }

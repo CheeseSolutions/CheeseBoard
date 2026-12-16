@@ -86,6 +86,13 @@ public sealed partial class MainWindow : Window
         KeyDown += (_, e) =>
         {
             if (forwarding || e.Handled || e.Source is TextBox || FocusManager?.GetFocusedElement() is TextBox) return;
+            // On every tab, also in 3D.
+            if (e.Key == Key.Escape && viewModel.Document.Layouts.ShowsWork)
+            {
+                viewModel.Document.Layouts.StopAutoCommand.Execute(null);
+                e.Handled = true;
+                return;
+            }
             var view = ActiveView(viewModel.Document);
             if (ReferenceEquals(e.Source, view)) return;
             var command = e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta);

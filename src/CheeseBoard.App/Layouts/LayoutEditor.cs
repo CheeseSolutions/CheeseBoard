@@ -83,6 +83,41 @@ public sealed partial class LayoutEditor : ObservableObject
         }
     }
 
+    private Action? _stopWork;
+    private Layout? _preview;
+    private BoardAnalysis? _previewAnalysis;
+
+    /// <summary>Whether an automatic step is at work on this layout: the tools wait until it is done.</summary>
+    public bool IsWorking => _stopWork is not null;
+
+    /// <summary>What the canvas shows: the best board so far of a running search, else the layout.</summary>
+    public (Layout Layout, BoardAnalysis Analysis)? Shown =>
+        _preview is { } preview ? (preview, _previewAnalysis ??= BoardAnalysis.Analyze(Project, preview))
+        : Layout is { } layout && Analysis is { } analysis ? (layout, analysis) : null;
+
+    /// <summary>An automatic step begins; <paramref name="stop"/> is what Esc does meanwhile.</summary>
+    public void BeginWork(Action stop)
+    {
+        Cancel();
+        _stopWork = stop;
+    }
+
+    /// <summary>Shows a board without putting it into the project.</summary>
+    public void ShowPreview(Layout layout)
+    {
+        if (!IsWorking || ReferenceEquals(_preview, layout)) return;
+        (_preview, _previewAnalysis) = (layout, null);
+        Invalidate();
+    }
+
+    public void StopWork() => _stopWork?.Invoke();
+
+    public void EndWork()
+    {
+        (_stopWork, _preview, _previewAnalysis) = (null, null, null);
+        Invalidate();
+    }
+
     /// <summary>Raised whenever anything visible changed.</summary>
     public event EventHandler? Invalidated;
 
@@ -218,7 +253,7 @@ public sealed partial class LayoutEditor : ObservableObject
     /// <summary>A button press at a board position (pitches); <paramref name="clicks"/> counts double clicks.</summary>
     public void PointerPressed(Vec2 at, EditorModifiers modifiers, int clicks = 1)
     {
-        if (Layout is not { } layout) return;
+        if (Layout is not { } layout || IsWorking) return;
         Track(at);
         switch (Tool)
         {

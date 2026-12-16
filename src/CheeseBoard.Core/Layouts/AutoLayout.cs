@@ -19,7 +19,7 @@ public sealed record AutoLayoutOptions
     /// <summary>Placement moves tried in each round before routing; 0 scales them with the number of parts.</summary>
     public int MovesPerRound { get; init; }
 
-    /// <summary>Parallel workers; 0 picks one per core (at most 8).</summary>
+    /// <summary>Parallel workers; 0 picks one per core but one, which is left to the rest of the computer (at most 8).</summary>
     public int Workers { get; init; }
 
     /// <summary>The random seed. With one worker and a round limit the search is reproducible.</summary>
@@ -129,7 +129,7 @@ public static class AutoLayout
         var best = initial;
         var gate = new object();
         var rounds = 0;
-        var workers = options.Workers > 0 ? options.Workers : Math.Clamp(Environment.ProcessorCount, 1, 8);
+        var workers = options.Workers > 0 ? options.Workers : Math.Clamp(Environment.ProcessorCount - 1, 1, 8);
         if (model.MovableCount == 0) workers = 0;
         progress?.Report(new(0, clock.Elapsed, best.Layout, best.Score, Improved: true));
 
@@ -181,8 +181,15 @@ public static class AutoLayout
             }
         }
 
+        // On a thread of its own, where the system knows priorities: whoever waits for the search still has a usable computer.
+        void WorkAside(int worker)
+        {
+            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+            Work(worker);
+        }
+
         if (workers == 1) Work(0);
-        else if (workers > 1) Task.WaitAll([.. Enumerable.Range(0, workers).Select(w => Task.Factory.StartNew(() => Work(w), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))]);
+        else if (workers > 1) Task.WaitAll([.. Enumerable.Range(0, workers).Select(w => Task.Factory.StartNew(() => WorkAside(w), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default))]);
 
         return new(best.Layout, model.MovedPlacements(best.Placements), best.Wires, best.Score, initial.Score, rounds, clock.Elapsed);
     }
@@ -347,7 +354,7 @@ public static class AutoLayout
                 AllowJumpers = _options.AllowJumpers,
                 Attempts = _options.RouteAttempts,
                 Seed = seed,
-            }, ct);
+            }, null, ct);
             var routed = placed with { Wires = [.. placed.Wires, .. routing.Wires] };
             return new(placements, routed, routing.Wires, Score(routed));
         }
