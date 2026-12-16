@@ -18,9 +18,9 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 | KiCad schematic (`.kicad_sch`) | I (E later) | Import existing projects; the format is documented but large | not planned |
 | KiCad PCB (`.kicad_pcb`) | E | Hand a placed board to KiCad to finish it | not planned |
 | Specctra DSN/SES | E/I | Freerouting autorouting for PCB | M11 |
-| Falstad circuit text | I/E | Share with and import from CircuitJS; it's small and fun | M8 (optional) |
+| Falstad circuit text | I/E | Share with and import from CircuitJS; it's small and fun | Later (optional) |
 | LTspice `.asc` (and `.asy` beside it) | I | Forum circuits for pedals and amps | done (M6) |
-| DIYLC `.diy` | I | Community perfboard/stripboard layouts | M8 (optional) |
+| DIYLC `.diy` | I | Community perfboard/stripboard layouts | Later (optional) |
 | VRML `.wrl` / glTF component models | I | 3D models for parts (KiCad ships WRL+STEP; reading STEP needs a kernel, so meshes only) | M6 |
 | EDIF, Protel netlist, IPC-2581, ODB++ | — | Later or never; Protel is cheap, since PerfCad has it | — |
 

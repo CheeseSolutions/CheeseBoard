@@ -253,4 +253,34 @@ public sealed class LayoutEditorTests
         _layouts.Selected = null!;
         Assert.Same(layout, _layouts.Selected);
     }
+
+    [Fact]
+    public void The_cut_tool_cuts_a_strip_and_closes_it_again()
+    {
+        Editor.SelectTool(LayoutTool.Cut);
+        Assert.Equal(LayoutTool.Select, Editor.Tool); // a perfboard has no strips
+
+        _layouts.AddLayout(LayoutKind.Stripboard);
+        Assert.Equal("Stripboard 1", _layouts.Selected.Name);
+        Assert.True(_layouts.IsStripboard);
+        Editor.SelectTool(LayoutTool.Trace);
+        Assert.Equal(LayoutTool.Select, Editor.Tool);
+        Editor.SelectTool(LayoutTool.Cut);
+        Click(4, 3);
+        Click(60, 3); // off the board
+        Assert.Equal(new GridPoint(4, 3), Assert.IsType<TrackCut>(Assert.Single(Layout.Wires)).Hole);
+        Click(4, 3);
+        Assert.Empty(Layout.Wires);
+        _schematic.Undo();
+        Assert.Single(Layout.Wires);
+
+        // A cut is picked and moved like a wire.
+        Editor.SelectTool(LayoutTool.Select);
+        Editor.PointerPressed(new Vec2(4, 3), EditorModifiers.None);
+        Editor.PointerMoved(new Vec2(6, 5));
+        Editor.PointerReleased(new Vec2(6, 5));
+        Assert.Equal(new GridPoint(6, 5), Assert.IsType<TrackCut>(Assert.Single(Layout.Wires)).Hole);
+        Editor.DeleteSelection();
+        Assert.Empty(Layout.Wires);
+    }
 }

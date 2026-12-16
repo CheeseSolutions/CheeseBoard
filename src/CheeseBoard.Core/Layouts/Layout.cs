@@ -12,6 +12,11 @@ public enum LayoutKind
 {
     /// <summary>A grid of separate pads; bare wire and solder bridges below, jumpers above.</summary>
     Perfboard,
+
+    /// <summary>
+    /// Copper strips along the rows, joining their holes; cut where they must not (<see cref="TrackCut"/>), joined by wire links.
+    /// </summary>
+    Stripboard,
 }
 
 /// <summary>A grid board: holes at (0..Columns−1, 0..Rows−1), <see cref="Pitch"/> apart.</summary>
@@ -19,6 +24,9 @@ public sealed record BoardSpec(int Columns, int Rows, long Pitch = Units.Standar
 {
     /// <summary>A common small perfboard (about 76 × 51 mm).</summary>
     public static BoardSpec Default { get; } = new(30, 20);
+
+    /// <summary>A common stripboard (about 94 × 61 mm).</summary>
+    public static BoardSpec Strips { get; } = new(37, 24);
 
     public bool Contains(GridPoint p) => p.X >= 0 && p.Y >= 0 && p.X < Columns && p.Y < Rows;
 
@@ -66,10 +74,14 @@ public enum WireOrigin
     Auto,
 }
 
-/// <summary>A connection made on the board. Every hole it touches is soldered to whatever else is there.</summary>
+/// <summary>
+/// A connection made on the board: every hole it touches is soldered to whatever else is there. Or one taken away, a
+/// <see cref="TrackCut"/>: it is made, moved and routed like a wire.
+/// </summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(Trace), "trace")]
 [JsonDerivedType(typeof(Jumper), "jumper")]
+[JsonDerivedType(typeof(TrackCut), "cut")]
 public abstract record BoardWire(ElementId Id, WireOrigin Origin)
 {
     /// <summary>Every hole the wire is soldered to.</summary>
@@ -164,13 +176,26 @@ public sealed record Jumper(ElementId Id, GridPoint A, GridPoint B, WireOrigin O
     public override BoardWire Map(Func<GridPoint, GridPoint> f) => this with { A = f(A), B = f(B) };
 }
 
+/// <summary>A stripboard's strip drilled away at a hole: what is left of it and right of it are apart, and nothing fits in the hole.</summary>
+public sealed record TrackCut(ElementId Id, GridPoint Hole, WireOrigin Origin = WireOrigin.Manual) : BoardWire(Id, Origin)
+{
+    [JsonIgnore]
+    public override IEnumerable<GridPoint> Holes => [Hole];
+
+    [JsonIgnore]
+    public override (GridPoint A, GridPoint B) Ends => (Hole, Hole);
+
+    public override BoardWire Map(Func<GridPoint, GridPoint> f) => this with { Hole = f(Hole) };
+}
+
 /// <summary>
 /// A physical layout of the schematic. A project has any number (several perfboard versions of one circuit); each owns
 /// only physical facts and refers to the schematic's components by id.
 /// </summary>
 public sealed record Layout(ElementId Id, string Name, LayoutKind Kind, BoardSpec Board, ImmutableArray<LayoutPart> Parts, ImmutableArray<BoardWire> Wires)
 {
-    public static Layout Create(string name, BoardSpec? board = null) => new(ElementId.New(), name, LayoutKind.Perfboard, board ?? BoardSpec.Default, [], []);
+    public static Layout Create(string name, BoardSpec? board = null, LayoutKind kind = LayoutKind.Perfboard) =>
+        new(ElementId.New(), name, kind, board ?? (kind == LayoutKind.Stripboard ? BoardSpec.Strips : BoardSpec.Default), [], []);
 
     /// <summary>The layout's record of a component, or null if it has none (unplaced, default footprint).</summary>
     public LayoutPart? Find(ComponentId component)

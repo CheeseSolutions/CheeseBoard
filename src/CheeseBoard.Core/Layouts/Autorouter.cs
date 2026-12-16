@@ -51,10 +51,13 @@ public sealed record AutorouteResult(ImmutableArray<BoardWire> Wires, ImmutableA
 {
     /// <summary>True if every net that needed routing was routed.</summary>
     public bool IsComplete => FailedNets.IsEmpty;
+
+    /// <summary>The track cuts on a stripboard.</summary>
+    public int Cuts => Wires.Count(w => w is TrackCut);
 }
 
 /// <summary>
-/// A grid autorouter for perfboards. Connections are bare-wire traces on the solder side (hole to hole, orthogonal) and,
+/// A grid autorouter for perfboards (a stripboard goes to its own, <see cref="StripRouter"/>). Connections are bare-wire traces on the solder side (hole to hole, orthogonal) and,
 /// when allowed, straight insulated jumpers on top. Existing wiring is kept, routed around and joined. Nets are routed one
 /// after another; several orderings are tried (failed nets first, then random shuffles) and the best result is kept.
 /// </summary>
@@ -77,6 +80,7 @@ public static class Autorouter
     internal static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions? options, CancellationToken cancellationToken)
     {
         options ??= new AutorouteOptions();
+        if (layout.Kind == LayoutKind.Stripboard) return StripRouter.Route(project, layout, netlist, options, cancellationToken);
         var start = options.RipUpAutoWires ? RipUp(project, layout, netlist, options.Nets) : layout;
         var analysis = BoardAnalysis.Analyze(project, start, netlist);
         var kept = start.Wires.Where(w => w.Origin == WireOrigin.Auto).ToImmutableArray();

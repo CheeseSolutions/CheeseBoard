@@ -189,7 +189,7 @@ its renderer, and its 3D construction.
   only its ends). Footprints are generated from their id (`Footprints.Find("axial-r-4")`, PerfCad's generators plus
   tube sockets, a transformer and wire pads for off-board parts), so files store only ids; `Footprints.DefaultFor`
   picks one per built-in part. `BoardAnalysis` derives the holes' connectivity (leads, wires, touching diagonals),
-  each net's status, the ratsnest and DRC001–DRC013 as `Diagnostic`s with holes; `LayoutEdits` are the edits.
+  each net's status, the ratsnest and DRC001–DRC014 as `Diagnostic`s with holes; `LayoutEdits` are the edits.
   `LayoutEdits.ContentBounds` is the holes a layout's contents need (pads, bodies hanging over their outer holes,
   wires), and `LayoutEdits.Crop` fits the board to them, moving everything to the corner.
 - **Perfboard (M3):** PerfCad's model. Bottom bare-wire traces and solder bridges, top jumpers, the grid A*
@@ -207,8 +207,14 @@ its renderer, and its 3D construction.
   panel shows the open tab's check: ERC on the schematic, DRC on a board.
 - **Build sheet:** `BoardPrint.Svg` draws both sides at 1:1 in millimetres (black line art, hole labels, a 10 mm
   scale bar); `BoardSheetExporter` (Formats) wraps it with warnings for unfinished boards.
-- **Stripboard (M8)**, **Breadboard (M9)**, **PCB (M11):** each brings its own connection model and router.
-  Stripboard: fixed strips, track cuts and wire links. Breadboard: 5-hole rows and rails, ICs straddling the gap,
+- **Stripboard (M8):** strips run along the rows. `BoardConductors` is what a board joins by itself (the pieces of strip
+  between the cuts), which `BoardAnalysis` adds to the leads and wires. A cut is a `TrackCut` among the layout's wires,
+  so it is placed, moved, undone and routed like one; it takes a whole hole (DRC014: a lead or wire in a cut). Links are
+  `Jumper`s; the editor offers no bare wire here. `Autorouter.Route` hands over to `StripRouter`: a net owns the holes of
+  strip it needs, nets keep a free hole between them, and each such gap gets a cut; links go straight up, down or
+  along. The placers know strips too: `QuickPlacer` refuses places where two nets' leads would be neighbours on a strip,
+  `AutoLayout` estimates links and cuts instead of air wires. Snippets bring only their parts to a stripboard.
+- **Breadboard (M9)**, **PCB (M11):** each brings its own connection model and router. Breadboard: 5-hole rows and rails, ICs straddling the gap,
   jumper wires. PCB: layers, pads, tracks, vias, zones, clearance DRC; Freerouting through Specctra DSN/SES optional.
 
 ## Rendering and UI

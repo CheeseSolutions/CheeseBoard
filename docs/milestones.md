@@ -86,7 +86,7 @@ Tremolo, 2026-12-15).
 | M5 | Scripting (done) | Roslyn host, public API, parts made and programmed by scripts, macros, trust by the text of a script ([scripting.md](scripting.md)) |
 | M6 | Library and snippets (done) | Snippets (sub-schematic plus layout fragments), KiCad `.kicad_sym`/`.kicad_mod` import, SPICE model import, user library manager, schematic tidy/auto-layout (PerfCad's drafter) |
 | M7 | STEP export (done) | Our own AP214 B-rep writer for extrusions and bodies of revolution, checked with CheeseCAD's kernel (OpenCASCADE). Two forms: plain for enclosures (board outline and part bodies), and detailed (the hole grid, leads, solder and wires too) |
-| M8 | Stripboard | Strips, track cuts, wire links, a stripboard placer and router, Falstad and DIYLC import (optional) |
+| M8 | Stripboard (done) | Strips, track cuts, wire links, a stripboard placer and router. Falstad and DIYLC import were optional and are not made |
 | M9 | Breadboard | Rows and rails, ICs straddling the gap, colour-coded jumpers, a breadboard router |
 | M10 | Analyses and audio (done) | Frequency response, DC sweep, the circuit at rest; WAV and test sounds in through the circuit; LTspice `.asc` import (came with M6). No ngspice engine: our results match it (see architecture), so it would add a native library and nothing else |
 | M11 | PCB | Layers, pads, tracks, vias, zones, clearance DRC, Gerber X2 and Excellon, Specctra DSN/SES for Freerouting |

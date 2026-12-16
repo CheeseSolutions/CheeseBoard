@@ -142,6 +142,69 @@ public sealed class LayoutRenderTests : IDisposable
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData("class-a-transistor.cheeseboard", "Light")]
+    [InlineData("tremolo.cheeseboard", "Dark")]
+    public void Renders_a_stripboard(string file, string theme)
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        var layouts = viewModel.Document.Layouts;
+        viewModel.Document.Editor.Load(Example.All.Single(e => e.File == file).Load());
+        layouts.AddLayoutCommand.Execute(LayoutKind.Stripboard);
+        if (file.StartsWith("tremolo", StringComparison.Ordinal)) (layouts.BoardColumns, layouts.BoardRows) = (64, 48);
+        layouts.QuickPlace();
+        Pump(layouts.AutorouteAsync());
+        Assert.True(layouts.Editor!.Analysis!.IsDone, string.Join("\n", layouts.Editor.Analysis.Problems.Select(p => p.Message)));
+        layouts.CropCommand.Execute(null);
+        Assert.True(layouts.Editor.Analysis!.IsDone);
+        var board = window.FindControl<LayoutCanvas>("Board")!;
+        board.ZoomToFit();
+        foreach (var side in (string[])["top", "strips", "3d", "3d-below"])
+        {
+            layouts.Editor.SolderSide = side == "strips";
+            layouts.Show3D = side.StartsWith("3d", StringComparison.Ordinal);
+            if (side == "3d-below") window.FindControl<BoardView3D>("View3D")!.Orbit(0.4, -2.5);
+            var frame = window.CaptureRenderedFrame();
+            Assert.NotNull(frame);
+            if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is not { Length: > 0 } dir) continue;
+            Directory.CreateDirectory(dir);
+            using var png = File.Create(Path.Combine(dir, $"strip-{Path.GetFileNameWithoutExtension(file)}-{side}.png"));
+            frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            File.WriteAllText(Path.Combine(dir, $"strip-{Path.GetFileNameWithoutExtension(file)}.svg"), BoardPrint.Svg(layouts.Editor.Project, layouts.Editor.Layout!));
+        }
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_new_board_menu_adds_each_kind()
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes);
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        window.FindControl<TabItem>("LayoutTab")!.IsSelected = true;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var button = window.FindControl<Ui.RibbonButton>("AddBoardButton")!;
+        var kinds = Enum.GetValues<LayoutKind>();
+        for (var i = 0; i < kinds.Length; ++i)
+        {
+            var menu = Assert.IsType<MenuFlyout>(button.Flyout);
+            menu.ShowAt(button);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            var item = Assert.IsType<MenuItem>(menu.Items[i]);
+            Assert.True(item.Command!.CanExecute(item.CommandParameter));
+            item.Command.Execute(item.CommandParameter);
+            menu.Hide();
+            Assert.Equal(kinds[i], viewModel.Document.Layouts.Editor!.Layout!.Kind);
+        }
+        window.Close();
+    }
+
     // Runs the UI thread's queue until the task is done (its continuations need that thread).
     private static void Pump(Task task)
     {

@@ -10,7 +10,7 @@ namespace CheeseBoard.Core.ThreeD;
 /// <summary>
 /// The 3D model of a laid-out board, in millimetres: X along the columns, Y up the board (row A at the top, so the
 /// model looks like the top view), Z up from the component side (the board's top is z = 0, its bottom −1.6). The board
-/// with its holes, a copper pad under each and solder on the used ones, bare wire underneath, jumpers lying on top, and every part from
+/// with its holes, a copper pad under each (a stripboard: its strips, with the cuts) and solder on the used ones, bare wire underneath, jumpers lying on top, and every part from
 /// its footprint: axial (lying or standing), radial, LED, TO-92, TO-220, DIP, trimmer, pin header and socket, terminal
 /// block, push button, crystal, tube with socket, transformer and wire pads; anything else a box of the footprint's size
 /// and height. The holes go through the board, and plastic bodies have rounded edges.
@@ -22,6 +22,7 @@ public static partial class BoardModel
 
     private static readonly Rgba BoardColour = Rgba.Parse("#c9a466");
     private static readonly Rgba CopperColour = Rgba.Parse("#c98a4f");
+    private static readonly Rgba StripColour = Rgba.Parse("#d9813f");
     private static readonly Rgba SolderColour = Rgba.Parse("#c4c8ce");
     private static readonly Rgba LeadColour = Rgba.Parse(ArtColors.Lead);
     private static readonly string[] JumperColours = ["#d8423a", "#2f6fd6", "#2e9e4f", "#e0a12a", "#8a49c9", "#222222"];
@@ -41,14 +42,16 @@ public static partial class BoardModel
 
         // Underneath, each hole sits in a copper pad (a single-sided perfboard), and a used one is filled with solder
         // around its lead. The pads lie a hair off the face so the depth test keeps them on top.
-        var copper = new MeshBuilder("Copper", CopperColour) { IsDetail = true };
+        var copper = new MeshBuilder("Copper", layout.Kind == LayoutKind.Stripboard ? StripColour : CopperColour) { IsDetail = true };
         var solder = new MeshBuilder("Solder", SolderColour) { IsDetail = true };
+        var cuts = layout.Wires.OfType<TrackCut>().Select(c => c.Hole).ToHashSet();
         for (var y = 0; y < board.Rows; ++y)
         {
             for (var x = 0; x < board.Columns; ++x)
             {
                 var hole = new GridPoint(x, y);
-                copper.Ring(Hole(hole, -Thickness - 0.03), HoleRadius, 0.95, up: false, HoleSegments);
+                if (layout.Kind != LayoutKind.Stripboard) copper.Ring(Hole(hole, -Thickness - 0.03), HoleRadius, 0.95, up: false, HoleSegments);
+                else if (!cuts.Contains(hole)) StripTile(copper, Hole(hole, -Thickness - 0.03), x == 0 ? 1.05 : p / 2, x == board.Columns - 1 ? 1.05 : p / 2, 0.85);
                 if (analysis.IsUsed(hole)) solder.Lathe(Hole(hole, -Thickness - 0.02), Hole(hole, -Thickness - 0.75), SolderFillet, 12);
             }
         }
@@ -94,6 +97,24 @@ public static partial class BoardModel
         var obstacles = parts.SelectMany(x => x.Meshes.Select(m => (x.Designator, Bounds: new Scene3([m]).Bounds))).ToList();
         foreach (var group in flying.GroupBy(l => l.Designator)) meshes.AddRange(Flying([.. group], obstacles));
         return new([.. meshes]);
+    }
+
+    // A strip's copper round one hole, facing down: the band between the hole and the tile's outline.
+    private static void StripTile(MeshBuilder mesh, Vec3 centre, double left, double right, double halfWidth)
+    {
+        // Through the tile's corners, so its outline is straight.
+        var (atRight, atLeft) = (Math.Atan2(halfWidth, right), Math.Atan2(halfWidth, left));
+        double[] angles = [.. Enumerable.Range(0, HoleSegments).Select(i => 2 * Math.PI * i / HoleSegments)
+            .Concat([atRight, Math.PI - atLeft, Math.PI + atLeft, (2 * Math.PI) - atRight]).Order()];
+        Vec3 Inner(double a) => centre + new Vec3(HoleRadius * Math.Cos(a), HoleRadius * Math.Sin(a), 0);
+        Vec3 Outer(double a) => centre + (new Vec3(Math.Cos(a), Math.Sin(a), 0)
+            * Math.Min((Math.Cos(a) > 0 ? right : left) / Math.Max(Math.Abs(Math.Cos(a)), 1e-9), halfWidth / Math.Max(Math.Abs(Math.Sin(a)), 1e-9)));
+        for (var i = 0; i < angles.Length; ++i)
+        {
+            var (a, b) = (angles[i], angles[(i + 1) % angles.Length]);
+            mesh.Triangle(Inner(a), Inner(b), Outer(b));
+            mesh.Triangle(Inner(a), Outer(b), Outer(a));
+        }
     }
 
     // The board itself, one closed mesh: a tile per hole (the top and bottom faces round the hole, and the hole's wall),

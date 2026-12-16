@@ -283,6 +283,10 @@ public sealed class MacroScript
     /// <summary>Adds an empty perfboard.</summary>
     public void AddBoard(string name, int columns = 30, int rows = 20) => Apply(LayoutEdits.AddLayout(Layout.Create(name, new(columns, rows))));
 
+    /// <summary>Adds an empty stripboard: strips along the rows.</summary>
+    public void AddStripboard(string name, int columns = 37, int rows = 24) =>
+        Apply(LayoutEdits.AddLayout(Layout.Create(name, new(columns, rows), LayoutKind.Stripboard)));
+
     /// <summary>Puts a part on a board: the hole of its first lead, counted from 1 at the top left, and quarter turns.</summary>
     public void Place(string board, string part, int column, int row, int turns = 0) =>
         Apply(LayoutEdits.Place(Board(board).Id, Find(part).Id, new(new(column - 1, row - 1), (Rotation)(((turns % 4) + 4) % 4))));

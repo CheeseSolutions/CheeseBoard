@@ -37,6 +37,9 @@ public sealed record AutoLayoutOptions
     /// <summary>The score of one jumper, in holes of wire.</summary>
     public double JumperPenalty { get; init; } = 20;
 
+    /// <summary>The score of one link on a stripboard, where links are the usual way between strips, and of one track cut.</summary>
+    public (double Link, double Cut) StripPenalties { get; init; } = (12, 3);
+
     /// <summary>The score per square hole of the area the parts span. Higher means more compact layouts.</summary>
     public double Compactness { get; init; } = 0.05;
 }
@@ -49,10 +52,13 @@ public sealed record AutoLayoutOptions
 /// <param name="Total">The weighted total.</param>
 public sealed record LayoutScore(int UnroutedNets, int Jumpers, double WireLength, double Area, double Total)
 {
+    /// <summary>Track cuts, on a stripboard.</summary>
+    public int? Cuts { get; init; }
+
     /// <summary>A short summary for people.</summary>
     public string Summary =>
         (UnroutedNets == 0 ? "all nets routed" : string.Create(CultureInfo.InvariantCulture, $"{UnroutedNets} net(s) unrouted"))
-        + string.Create(CultureInfo.InvariantCulture, $", {Jumpers} jumper(s), {WireLength:0} holes of wire");
+        + string.Create(CultureInfo.InvariantCulture, $", {Jumpers} {(Cuts is null ? "jumper(s)" : "link(s)")}, {WireLength:0} holes of wire") + (Cuts is { } cuts ? string.Create(CultureInfo.InvariantCulture, $", {cuts} cut(s)") : "");
 
     public override string ToString() => Summary;
 }
@@ -219,6 +225,8 @@ public static class AutoLayout
 
         public BoardSpec Board { get; }
 
+        public bool Strips => _start.Kind == LayoutKind.Stripboard;
+
         /// <summary>Holes of manual wires: a lead there would join whatever the wire carries.</summary>
         public HashSet<GridPoint> ManualHoles { get; }
 
@@ -317,8 +325,10 @@ public static class AutoLayout
                 span = span is { } s ? s.Union(b) : b;
             }
             var area = span is { } a ? a.Width * a.Height : 0;
-            var total = unrouted * _options.UnroutedPenalty + jumpers * _options.JumperPenalty + length + area * _options.Compactness;
-            return new(unrouted, jumpers, length, area, total);
+            int? cuts = Strips ? layout.Wires.Count(w => w is TrackCut) : null;
+            var wiring = cuts is { } c ? (jumpers * _options.StripPenalties.Link) + (c * _options.StripPenalties.Cut) : jumpers * _options.JumperPenalty;
+            var total = unrouted * _options.UnroutedPenalty + wiring + length + area * _options.Compactness;
+            return new(unrouted, jumpers, length, area, total) { Cuts = cuts };
         }
     }
 
@@ -464,8 +474,11 @@ public static class AutoLayout
                 }
             }
 
-            var cost = 0.0;
-            for (var n = 0; n < _netHoles.Length; ++n) cost += Mst(n);
+            var cost = model.Strips ? StripCost() : 0.0;
+            if (!model.Strips)
+            {
+                for (var n = 0; n < _netHoles.Length; ++n) cost += Mst(n);
+            }
 
             var crossings = 0;
             for (var i = 0; i < _edges.Count; ++i)
@@ -494,6 +507,59 @@ public static class AutoLayout
             if (span is { } area) cost += area.Width * area.Height * model.Compactness;
             return cost;
         }
+
+        // On strips: a link for every piece of strip a net has beyond the first, a cut between nets that share a strip; leads
+        // of two nets side by side can never be told apart, and a piece with no free hole takes no link.
+        private double StripCost()
+        {
+            var rows = _rows ??= [.. Enumerable.Range(0, model.Board.Rows).Select(_ => new List<(int X, int Net)>())];
+            foreach (var row in rows) row.Clear();
+            var (runs, low, high) = (new int[_netHoles.Length], new int[_netHoles.Length], new int[_netHoles.Length]);
+            Array.Fill(low, int.MaxValue);
+            Array.Fill(high, -1);
+            var alone = -2;
+            for (var i = 0; i < _current.Length; ++i)
+            {
+                if (_current[i] is not { } p) continue;
+                for (var k = 0; k < model.Pads[i].Length; ++k)
+                {
+                    var hole = p.Apply(model.Pads[i][k]);
+                    if (hole.Y >= 0 && hole.Y < rows.Length) rows[hole.Y].Add((hole.X, model.PadNets[i][k] is >= 0 and var net ? net : --alone));
+                }
+            }
+            var (cost, cramped) = (0.0, new List<int>());
+            for (var y = 0; y < rows.Length; ++y)
+            {
+                var row = rows[y];
+                row.Sort();
+                for (var i = 0; i < row.Count;)
+                {
+                    var (net, end) = (row[i].Net, i + 1);
+                    while (end < row.Count && row[end].Net == net) ++end;
+                    var left = i == 0 ? row[i].X : row[i].X - row[i - 1].X - 2;
+                    var right = end == row.Count ? model.Board.Columns - 1 - row[end - 1].X : row[end].X - row[end - 1].X - 2;
+                    if (end < row.Count) cost += right < -1 ? 120 : right < 0 ? 60 : 1.5;
+                    if (net >= 0)
+                    {
+                        ++runs[net];
+                        (low[net], high[net]) = (Math.Min(low[net], y), Math.Max(high[net], y));
+                        if (Math.Max(0, left) + Math.Max(0, right) + (row[end - 1].X - row[i].X + 1 - (end - i)) == 0) cramped.Add(net);
+                    }
+                    i = end;
+                }
+            }
+            for (var n = 0; n < runs.Length; ++n)
+            {
+                if (runs[n] > 1) cost += ((runs[n] - 1) * 7) + ((high[n] - low[n]) * 0.4);
+            }
+            foreach (var net in cramped)
+            {
+                if (runs[net] > 1) cost += 12;
+            }
+            return cost;
+        }
+
+        private List<(int X, int Net)>[]? _rows;
 
         private double Mst(int net)
         {

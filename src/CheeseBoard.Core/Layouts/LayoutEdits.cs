@@ -106,7 +106,7 @@ public static class LayoutEdits
         return On(layout, locked ? "Lock" : "Unlock", l => l with { Parts = [.. l.Parts.Select(p => set.Contains(p.Component) ? p with { Locked = locked } : p)] });
     }
 
-    public static Edit AddWire(ElementId layout, BoardWire wire) => On(layout, wire is Jumper ? "Add jumper" : "Add trace", l => l with { Wires = l.Wires.Add(wire) });
+    public static Edit AddWire(ElementId layout, BoardWire wire) => On(layout, wire switch { Jumper => "Add jumper", TrackCut => "Cut strip", _ => "Add trace" }, l => l with { Wires = l.Wires.Add(wire) });
 
     public static Edit RemoveWires(ElementId layout, IEnumerable<ElementId> wires)
     {

@@ -20,6 +20,9 @@ public enum LayoutTool
 
     /// <summary>An insulated jumper on the component side.</summary>
     Jumper,
+
+    /// <summary>Cut a stripboard's strip at a hole, or close the cut again.</summary>
+    Cut,
 }
 
 /// <summary>
@@ -92,11 +95,17 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public bool IsJumperTool => Tool == LayoutTool.Jumper;
 
+    public bool IsCutTool => Tool == LayoutTool.Cut;
+
+    /// <summary>Whether the board has strips: links and cuts make its wiring, not bare wire.</summary>
+    public bool IsStripboard => Layout?.Kind == LayoutKind.Stripboard;
+
     partial void OnToolChanged(LayoutTool value)
     {
         OnPropertyChanged(nameof(IsSelectTool));
         OnPropertyChanged(nameof(IsTraceTool));
         OnPropertyChanged(nameof(IsJumperTool));
+        OnPropertyChanged(nameof(IsCutTool));
     }
 
     public ImmutableHashSet<ComponentId> SelectedParts { get; private set; } = [];
@@ -137,6 +146,7 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public void SelectTool(LayoutTool tool)
     {
+        if (tool == (IsStripboard ? LayoutTool.Trace : LayoutTool.Cut)) return;
         Cancel();
         Tool = tool;
         UpdateHint();
@@ -186,6 +196,10 @@ public sealed partial class LayoutEditor : ObservableObject
                 break;
             case LayoutTool.Trace:
                 PressTrace(clicks);
+                break;
+            case LayoutTool.Cut:
+                if (layout.Wires.OfType<TrackCut>().FirstOrDefault(c => c.Hole == Cursor) is { } there) Schematic.Do(LayoutEdits.RemoveWires(layout.Id, [there.Id]));
+                else if (layout.Board.Contains(Cursor)) Schematic.Do(LayoutEdits.AddWire(layout.Id, new TrackCut(ElementId.New(), Cursor)));
                 break;
             case LayoutTool.Jumper when JumperStart is { } start:
                 if (start != Cursor) Schematic.Do(LayoutEdits.AddWire(layout.Id, new Jumper(ElementId.New(), start, Cursor)));
@@ -318,6 +332,7 @@ public sealed partial class LayoutEditor : ObservableObject
         {
             Trace t => t.Path.Select(p => (Vec2)p).ToList(),
             Jumper j => [j.A, j.B],
+            TrackCut c => [c.Hole],
             _ => [],
         };
         if (points.Count == 1) return (points[0] - at).Length;
@@ -424,8 +439,10 @@ public sealed partial class LayoutEditor : ObservableObject
         LayoutTool.Place => "Click a hole to put the part there · R rotate · Esc cancel",
         LayoutTool.Trace when TracePath.IsEmpty => "Click a hole to start bare wire (solder side)",
         LayoutTool.Trace => "Click holes to bend; click a lead or wire (or double-click) to finish · Enter finish · Esc drop it",
-        LayoutTool.Jumper when JumperStart is null => "Click the hole where the jumper starts",
+        LayoutTool.Cut => "Click a hole to cut the strip there; click a cut to close it · Esc done",
+        LayoutTool.Jumper when JumperStart is null => $"Click the hole where the {(IsStripboard ? "link" : "jumper")} starts",
         LayoutTool.Jumper => "Click the hole where it ends · Esc cancel",
+        _ when IsStripboard => "Drag parts, links and cuts · R rotate · Del back to the tray · L lock · J link · C cut · F flip to the strips",
         _ => "Drag parts and wires · R rotate · Del back to the tray · L lock · T wire · J jumper · F flip to the solder side",
     };
 

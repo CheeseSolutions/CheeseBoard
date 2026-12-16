@@ -31,6 +31,7 @@ public static class QuickPlacer
         var occupied = new HashSet<GridPoint>();
         var bodies = new List<Rect2>();
         var netPads = new Dictionary<string, List<GridPoint>>(StringComparer.Ordinal);
+        var strips = layout.Kind == LayoutKind.Stripboard ? new StripLeads(layout) : null;
         // A lead in a wired hole would join whatever the wire carries.
         foreach (var wire in layout.Wires) occupied.UnionWith(wire.Holes);
 
@@ -41,6 +42,7 @@ public static class QuickPlacer
             {
                 var hole = placement.Apply(part.Footprint.Pads[i].Offset);
                 occupied.Add(hole);
+                strips?.Add(hole, part.PadNets[i]);
                 if (part.PadNets[i] is { } net)
                 {
                     if (!netPads.TryGetValue(net, out var list)) netPads[net] = list = [];
@@ -66,7 +68,7 @@ public static class QuickPlacer
                 .ThenByDescending(p => p.Footprint.Pads.Length)
                 .First();
             todo.Remove(next);
-            var best = FindSpot(board, next, occupied, bodies, netPads, centre, margin: 0.5) ?? FindSpot(board, next, occupied, bodies, netPads, centre, margin: 0);
+            var best = FindSpot(board, next, occupied, bodies, netPads, strips, centre, margin: 0.5) ?? FindSpot(board, next, occupied, bodies, netPads, strips, centre, margin: 0);
             if (best is not { } spot) continue;
             result[next.Component] = spot;
             Add(next, spot);
@@ -75,7 +77,7 @@ public static class QuickPlacer
     }
 
     private static BoardPlacement? FindSpot(BoardSpec board, PlaceablePart part, HashSet<GridPoint> occupied, List<Rect2> bodies,
-        Dictionary<string, List<GridPoint>> netPads, Vec2 centre, double margin)
+        Dictionary<string, List<GridPoint>> netPads, StripLeads? strips, Vec2 centre, double margin)
     {
         BoardPlacement? best = null;
         var bestScore = double.MaxValue;
@@ -110,10 +112,12 @@ public static class QuickPlacer
                         }
                         else if (part.PadNets[i] is { } net && netPads.TryGetValue(net, out var targets))
                         {
-                            score += targets.Min(t => GridPoint.Manhattan(t, hole));
+                            score += targets.Min(t => strips is null ? GridPoint.Manhattan(t, hole) : StripLeads.Distance(t, hole));
                         }
                     }
                     if (!free) continue;
+                    if (strips?.Fit(part, placement) is { } cuts) score += cuts;
+                    else if (strips is not null) continue;
                     // A gentle pull to the centre keeps the layout compact; a tiny rotation bias keeps it tidy.
                     score += (bounds.Center - centre).Length * 0.15 + (int)rotation * 0.01;
                     if (score < bestScore)
@@ -125,5 +129,42 @@ public static class QuickPlacer
             }
         }
         return best;
+    }
+
+    /// <summary>The leads on a stripboard, to find places where a strip can be cut between any two nets.</summary>
+    private sealed class StripLeads(Layout layout)
+    {
+        private readonly Dictionary<GridPoint, string?> _nets = [];
+        private readonly HashSet<GridPoint> _cuts = [.. layout.Wires.OfType<TrackCut>().Select(c => c.Hole)];
+
+        public void Add(GridPoint hole, string? net) => _nets.TryAdd(hole, net);
+
+        // Along a strip costs nothing to speak of, another strip a link.
+        public static double Distance(GridPoint a, GridPoint b) => a.Y == b.Y ? Math.Abs(a.X - b.X) * 0.1 : 4 + (Math.Abs(a.Y - b.Y) * 0.3) + (Math.Abs(a.X - b.X) * 0.1);
+
+        /// <summary>What the cuts cost that a part needs at a place; null where there is no hole for one.</summary>
+        public double? Fit(PlaceablePart part, BoardPlacement placement)
+        {
+            var mine = new Dictionary<GridPoint, string?>();
+            for (var i = 0; i < part.Footprint.Pads.Length; ++i) mine[placement.Apply(part.Footprint.Pads[i].Offset)] = part.PadNets[i];
+            var cost = 0.0;
+            foreach (var (hole, net) in mine)
+            {
+                foreach (var step in (int[])[-1, 1])
+                {
+                    for (var x = hole.X + step; x >= 0 && x < layout.Board.Columns; x += step)
+                    {
+                        var at = new GridPoint(x, hole.Y);
+                        if (_cuts.Contains(at)) break;
+                        if (!mine.TryGetValue(at, out var other) && !_nets.TryGetValue(at, out other)) continue;
+                        if (net is not null && net == other) break;
+                        if (Math.Abs(x - hole.X) == 1) return null;
+                        cost += 1;
+                        break;
+                    }
+                }
+            }
+            return cost;
+        }
     }
 }
