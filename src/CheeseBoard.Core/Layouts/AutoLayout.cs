@@ -40,6 +40,9 @@ public sealed record AutoLayoutOptions
     /// <summary>The score of one link on a stripboard or wire on a breadboard, where they are the usual way, and of one track cut.</summary>
     public (double Link, double Cut) StripPenalties { get; init; } = (12, 3);
 
+    /// <summary>The score of one via on a PCB.</summary>
+    public double ViaPenalty { get; init; } = 2;
+
     /// <summary>The score per square hole of the area the parts span. Higher means more compact layouts.</summary>
     public double Compactness { get; init; } = 0.05;
 }
@@ -55,10 +58,13 @@ public sealed record LayoutScore(int UnroutedNets, int Jumpers, double WireLengt
     /// <summary>Track cuts, on a stripboard.</summary>
     public int? Cuts { get; init; }
 
+    /// <summary>Vias, on a PCB.</summary>
+    public int? Vias { get; init; }
+
     /// <summary>A short summary for people.</summary>
     public string Summary =>
         (UnroutedNets == 0 ? "all nets routed" : string.Create(CultureInfo.InvariantCulture, $"{UnroutedNets} net(s) unrouted"))
-        + string.Create(CultureInfo.InvariantCulture, $", {Jumpers} {(Cuts is null ? "jumper(s)" : "link(s)")}, {WireLength:0} holes of wire") + (Cuts is { } cuts ? string.Create(CultureInfo.InvariantCulture, $", {cuts} cut(s)") : "");
+        + string.Create(CultureInfo.InvariantCulture, $", {Jumpers} {(Cuts is null && Vias is null ? "jumper(s)" : "link(s)")}, {WireLength:0} holes of wire") + (Cuts is { } cuts ? string.Create(CultureInfo.InvariantCulture, $", {cuts} cut(s)") : "") + (Vias is { } vias ? string.Create(CultureInfo.InvariantCulture, $", {vias} via(s)") : "");
 
     public override string ToString() => Summary;
 }
@@ -325,6 +331,7 @@ public static class AutoLayout
             var analysis = BoardAnalysis.Analyze(_project, layout, _netlist);
             var unrouted = analysis.Nets.Count(n => !n.IsComplete);
             var jumpers = 0;
+            var vias = 0;
             var length = 0.0;
             foreach (var wire in layout.Wires)
             {
@@ -332,6 +339,12 @@ public static class AutoLayout
                 {
                     case Trace t:
                         length += t.Length;
+                        break;
+                    case PcbTrack track:
+                        length += track.Length;
+                        break;
+                    case Via:
+                        ++vias;
                         break;
                     case Jumper j:
                         length += j.Length;
@@ -348,8 +361,8 @@ public static class AutoLayout
             var area = span is { } a ? a.Width * a.Height : 0;
             int? cuts = Strips ? layout.Wires.Count(w => w is TrackCut) : null;
             var wiring = cuts is { } c ? (jumpers * _options.StripPenalties.Link) + (c * _options.StripPenalties.Cut) : jumpers * (Columns is null ? _options.JumperPenalty : _options.StripPenalties.Link);
-            var total = unrouted * _options.UnroutedPenalty + wiring + length + area * _options.Compactness;
-            return new(unrouted, jumpers, length, area, total) { Cuts = cuts };
+            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * _options.Compactness;
+            return new(unrouted, jumpers, length, area, total) { Cuts = cuts, Vias = _start.Kind == LayoutKind.Pcb ? vias : null };
         }
     }
 

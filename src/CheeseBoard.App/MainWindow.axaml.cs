@@ -257,6 +257,26 @@ public sealed partial class MainWindow : Window
             });
             return file?.TryGetLocalPath();
         };
+        document.Layouts.PickPcbPath = async (name, what, extension) =>
+        {
+            var file = await StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export " + what,
+                SuggestedFileName = name + extension,
+                DefaultExtension = extension,
+                FileTypeChoices = [new FilePickerFileType(what) { Patterns = ["*" + extension] }],
+            });
+            return file?.TryGetLocalPath();
+        };
+        document.Layouts.PickSessionPath = async () =>
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import an autorouter's tracks",
+                FileTypeFilter = [new FilePickerFileType("Specctra session") { Patterns = ["*.ses", "*.SES"] }],
+            });
+            return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+        };
         document.ShowNotes = (title, notes) => NotesDialog.ShowAsync(this, title, notes);
         document.Snippets.AskName = suggestion => NameDialog.AskAsync(this, "Save the selection as a snippet", "Its name, such as Input buffer", suggestion, "Save");
         document.Snippets.Confirm = (question, detail, action) => ConfirmDialog.AskAsync(this, question, detail, action);

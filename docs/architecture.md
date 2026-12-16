@@ -189,7 +189,7 @@ its renderer, and its 3D construction.
   only its ends). Footprints are generated from their id (`Footprints.Find("axial-r-4")`, PerfCad's generators plus
   tube sockets, a transformer and wire pads for off-board parts), so files store only ids; `Footprints.DefaultFor`
   picks one per built-in part. `BoardAnalysis` derives the holes' connectivity (leads, wires, touching diagonals),
-  each net's status, the ratsnest and DRC001–DRC014 as `Diagnostic`s with holes; `LayoutEdits` are the edits.
+  each net's status, the ratsnest and DRC001–DRC016 as `Diagnostic`s with holes; `LayoutEdits` are the edits.
   `LayoutEdits.ContentBounds` is the holes a layout's contents need (pads, bodies hanging over their outer holes,
   wires), and `LayoutEdits.Crop` fits the board to them, moving everything to the corner.
 - **Perfboard (M3):** PerfCad's model. Bottom bare-wire traces and solder bridges, top jumpers, the grid A*
@@ -221,8 +221,15 @@ its renderer, and its 3D construction.
   wires one colour (black ground, red supply). Parts that fit no breadboard (`Breadboard.Fits`: tube sockets) get wires
   as their default footprint there. The quick placer's knowledge of each kind is a `BoardLeads`; `RouteOrders` is the
   search over net orders that the strip and breadboard routers share.
-- **PCB (M11):** brings its own connection model and router. Layers, pads, tracks, vias,
-  zones, clearance DRC; Freerouting through Specctra DSN/SES optional.
+- **PCB (M11):** leads stay on the 0.1" grid, so parts are placed as on the other boards; tracks (`PcbTrack`) and vias
+  are at free positions in nanometres, which lets an outside autorouter's result in. `PcbRules` has the layers (1 or 2),
+  sizes, clearance and each layer's fill. Through-hole parts only. `PcbCopper` is all copper as shapes with exact
+  distances: what touches is joined, and a fill joins its net's copper through what is left of the layer, followed on
+  a 0.2 mm raster. From it come the nets, DRC015 (clearance) and DRC016 (the board's edge). `PcbRouter` is A* on a
+  quarter-pitch grid over both layers with vias, or with wire links on a one-layer board; filled nets go last, for what
+  the fill does not reach. Canvas, 3D, build sheet and Gerber all draw a fill the same way: the whole layer, less the
+  clearances, then spokes, pads and tracks. `PcbSilk` is the print, with a stroke font and designators kept off pads.
+  `GerberExport` and `Specctra` (Formats) are the ways out, and back for a session.
 
 ## Rendering and UI
 - The **shell** is the suite template's `MainWindow` with documents as tabs (Schematic, "Perfboard 1", "3D", ...)

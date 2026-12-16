@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using CheeseBoard.App.Schematic;
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Geometry;
 using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.ThreeD;
 using CheeseBoard.Formats;
@@ -84,6 +85,8 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(JumperLabel));
         OnPropertyChanged(nameof(IsBreadboard));
         OnPropertyChanged(nameof(HasTraces));
+        OnPropertyChanged(nameof(IsPcb));
+        OnPropertyChanged(nameof(TraceLabel));
         OnPropertyChanged(nameof(EditorHint));
         OnPropertyChanged(nameof(SheetExporter));
         Refresh();
@@ -100,12 +103,118 @@ public sealed partial class LayoutsViewModel : ObservableObject
     public bool IsStripboard => Editor?.IsStripboard == true;
 
     /// <summary>What a wire on the component side is called on this board.</summary>
-    public string JumperLabel => IsStripboard ? "Link" : IsBreadboard ? "Wire" : "Jumper";
+    public string JumperLabel => IsStripboard || IsPcb ? "Link" : IsBreadboard ? "Wire" : "Jumper";
 
     /// <summary>Whether the open layout is a breadboard: nothing to solder, and its height is given.</summary>
     public bool IsBreadboard => Editor?.IsBreadboard == true;
 
-    /// <summary>Whether the open board can be wired with bare wire.</summary>
+    public bool IsPcb => Editor?.IsPcb == true;
+
+    /// <summary>What the wire along the board is called.</summary>
+    public string TraceLabel => IsPcb ? "Track" : "Wire";
+
+    /// <summary>The open PCB's rules.</summary>
+    private PcbRules Rules => Editor?.Layout?.PcbRules ?? new();
+
+    private void SetRules(PcbRules rules)
+    {
+        if (Editor?.Layout is { Kind: LayoutKind.Pcb } layout && rules != layout.PcbRules) _schematic.Do(LayoutEdits.SetRules(layout.Id, rules));
+    }
+
+    public IReadOnlyList<string> LayerChoices { get; } = ["One copper layer", "Two copper layers"];
+
+    public bool HasTwoLayers => Rules.Layers > 1;
+
+    /// <summary>One or two copper layers, as an index into <see cref="LayerChoices"/>.</summary>
+    public int LayerChoice
+    {
+        get => Rules.Layers - 1;
+        set
+        {
+            if (value is not (0 or 1)) return;
+            SetRules(Rules with { Layers = value + 1 });
+            if (value == 0 && Editor is { IsTopLayer: true } editor) editor.SwitchLayer();
+        }
+    }
+
+    /// <summary>The selected tracks' width in millimetres, or what new ones get.</summary>
+    public decimal TrackWidth
+    {
+        get => (decimal)Units.ToMm(SelectedTracks.FirstOrDefault()?.Width ?? Rules.TrackWidth);
+        set
+        {
+            if (value is < 0.1m or > 10 || Editor?.Layout is not { } layout) return;
+            var width = Units.FromMm((double)value);
+            var tracks = SelectedTracks.Where(t => t.Width != width).Select(t => t.Id).ToList();
+            if (tracks.Count > 0) _schematic.Do(LayoutEdits.SetTrackWidth(layout.Id, tracks, width));
+            else if (SelectedTracks.Count == 0) SetRules(Rules with { TrackWidth = width });
+        }
+    }
+
+    public string TrackWidthLabel => SelectedTracks.Count > 0 ? "Width of the selected tracks (mm)" : "Width of new tracks (mm)";
+
+    private List<PcbTrack> SelectedTracks => Editor is { Layout: { } layout } editor ? [.. layout.Wires.OfType<PcbTrack>().Where(t => editor.SelectedWires.Contains(t.Id))] : [];
+
+    public decimal Clearance
+    {
+        get => (decimal)Units.ToMm(Rules.Clearance);
+        set
+        {
+            if (value is >= 0.1m and <= 5) SetRules(Rules with { Clearance = Units.FromMm((double)value) });
+        }
+    }
+
+    private const string NoFill = "Nothing";
+
+    /// <summary>What a layer's free copper can be joined to: nothing, or a net (the biggest first).</summary>
+    public IReadOnlyList<string> FillChoices { get; private set; } = [NoFill];
+
+    public string? BottomFill
+    {
+        get => Rules.BottomPour ?? NoFill;
+        set
+        {
+            if (value is not null) SetRules(Rules with { BottomPour = value == NoFill ? null : value });
+        }
+    }
+
+    public string? TopFill
+    {
+        get => Rules.TopPour ?? NoFill;
+        set
+        {
+            if (value is not null) SetRules(Rules with { TopPour = value == NoFill ? null : value });
+        }
+    }
+
+    private void RefreshRules()
+    {
+        List<string> fills = [NoFill, .. (Editor?.Analysis?.Nets ?? []).OrderByDescending(n => n.PinCount).Select(n => n.Name)];
+        // A fill keeps its net's name when that is gone from the schematic.
+        foreach (var gone in ((string?[])[Rules.BottomPour, Rules.TopPour]).OfType<string>().Where(n => !fills.Contains(n)).Distinct().ToList()) fills.Add(gone);
+        // A new list makes the boxes drop their choice for a moment: only when it is another.
+        if (!fills.SequenceEqual(FillChoices))
+        {
+            FillChoices = fills;
+            OnPropertyChanged(nameof(FillChoices));
+        }
+        OnPropertyChanged(nameof(HasTwoLayers));
+        OnPropertyChanged(nameof(LayerChoice));
+        OnPropertyChanged(nameof(TrackWidth));
+        OnPropertyChanged(nameof(TrackWidthLabel));
+        OnPropertyChanged(nameof(Clearance));
+        OnPropertyChanged(nameof(BottomFill));
+        OnPropertyChanged(nameof(TopFill));
+        OnPropertyChanged(nameof(HasLinks));
+    }
+
+    /// <summary>Whether wire links make sense: not on a board with two copper layers.</summary>
+    public bool HasLinks => !IsPcb || !HasTwoLayers;
+
+    [RelayCommand]
+    private void SwitchLayer() => Editor?.SwitchLayer();
+
+    /// <summary>Whether the open board can be wired along its face.</summary>
     public bool HasTraces => Editor?.HasTraces == true;
 
     /// <summary>Whether the board editor shows: a layout is open, and not in 3D.</summary>
@@ -126,9 +235,10 @@ public sealed partial class LayoutsViewModel : ObservableObject
     public void AddLayout(LayoutKind kind = LayoutKind.Perfboard)
     {
         var names = _schematic.Project.Layouts.Select(l => l.Name).ToHashSet();
+        var name = kind == LayoutKind.Pcb ? "PCB" : kind.ToString();
         var n = 1;
-        while (names.Contains($"{kind} {n}")) ++n;
-        var layout = Layout.Create($"{kind} {n}", kind: kind);
+        while (names.Contains($"{name} {n}")) ++n;
+        var layout = Layout.Create($"{name} {n}", kind: kind);
         _schematic.Do(LayoutEdits.AddLayout(layout));
         Selected = Views.First(v => v.Editor?.LayoutId == layout.Id);
     }
@@ -214,7 +324,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
             }
             _schematic.Do(LayoutEdits.ReplaceAutoWires(layout.Id, result.Wires));
             AutoStatus = result.IsComplete
-                ? $"Routed every net ({Count(result.Jumpers, layout.Kind switch { LayoutKind.Stripboard => "link", LayoutKind.Breadboard => "wire", _ => "jumper" })}{(layout.Kind == LayoutKind.Stripboard ? ", " + Count(result.Cuts, "cut") : "")})"
+                ? $"Routed every net ({Count(result.Jumpers, layout.Kind switch { LayoutKind.Stripboard => "link", LayoutKind.Breadboard => "wire", _ => "jumper" })}{(layout.Kind == LayoutKind.Stripboard ? ", " + Count(result.Cuts, "cut") : layout.Kind == LayoutKind.Pcb ? ", " + Count(result.Vias, "via") : "")})"
                 : $"Could not route {string.Join(", ", result.FailedNets)}: move parts apart or make the board bigger";
         }
         finally
@@ -314,6 +424,72 @@ public sealed partial class LayoutsViewModel : ObservableObject
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             AutoStatus = $"Could not export to {Path.GetFileName(path)}: {e.Message}";
+            return false;
+        }
+    }
+
+    /// <summary>Asks where to save a PCB's file (suggested name, what it is, its extension); null if cancelled.</summary>
+    public Func<string, string, string, Task<string?>>? PickPcbPath { get; set; }
+
+    /// <summary>Asks for an autorouter's session file; null if cancelled.</summary>
+    public Func<Task<string?>>? PickSessionPath { get; set; }
+
+    [RelayCommand]
+    private async Task ExportGerberAsync()
+    {
+        if (await AskPcbPathAsync("Gerber files", ".zip") is { } path) ExportGerber(path);
+    }
+
+    /// <summary>Writes the open PCB's production files as a zip, saying what is not finished.</summary>
+    public bool ExportGerber(string path) => Guarded(path, "export to", layout =>
+    {
+        var project = _schematic.Project with { Name = DocumentName?.Invoke() ?? _schematic.Project.Name };
+        File.WriteAllBytes(path, GerberExport.Zip(project, layout));
+        var warnings = GerberExport.Warnings(project, layout);
+        return warnings.IsEmpty ? $"Exported {Path.GetFileName(path)}: the board is finished and follows its rules" : $"Exported {Path.GetFileName(path)}, but do not order it yet: {string.Join(", ", warnings)}";
+    });
+
+    [RelayCommand]
+    private async Task ExportDesignAsync()
+    {
+        if (await AskPcbPathAsync("Specctra design", ".dsn") is { } path) ExportDesign(path);
+    }
+
+    /// <summary>Writes the open PCB for an outside autorouter.</summary>
+    public bool ExportDesign(string path) => Guarded(path, "export to", layout =>
+    {
+        File.WriteAllText(path, Specctra.Design(_schematic.Project, layout));
+        return $"Exported {Path.GetFileName(path)}: route it, save the session (.ses), and import that here";
+    });
+
+    [RelayCommand]
+    private async Task ImportSessionAsync()
+    {
+        if (PickSessionPath is not null && await PickSessionPath() is { } path) ImportSession(path);
+    }
+
+    /// <summary>Takes over the tracks and vias of an autorouter's session (undoable); the user's own stay.</summary>
+    public bool ImportSession(string path) => Guarded(path, "import", layout =>
+    {
+        var wires = Specctra.ReadSession(File.ReadAllText(path), layout);
+        _schematic.Do(LayoutEdits.ReplaceAutoWires(layout.Id, wires) with { Description = "Import tracks" });
+        return $"Imported {wires.Count(w => w is PcbTrack)} track(s) and {wires.Count(w => w is Via)} via(s) from {Path.GetFileName(path)}";
+    });
+
+    private async Task<string?> AskPcbPathAsync(string what, string extension) =>
+        PickPcbPath is null || Editor?.Layout is not { Kind: LayoutKind.Pcb } layout ? null : await PickPcbPath($"{DocumentName?.Invoke() ?? _schematic.Project.Name} {layout.Name}", what, extension);
+
+    private bool Guarded(string path, string verb, Func<Layout, string> run)
+    {
+        if (Editor?.Layout is not { Kind: LayoutKind.Pcb } layout) return false;
+        try
+        {
+            AutoStatus = run(layout);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
+        {
+            AutoStatus = $"Could not {verb} {Path.GetFileName(path)}: {e.Message}";
             return false;
         }
     }
@@ -503,5 +679,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
         OnPropertyChanged(nameof(SelectedPartLocked));
         OnPropertyChanged(nameof(Progress));
         OnPropertyChanged(nameof(Scene));
+        if (IsPcb) RefreshRules();
+        else OnPropertyChanged(nameof(HasLinks));
     }
 }

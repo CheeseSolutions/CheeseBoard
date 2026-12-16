@@ -35,6 +35,12 @@ const string Usage = """
                                 a layout's printable build sheet: both sides at 1:1 as SVG
       export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf|out.step> [--layout <name>] [--detailed]
                                 a layout's 3D model: the board and its parts, in millimetres
+      gerber <file.cheeseboard> -o <out.zip> [--layout <name>]
+                                a PCB layout's production files: Gerber X2 and Excellon drill, for any board house
+      dsn <file.cheeseboard> -o <out.dsn> [--layout <name>]
+                                a PCB layout as a Specctra design, for an outside autorouter such as Freerouting
+      ses <file.cheeseboard> <routed.ses> -o <out.cheeseboard> [--layout <name>]
+                                puts the tracks of the autorouter's session on the PCB layout
       import <file.asc|file.net> -o <out.cheeseboard>
                                 an LTspice schematic or a KiCad netlist as a project
       parts <library file>...   the parts and footprints a KiCad (.kicad_sym, .kicad_mod) or SPICE (.lib) library holds
@@ -149,6 +155,33 @@ switch (args)
             File.WriteAllBytes(output, exporter.Export(scene));
             Console.Error.WriteLine($"{layout.Name}: {scene.Meshes.Length} meshes, {scene.TriangleCount} triangles");
         });
+    case ["gerber", var path, .. var options] when Option(options, "-o") is { } output:
+        return Run(path, project =>
+        {
+            var layout = PcbLayout(project, options);
+            foreach (var warning in GerberExport.Warnings(project, layout)) Console.Error.WriteLine($"warning: {warning}");
+            File.WriteAllBytes(output, GerberExport.Zip(project, layout));
+        });
+    case ["dsn", var path, .. var options] when Option(options, "-o") is { } output:
+        return Run(path, project => File.WriteAllText(output, Specctra.Design(project, PcbLayout(project, options))));
+    case ["ses", var path, var session, .. var options] when Option(options, "-o") is { } output:
+        try
+        {
+            return Run(path, project =>
+            {
+                var layout = PcbLayout(project, options);
+                var wires = Specctra.ReadSession(File.ReadAllText(session), layout);
+                var routed = LayoutEdits.ReplaceAutoWires(layout.Id, wires).Apply(project);
+                ProjectFile.Save(routed, output, "cli");
+                var analysis = BoardAnalysis.Analyze(routed, routed.FindLayout(layout.Id)!);
+                Console.Error.WriteLine($"{layout.Name}: {analysis.Nets.Count(n => n.IsComplete)} of {analysis.Nets.Length} nets done");
+            });
+        }
+        catch (FormatException e)
+        {
+            Console.Error.WriteLine($"{session}: {e.Message}");
+            return 1;
+        }
     case ["import", var source, .. var options] when Option(options, "-o") is { } output:
         try
         {
@@ -213,6 +246,13 @@ switch (args)
     default:
         Console.Error.WriteLine(Usage);
         return 2;
+}
+
+// The layout asked for, or the first PCB.
+Layout PcbLayout(Project project, string[] options)
+{
+    var layouts = Layouts(project, Option(options, "--layout"));
+    return layouts.FirstOrDefault(l => l.Kind == LayoutKind.Pcb) ?? throw new ArgumentException(layouts.Count > 0 && Option(options, "--layout") is { } name ? $"{name} is not a PCB" : "the project has no PCB layout");
 }
 
 // Runs a transient and writes CSV: time, then one column per probed net.

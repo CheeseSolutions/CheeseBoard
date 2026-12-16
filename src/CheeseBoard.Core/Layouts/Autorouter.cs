@@ -52,12 +52,16 @@ public sealed record AutorouteResult(ImmutableArray<BoardWire> Wires, ImmutableA
     /// <summary>True if every net that needed routing was routed.</summary>
     public bool IsComplete => FailedNets.IsEmpty;
 
+    /// <summary>The vias on a PCB.</summary>
+    public int Vias => Wires.Count(w => w is Via);
+
     /// <summary>The track cuts on a stripboard.</summary>
     public int Cuts => Wires.Count(w => w is TrackCut);
 }
 
 /// <summary>
-/// A grid autorouter for perfboards (stripboards and breadboards go to their own: <see cref="StripRouter"/>, <see cref="BreadboardRouter"/>). Connections are bare-wire traces on the solder side (hole to hole, orthogonal) and,
+/// A grid autorouter for perfboards (the other boards go to their own: <see cref="StripRouter"/>,
+/// <see cref="BreadboardRouter"/>, and PCBs to <see cref="PcbRouter"/>). Connections are bare-wire traces on the solder side (hole to hole, orthogonal) and,
 /// when allowed, straight insulated jumpers on top. Existing wiring is kept, routed around and joined. Nets are routed one
 /// after another; several orderings are tried (failed nets first, then random shuffles) and the best result is kept.
 /// </summary>
@@ -80,6 +84,7 @@ public static class Autorouter
     internal static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions? options, CancellationToken cancellationToken)
     {
         options ??= new AutorouteOptions();
+        if (layout.Kind == LayoutKind.Pcb) return PcbRouter.Route(project, layout, netlist, options, cancellationToken);
         if (layout.Kind == LayoutKind.Breadboard) return BreadboardRouter.Route(project, layout, netlist, options, cancellationToken);
         if (layout.Kind == LayoutKind.Stripboard) return StripRouter.Route(project, layout, netlist, options, cancellationToken);
         var start = options.RipUpAutoWires ? RipUp(project, layout, netlist, options.Nets) : layout;

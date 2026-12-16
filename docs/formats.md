@@ -14,10 +14,10 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 | STL, 3MF | E | Printing, CheeseCAD's other formats; meshes | M4 (done) |
 | BOM (CSV) | E | Buying parts | M1 (done) |
 | Printable layout (PDF/SVG, mirrored solder side) | E | Builders print it and solder from it | M3 (done: SVG at 1:1; PDF by printing it from a browser or Inkscape) |
-| Gerber X2 + Excellon drill | E | Ordering PCBs | M11 |
+| Gerber X2 + Excellon drill | E | Ordering PCBs | done: one zip; read back with gerbonara, no board ordered yet |
 | KiCad schematic (`.kicad_sch`) | I (E later) | Import existing projects; the format is documented but large | not planned |
 | KiCad PCB (`.kicad_pcb`) | E | Hand a placed board to KiCad to finish it | not planned |
-| Specctra DSN/SES | E/I | Freerouting autorouting for PCB | M11 |
+| Specctra DSN/SES | E/I | Freerouting autorouting for PCB | done by the format; not tried with Freerouting itself yet |
 | Falstad circuit text | I/E | Share with and import from CircuitJS; it's small and fun | Later (optional) |
 | LTspice `.asc` (and `.asy` beside it) | I | Forum circuits for pedals and amps | done (M6) |
 | DIYLC `.diy` | I | Community perfboard/stripboard layouts | Later (optional) |

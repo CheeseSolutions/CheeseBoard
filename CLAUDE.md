@@ -8,7 +8,7 @@ export the finished board in 3D (e.g. for enclosure design in CheeseCAD). Stack:
 with CheeseSolutions.Avalonia (suite theme, icons, window chrome, update banner). No Native AOT: Roslyn
 scripting (M5) needs the JIT, so releases are self-contained and untrimmed (the suite exception, hub app profile).
 
-## Status: M0–M10 done; PCB layouts are next
+## Status: M0–M11 done; user testing and the first release are next
 The design is in `docs/architecture.md`, the milestones in `docs/milestones.md`, the formats in `docs/formats.md`;
 progress, open decisions and where to pick up in `work/status.md`. Maturity goal (end of M4): design a class-A amp (transistor and tube) and a JFET/BJT
 vibrato, simulate them live, lay them out on a perfboard and export a 3D model and a SPICE and KiCad netlist.
@@ -35,6 +35,7 @@ dotnet cheese changes add --type added --summary "…" # a changelog fragment (o
 - `CHEESEBOARD_WRITE_SAMPLES=1`: rewrites `samples/` (each with a "Perfboard" layout made by `AutoLayout`, one
   worker, 4 rounds); run the sample tests once more without it to check the result.
 - `CHEESEBOARD_WRITE_REFERENCES=1`: rewrites the simulation reference waveforms (`tests/CheeseBoard.Simulation.Tests/References`).
+- `CHEESEBOARD_PCB_OUT=<dir>`: `PcbExportTests` writes Gerber and `.dsn` files there, and checks a routed `.ses` of the same name.
 - Headless UI tests: never block on a task with `GetResult()` on the UI thread (it deadlocks); pump
   `Dispatcher.UIThread.RunJobs()` until it completes.
 - Tests that build a layout from a sample start from `Layouts = []`: the samples already carry one.

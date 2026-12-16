@@ -205,7 +205,7 @@
                   <ui:RibbonGroup Header="BOARD">
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonButton Name="AddBoardButton" Glyph="perfboard" Label="New board ▾"
-                                       ToolTip.Tip="Lay the schematic out on a perfboard, a stripboard or a breadboard: a new tab with every part in the tray">
+                                       ToolTip.Tip="Lay the schematic out on a perfboard, a stripboard, a breadboard or a PCB: a new tab with every part in the tray">
                         <ui:RibbonButton.Flyout>
                           <MenuFlyout Placement="BottomEdgeAlignedLeft">
                             <MenuItem Header="Perfboard" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Perfboard}"
@@ -214,6 +214,8 @@
                                       ToolTip.Tip="Copper strips along the rows: cut where they must not join, linked by wires on top" />
                             <MenuItem Header="Breadboard" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Breadboard}"
                                       ToolTip.Tip="Nothing to solder: rows of five joined holes and power rails, with wires between them" />
+                            <MenuItem Header="PCB" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Pcb}"
+                                      ToolTip.Tip="A printed circuit board to have made: tracks and vias on one or two copper layers, and Gerber files" />
                           </MenuFlyout>
                         </ui:RibbonButton.Flyout>
                       </ui:RibbonButton>
@@ -240,12 +242,21 @@
                       <ui:RibbonToggle Glyph="select" Label="Select" IsChecked="{Binding Document.Layouts.Editor.IsSelectTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Select}"
                                        ToolTip.Tip="Select and drag parts and wires (Esc). Drag on empty board to select an area." />
-                      <ui:RibbonToggle Name="TraceTool" Glyph="trace" Label="Wire" IsVisible="{Binding Document.Layouts.HasTraces}" IsChecked="{Binding Document.Layouts.Editor.IsTraceTool, Mode=OneWay, FallbackValue=False}"
+                      <ui:RibbonToggle Name="TraceTool" Glyph="trace" Label="{Binding Document.Layouts.TraceLabel}" IsVisible="{Binding Document.Layouts.HasTraces}" IsChecked="{Binding Document.Layouts.Editor.IsTraceTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Trace}"
-                                       ToolTip.Tip="Bare wire on the solder side (T): click holes, it ends on a lead or another wire" />
-                      <ui:RibbonToggle Glyph="jumper" Label="{Binding Document.Layouts.JumperLabel}" IsChecked="{Binding Document.Layouts.Editor.IsJumperTool, Mode=OneWay, FallbackValue=False}"
+                                       ToolTip.Tip="Bare wire on the solder side, or a track on a PCB (T): click holes or corners, it ends on a lead or another wire" />
+                      <ui:RibbonToggle Glyph="jumper" Label="{Binding Document.Layouts.JumperLabel}" IsVisible="{Binding Document.Layouts.HasLinks}" IsChecked="{Binding Document.Layouts.Editor.IsJumperTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Jumper}"
                                        ToolTip.Tip="Insulated jumper on the component side (J): click its two holes; it may cross other wires" />
+                      <ui:RibbonToggle Name="TopLayerToggle" Glyph="layers" Label="Top layer" IsChecked="{Binding Document.Layouts.Editor.IsTopLayer, Mode=OneWay, FallbackValue=False}"
+                                       Command="{Binding Document.Layouts.SwitchLayerCommand}" ToolTip.Tip="Draw new tracks on the top copper layer instead of the bottom one (X). V puts a via at the pointer, also while drawing: the track goes on on the other layer.">
+                        <ui:RibbonToggle.IsVisible>
+                          <MultiBinding Converter="{x:Static BoolConverters.And}">
+                            <Binding Path="Document.Layouts.IsPcb" />
+                            <Binding Path="Document.Layouts.HasTwoLayers" />
+                          </MultiBinding>
+                        </ui:RibbonToggle.IsVisible>
+                      </ui:RibbonToggle>
                       <ui:RibbonToggle Name="CutTool" Glyph="cut" Label="Cut" IsVisible="{Binding Document.Layouts.IsStripboard}" IsChecked="{Binding Document.Layouts.Editor.IsCutTool, Mode=OneWay, FallbackValue=False}"
                                        Command="{Binding Document.Layouts.ToolCommand}" CommandParameter="{x:Static lay:LayoutTool.Cut}"
                                        ToolTip.Tip="Cut the strip at a hole (C): what is left and right of it comes apart. Click a cut to close it." />
@@ -256,7 +267,7 @@
                       <ui:RibbonButton Name="QuickPlaceButton" Glyph="quick-place" Label="Quick place" Command="{Binding Document.Layouts.QuickPlaceCommand}"
                                        ToolTip.Tip="Put every part from the tray on the board, next to the parts it connects to" />
                       <ui:RibbonButton Name="AutorouteButton" Glyph="autoroute" Label="Autoroute" Command="{Binding Document.Layouts.AutorouteCommand}"
-                                       ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must; on a stripboard, links and cuts; on a breadboard, wires, with ground and supply on the rails. Your own wires stay." />
+                                       ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must; on a stripboard, links and cuts; on a breadboard, wires, with ground and supply on the rails; on a PCB, tracks and vias. Your own wires stay." />
                       <ui:RibbonButton Glyph="auto-layout" Label="Auto layout" Command="{Binding Document.Layouts.AutoLayoutCommand}"
                                        ToolTip.Tip="Try many placements (up to 15 s) and keep the one with the shortest wiring and fewest jumpers. Locked parts stay." />
                       <ui:RibbonButton Name="StopAutoButton" Glyph="pause" Label="Stop" Command="{Binding Document.Layouts.StopAutoCommand}" IsVisible="{Binding Document.Layouts.IsBusy}"
@@ -282,20 +293,36 @@
                     <StackPanel Orientation="Horizontal" Spacing="1">
                       <ui:RibbonButton Glyph="print" Label="Build sheet" Command="{Binding Document.ExportCommand}" CommandParameter="{Binding Document.Layouts.SheetExporter}"
                                        ToolTip.Tip="Both sides of the board at actual size (SVG): print at 100% and check the 10 mm bar, then build from it" />
-                      <StackPanel Spacing="1">
-                        <ui:RibbonSmallButton Glyph="cube" Label="3D: glTF" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.GlbExporter}"
-                                              ToolTip.Tip="The board's 3D model with colours (.glb): Blender, viewers, CheeseCAD" />
-                        <ui:RibbonSmallButton Glyph="cube" Label="3D: STL" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.StlExporter}"
-                                              ToolTip.Tip="The board's shape in millimetres (.stl), to design an enclosure around it" />
-                        <ui:RibbonSmallButton Glyph="cube" Label="3D: 3MF" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.ThreeMfExporter}"
-                                              ToolTip.Tip="The board's 3D model with colours in millimetres (.3mf), for slicers and CAD" />
-                      </StackPanel>
-                      <StackPanel Spacing="1">
-                        <ui:RibbonSmallButton Glyph="cube" Label="STEP" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.StepExporter}"
-                                              ToolTip.Tip="The board's outline and the parts' bodies as exact solids (.step), to design an enclosure around it in CheeseCAD or another CAD" />
-                        <ui:RibbonSmallButton Glyph="cube" Label="STEP, all" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.DetailedStepExporter}"
-                                              ToolTip.Tip="The same with the board's holes and every lead, wire, solder joint and colour band: a bigger file that CAD programs take much longer to open" />
-                      </StackPanel>
+                      <ui:RibbonButton Name="FabricateButton" Glyph="layers" Label="Make PCB ▾" IsVisible="{Binding Document.Layouts.IsPcb}"
+                                       ToolTip.Tip="The files to order the board with, and the way to an outside autorouter and back">
+                        <ui:RibbonButton.Flyout>
+                          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuItem Header="Gerber files (.zip)…" Command="{Binding Document.Layouts.ExportGerberCommand}"
+                                      ToolTip.Tip="Copper, solder mask, print, outline and holes in one zip: upload it to a board house" />
+                            <Separator />
+                            <MenuItem Header="Export for Freerouting (.dsn)…" Command="{Binding Document.Layouts.ExportDesignCommand}"
+                                      ToolTip.Tip="The board as a Specctra design for an outside autorouter. Your own tracks go along and stay." />
+                            <MenuItem Header="Import its tracks (.ses)…" Command="{Binding Document.Layouts.ImportSessionCommand}"
+                                      ToolTip.Tip="The session file the autorouter saved: its tracks and vias replace the ones made automatically" />
+                          </MenuFlyout>
+                        </ui:RibbonButton.Flyout>
+                      </ui:RibbonButton>
+                      <ui:RibbonButton Name="Export3DButton" Glyph="cube" Label="3D model ▾" ToolTip.Tip="The board and its parts as a 3D model, in millimetres">
+                        <ui:RibbonButton.Flyout>
+                          <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuItem Header="glTF (.glb)…" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.GlbExporter}"
+                                      ToolTip.Tip="The board's 3D model with colours: Blender, viewers, CheeseCAD" />
+                            <MenuItem Header="STL (.stl)…" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.StlExporter}"
+                                      ToolTip.Tip="The board's shape in millimetres, to design an enclosure around it" />
+                            <MenuItem Header="3MF (.3mf)…" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.ThreeMfExporter}"
+                                      ToolTip.Tip="The board's 3D model with colours in millimetres, for slicers and CAD" />
+                            <MenuItem Header="STEP (.step)…" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.StepExporter}"
+                                      ToolTip.Tip="The board's outline and the parts' bodies as exact solids, to design an enclosure around it in CheeseCAD or another CAD" />
+                            <MenuItem Header="STEP with every detail…" Command="{Binding Document.Layouts.Export3DCommand}" CommandParameter="{Binding Document.Layouts.DetailedStepExporter}"
+                                      ToolTip.Tip="The same with the board's holes and every lead, wire, solder joint and colour band: a bigger file that CAD programs take much longer to open" />
+                          </MenuFlyout>
+                        </ui:RibbonButton.Flyout>
+                      </ui:RibbonButton>
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="CHECK" IsVisible="{Binding Document.Layouts.IsLayout}">
@@ -621,6 +648,23 @@
               <TextBlock Classes="heading" Text="Board" />
               <TextBlock Classes="muted" FontSize="12" Text="Name" />
               <TextBox Text="{Binding Document.Layouts.LayoutName}" />
+              <StackPanel Name="PcbRulesPanel" Spacing="6" IsVisible="{Binding Document.Layouts.IsPcb}">
+                <ComboBox ItemsSource="{Binding Document.Layouts.LayerChoices}" SelectedIndex="{Binding Document.Layouts.LayerChoice}" HorizontalAlignment="Stretch" Margin="0,6,0,0"
+                          ToolTip.Tip="With one layer all tracks are underneath and wire links on top cross them: the board to etch at home. Two layers are joined by vias." />
+                <TextBlock Classes="muted" FontSize="12" Text="{Binding Document.Layouts.TrackWidthLabel}" />
+                <NumericUpDown Value="{Binding Document.Layouts.TrackWidth}" Minimum="0.1" Maximum="10" Increment="0.1" FormatString="0.0#" Classes="compact"
+                               ToolTip.Tip="0.4 mm carries over 1 A. Select tracks to change only theirs." />
+                <TextBlock Classes="muted" FontSize="12" Text="Clearance (mm)" />
+                <NumericUpDown Value="{Binding Document.Layouts.Clearance}" Minimum="0.1" Maximum="5" Increment="0.05" FormatString="0.0#" Classes="compact"
+                               ToolTip.Tip="The least distance between copper of different nets. Tube circuits need more than the usual 0.25 mm: allow about 2 mm for 300 V." />
+                <TextBlock Classes="muted" FontSize="12" Text="Fill the bottom layer with" />
+                <ComboBox ItemsSource="{Binding Document.Layouts.FillChoices}" SelectedItem="{Binding Document.Layouts.BottomFill}" HorizontalAlignment="Stretch"
+                          ToolTip.Tip="Join all copper that is left over to a net, usually ground: less wiring and less hum" />
+                <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.HasTwoLayers}">
+                  <TextBlock Classes="muted" FontSize="12" Text="Fill the top layer with" />
+                  <ComboBox ItemsSource="{Binding Document.Layouts.FillChoices}" SelectedItem="{Binding Document.Layouts.TopFill}" HorizontalAlignment="Stretch" />
+                </StackPanel>
+              </StackPanel>
               <StackPanel Spacing="6" Margin="0,12,0,0" IsVisible="{Binding Document.Layouts.HasPartSelection}">
                 <TextBlock Classes="heading" Text="Part" />
                 <TextBlock Text="{Binding Document.Layouts.SelectedPartTitle}" TextWrapping="Wrap" />
@@ -742,6 +786,8 @@
                               ToolTip.Tip="Copper strips along the rows: cut where they must not join, linked by wires on top" />
                     <MenuItem Header="Breadboard" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Breadboard}"
                               ToolTip.Tip="Nothing to solder: rows of five joined holes and power rails, with wires between them" />
+                    <MenuItem Header="PCB" Command="{Binding Document.Layouts.AddLayoutCommand}" CommandParameter="{x:Static core:LayoutKind.Pcb}"
+                              ToolTip.Tip="A printed circuit board to have made: tracks and vias on one or two copper layers, and Gerber files" />
                   </MenuFlyout>
                 </Button.Flyout>
                 <TextBlock Text="+" FontSize="14" HorizontalAlignment="Center" />

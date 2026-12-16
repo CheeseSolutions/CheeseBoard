@@ -3,12 +3,12 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-15)
-**M0 to M10 (with M4.5) are built; M11 is left.** The user asked (2026-12-15) for all the remaining milestones to be worked through
+**All milestones, M0 to M11 (with M4.5), are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
 without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
-afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #43, then breadboard.
+afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #44, then the PCB; merge them in that order.
 For the user to decide: the licence of the scripting API (architecture, Scripting); no ngspice engine (M10). Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
-   Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
+   Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D model); SIMULATE > Run (F5) on the schematic.
    Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
    leads; deleting a layout (ribbon and tab menu, confirmed); board size spinners and LAYOUT > Crop; the polish
    pass (below).
@@ -176,3 +176,13 @@ Known limits a tester may hit:
 - [x] Editor, 3D, build sheet with the list of wires, colours by net, `AddBreadboard` in scripts
 - [ ] Maybe later: breadboards side by side; parts' leads straight into the rails by the placer; link the top and bottom
       rails instead of long wires over the parts
+
+## M11: PCB
+- [x] Rules, tracks, vias, fills, copper connectivity, DRC015 and DRC016; saved in the project
+- [x] Router for two layers and for one with links; all five samples finish without errors, with and without a ground fill
+- [x] Editor (track tool, X layer, V via, rules in the right panel), 3D, build sheet with the copper, `AddPcb` in scripts
+- [x] Gerber X2 and Excellon in one zip (read back with gerbonara), Specctra design out and session in; CLI `gerber|dsn|ses`
+- [ ] Route an exported `.dsn` with Freerouting and import its `.ses`: only tested with a hand-written session so far.
+      With `CHEESEBOARD_PCB_OUT=<dir>`, `PcbExportTests` writes the designs there and checks a `.ses` of the same name
+- [ ] Order a board from the Gerber files, or at least look at them in the board house's viewer
+- [ ] Maybe later: surface-mount parts, parts off the 0.1" grid, mounting holes and other outlines, net classes

@@ -283,4 +283,79 @@ public sealed class LayoutEditorTests
         Editor.DeleteSelection();
         Assert.Empty(Layout.Wires);
     }
+
+    [Fact]
+    public void Tracks_on_a_pcb_snap_between_holes_and_change_layers_at_a_via()
+    {
+        _layouts.AddLayout(LayoutKind.Pcb);
+        Assert.Equal("PCB 1", _layouts.Selected.Name);
+        Editor.SelectTool(LayoutTool.Trace);
+        Click(2.1, 2.1);
+        Click(5.3, 2.1);
+        Editor.PointerMoved(new Vec2(5.25, 6));
+        Editor.AddVia();
+        Assert.Equal(CopperLayer.Top, Editor.Layer);
+        Click(9, 6);
+        Click(9, 6);
+        Assert.Equal(3, Layout.Wires.Length);
+        const long p = Units.StandardPitch;
+        var first = Assert.IsType<PcbTrack>(Layout.Wires[0]);
+        Assert.Equal(CopperLayer.Bottom, first.Layer);
+        Assert.Equal([new Point(2 * p, 2 * p), new Point((5 * p) + (p / 4), 2 * p), new Point((5 * p) + (p / 4), 6 * p)], first.Path);
+        Assert.Equal(first.Path[^1], Assert.IsType<Via>(Layout.Wires[1]).At);
+        Assert.Equal(CopperLayer.Top, Assert.IsType<PcbTrack>(Layout.Wires[2]).Layer);
+        // The track and its via are one step.
+        _schematic.Undo();
+        _schematic.Undo();
+        Assert.Empty(Layout.Wires);
+    }
+
+    [Fact]
+    public void Pcb_rules_and_track_widths_are_set_in_the_panel()
+    {
+        _layouts.AddLayout(LayoutKind.Pcb);
+        _layouts.TrackWidth = 0.6m;
+        _layouts.Clearance = 0.3m;
+        _layouts.BottomFill = "GND";
+        Assert.Contains("GND", _layouts.FillChoices);
+        Assert.Equal((600_000, 300_000, "GND"), (Layout.PcbRules.TrackWidth, Layout.PcbRules.Clearance, Layout.PcbRules.BottomPour));
+        Editor.SelectTool(LayoutTool.Trace);
+        Click(2, 2);
+        Click(6, 2, clicks: 2);
+        Editor.SelectTool(LayoutTool.Select);
+        Click(4, 2);
+        _layouts.TrackWidth = 1.2m;
+        Assert.Equal(1_200_000, Assert.IsType<PcbTrack>(Assert.Single(Layout.Wires)).Width);
+        Assert.Equal(600_000, Layout.PcbRules.TrackWidth);
+        _layouts.LayerChoice = 0;
+        Assert.False(_layouts.HasTwoLayers);
+        Assert.True(_layouts.HasLinks);
+        _layouts.BottomFill = "Nothing";
+        Assert.Null(Layout.PcbRules.BottomPour);
+    }
+
+    [Fact]
+    public void A_pcb_exports_its_files_and_takes_an_autorouters_tracks()
+    {
+        _layouts.AddLayout(LayoutKind.Pcb);
+        var folder = Directory.CreateTempSubdirectory("cheeseboard-pcb").FullName;
+        try
+        {
+            Assert.True(_layouts.ExportGerber(Path.Combine(folder, "a.zip")));
+            Assert.Contains("do not order it yet", _layouts.AutoStatus, StringComparison.Ordinal);
+            Assert.True(_layouts.ExportDesign(Path.Combine(folder, "a.dsn")));
+            var session = Path.Combine(folder, "a.ses");
+            File.WriteAllText(session, "(session x (routes (resolution um 10) (network_out (net GND (wire (path B.Cu 4000 0 0 25400 0))))))");
+            Assert.True(_layouts.ImportSession(session));
+            Assert.Equal(WireOrigin.Auto, Assert.IsType<PcbTrack>(Assert.Single(Layout.Wires)).Origin);
+            File.WriteAllText(session, "nonsense");
+            Assert.False(_layouts.ImportSession(session));
+            Assert.StartsWith("Could not import a.ses", _layouts.AutoStatus, StringComparison.Ordinal);
+            Assert.Single(Layout.Wires);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
 }
