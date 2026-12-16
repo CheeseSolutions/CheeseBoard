@@ -234,6 +234,23 @@
                                            ToolTip.Tip="Shrink the board to just what its parts and wires need, moved to the corner: the smallest board for this layout" />
                         <ui:RibbonSmallButton Name="DeleteLayoutButton" Glyph="delete" Label="Delete board" Command="{Binding Document.Layouts.DeleteLayoutCommand}"
                                            ToolTip.Tip="Delete this layout (Undo brings it back; right-click a tab to delete that one)" />
+                        <ui:RibbonSmallButton Name="ScrewHolesButton" IsVisible="{Binding !Document.Layouts.IsBreadboard}" Glyph="screw-hole" Label="Screw holes ▾"
+                                           ToolTip.Tip="Holes to screw the board into an enclosure: parts and wires keep clear of them, and they are in the 3D model and the PCB's files">
+                          <ui:RibbonSmallButton.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                              <MenuItem Header="M3 in the corners" Command="{Binding Document.Layouts.CornerHolesCommand}" CommandParameter="{x:Static core:ScrewSize.M3}"
+                                        ToolTip.Tip="Four 3.2 mm holes, the usual size. The board grows if something is in a corner; they follow when you resize or crop it." />
+                              <MenuItem Header="M2.5 in the corners" Command="{Binding Document.Layouts.CornerHolesCommand}" CommandParameter="{x:Static core:ScrewSize.M25}"
+                                        ToolTip.Tip="Four 2.7 mm holes, for small standoffs" />
+                              <MenuItem Header="M4 in the corners" Command="{Binding Document.Layouts.CornerHolesCommand}" CommandParameter="{x:Static core:ScrewSize.M4}"
+                                        ToolTip.Tip="Four 4.3 mm holes, for heavy boards" />
+                              <Separator />
+                              <MenuItem Header="Place one by one" InputGesture="M" Command="{Binding Document.Layouts.ScrewToolCommand}" IsEnabled="{Binding Document.Layouts.IsBoard}"
+                                        ToolTip.Tip="Click a hole of the board to drill it for a screw; click a screw hole to close it" />
+                              <MenuItem Header="Remove all" Command="{Binding Document.Layouts.RemoveScrewHolesCommand}" />
+                            </MenuFlyout>
+                          </ui:RibbonSmallButton.Flyout>
+                        </ui:RibbonSmallButton>
                       </StackPanel>
                     </StackPanel>
                   </ui:RibbonGroup>

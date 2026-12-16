@@ -5,7 +5,7 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 ## Pick up here (2026-12-16)
 **All milestones, M0 to M11 (with M4.5), are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
 without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
-afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #45, then `hobbyist-testing` (below); merge them in that order.
+afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #45, then `hobbyist-testing` (below) and `mounting-holes` (screw holes; jumpers go round parts); merge them in that order.
 For the user to decide: the licence of the scripting API (architecture, Scripting); no ngspice engine (M10). Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D model); SIMULATE > Run (F5) on the schematic.
@@ -23,12 +23,12 @@ For the user to decide: the licence of the scripting API (architecture, Scriptin
 footprints and 3D bodies checked against real part sizes; the samples' STEP files checked in OpenCascade (valid, no
 collisions, right board sizes). What it found and fixed is in the changelog fragments. Still missing for hobbyists:
 - Parts: TO-18, TO-39 and TO-3 cases, tube heater pins, LM337 and low-drop regulators, CMOS logic (4017, ...), SMD.
-- Boards: mounting holes; capacitor voltage ratings (electrolytics are sized for 25 V).
+- Boards: capacitor voltage ratings (electrolytics are sized for 25 V).
 - Editing: suggestions for values and part numbers. File association on Windows and macOS.
 - STEP: one product with named solids, not an assembly with a component per part.
 - Lead orders in `Pinouts` come from KiCad and general knowledge; the JFETs (J201, 2N5457, MPF102, J111-J113, J174-J177)
   and some BJTs still want a check against a datasheet.
-- Auto layout still runs some wires over parts: on dense breadboards, and perfboard jumpers (two in the tremolo sample).
+- Breadboard auto layout still runs some wires over parts on dense circuits.
 
 Known limits a tester may hit:
 - Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes, and

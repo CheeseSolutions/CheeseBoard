@@ -42,6 +42,10 @@ public static class Specctra
         {
             if (rules.Pour(layer) is { } pour) s.Append(CultureInfo.InvariantCulture, $"    (plane {Name(pour)} (polygon {LayerName(layer)} 0 {Frame(PcbRules.EdgeClearance)}))\n");
         }
+        foreach (var screw in copper.Screws)
+        {
+            foreach (var layer in layers) s.Append(CultureInfo.InvariantCulture, $"    (keepout \"\" (circle {layer} {Um(Units.FromMm(2 * screw.Radius))} {At(Nm(screw.A))}))\n");
+        }
         if (layers.Count > 1) s.Append(CultureInfo.InvariantCulture, $"    (via {ViaName})\n");
         s.Append(CultureInfo.InvariantCulture, $"    (rule\n      (width {Um(rules.TrackWidth)})\n      (clearance {Um(rules.Clearance)})\n    )\n  )\n");
 

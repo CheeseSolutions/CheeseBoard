@@ -26,7 +26,7 @@ public sealed class BoardConductors
     {
         if (layout.Kind == LayoutKind.Breadboard) return Bread(layout.Board.Columns);
         if (layout.Kind != LayoutKind.Stripboard) return None;
-        var cuts = layout.Wires.OfType<TrackCut>().Select(c => c.Hole).ToHashSet();
+        var cuts = Gaps(layout);
         var (index, pieces) = (new Dictionary<GridPoint, int>(), new List<IReadOnlyList<GridPoint>>());
         for (var y = 0; y < layout.Board.Rows; ++y)
         {
@@ -47,6 +47,10 @@ public sealed class BoardConductors
         }
         return new(index, pieces);
     }
+
+    /// <summary>The holes of a stripboard with no strip left: cut, or drilled away for a screw.</summary>
+    internal static HashSet<GridPoint> Gaps(Layout layout) =>
+        [.. layout.Wires.OfType<TrackCut>().Select(c => c.Hole), .. layout.Wires.OfType<MountingHole>().SelectMany(h => h.Drilled)];
 
     private static BoardConductors Bread(int columns)
     {

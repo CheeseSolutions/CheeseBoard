@@ -38,7 +38,7 @@ public static class BoardPrint
         svg.Append(F($"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{pageWidth:0.###}mm\" height=\"{pageHeight:0.###}mm\" viewBox=\"0 0 {pageWidth:0.###} {pageHeight:0.###}\" font-family=\"sans-serif\">\n"));
         svg.Append(F($"<rect width=\"{pageWidth:0.###}\" height=\"{pageHeight:0.###}\" fill=\"white\"/>\n"));
         Text(svg, Margin, Margin - 4, 4, $"{project.Name}: {layout.Name}", "start", bold: true);
-        Text(svg, Margin, Margin + 1, 2.6, F($"{(layout.Kind == LayoutKind.Breadboard ? $"{board.Columns} columns" : $"{board.Columns} × {board.Rows} holes")}, {board.Columns * pitch:0.#} × {board.Rows * pitch:0.#} mm, {pitch:0.##} mm pitch") + Wiring(layout), "start");
+        Text(svg, Margin, Margin + 1, 2.6, F($"{(layout.Kind == LayoutKind.Breadboard ? $"{board.Columns} columns" : $"{board.Columns} × {board.Rows} holes")}, {board.Columns * pitch:0.#} × {board.Rows * pitch:0.#} mm, {pitch:0.##} mm pitch") + Wiring(layout) + Drills(layout), "start");
         var top = Margin + 10;
         Side(svg, project, layout, parts, Margin, top, mirrored: false);
         if (!bread) Side(svg, project, layout, parts, Margin + width + Gap, top, mirrored: true);
@@ -69,6 +69,9 @@ public static class BoardPrint
         ? F($"; {(layout.PcbRules.Layers > 1 ? "two copper layers" : "one copper layer")}, {layout.Wires.Count(w => w is Via)} vias, {layout.Wires.Count(w => w is Jumper)} links")
         : layout.Kind != LayoutKind.Stripboard ? ""
         : F($"; {layout.Wires.Count(w => w is Jumper)} links, {layout.Wires.Count(w => w is TrackCut)} cuts (×)");
+
+    private static string Drills(Layout layout) => string.Concat(layout.Wires.OfType<MountingHole>().GroupBy(h => h.Size).OrderBy(g => g.First().Drill)
+        .Select(g => F($"; {g.Count()} × {g.First().Drill:0.#} mm holes for {g.First().Name} screws")));
 
     private static void Side(StringBuilder svg, Project project, Layout layout, List<PlacedPart> parts, double left, double top, bool mirrored)
     {
@@ -106,15 +109,24 @@ public static class BoardPrint
             }
         }
         if (mirrored && layout.Kind == LayoutKind.Pcb) Copper(svg, BoardAnalysis.Analyze(project, layout).Copper!, X, Y);
+        var drilled = layout.Wires.OfType<MountingHole>().SelectMany(h => h.Drilled).ToHashSet();
         var holes = new StringBuilder();
         for (var r = 0; r < board.Rows; ++r)
         {
             for (var c = 0; c < board.Columns; ++c)
             {
-                if (layout.Kind != LayoutKind.Pcb && layout.HasHole(new(c, r))) holes.Append(F($"M{X(c) - 0.35:0.###},{Y(r):0.###} a0.35,0.35 0 1,0 0.7,0 a0.35,0.35 0 1,0 -0.7,0 "));
+                if (layout.Kind != LayoutKind.Pcb && layout.HasHole(new(c, r)) && !drilled.Contains(new(c, r))) holes.Append(F($"M{X(c) - 0.35:0.###},{Y(r):0.###} a0.35,0.35 0 1,0 0.7,0 a0.35,0.35 0 1,0 -0.7,0 "));
             }
         }
         svg.Append(F($"<path d=\"{holes}\" fill=\"#bbbbbb\"/>\n"));
+        foreach (var screw in layout.Wires.OfType<MountingHole>())
+        {
+            // The hole to drill, its middle to centre the drill on, and what the screw's head covers.
+            var (x, y) = (X(screw.At.X), Y(screw.At.Y));
+            svg.Append(F($"<circle cx=\"{x:0.###}\" cy=\"{y:0.###}\" r=\"{screw.Drill / 2:0.###}\" fill=\"white\" stroke=\"black\" stroke-width=\"0.3\"/>\n"));
+            svg.Append(F($"<path d=\"M{x - 0.8:0.###},{y:0.###} h1.6 M{x:0.###},{y - 0.8:0.###} v1.6\" stroke=\"black\" stroke-width=\"0.15\"/>\n"));
+            svg.Append(F($"<circle cx=\"{x:0.###}\" cy=\"{y:0.###}\" r=\"{screw.Head / 2:0.###}\" fill=\"none\" stroke=\"#888888\" stroke-width=\"0.15\" stroke-dasharray=\"0.6,0.6\"/>\n"));
+        }
         foreach (var cut in layout.Wires.OfType<TrackCut>())
         {
             var (x, y) = (X(cut.Hole.X), Y(cut.Hole.Y));
@@ -205,6 +217,7 @@ public static class BoardPrint
             var (x0, x1) = (x(-edge), x(board.Columns - 1 + edge));
             svg.Append(F($"<rect x=\"{Math.Min(x0, x1):0.###}\" y=\"{y(-edge):0.###}\" width=\"{Math.Abs(x1 - x0):0.###}\" height=\"{y(board.Rows - 1 + edge) - y(-edge):0.###}\" fill=\"{fill}\"/>\n"));
             var mine = items.ToLookup(i => copper.NetsOf(copper.Group(i)).Contains(net));
+            foreach (var screw in copper.Screws) Item(screw, 0, "white");
             foreach (var i in mine[false]) Item(copper.Items[i], Units.ToMm(rules.Clearance), "white");
             foreach (var i in mine[true].Where(i => copper.Items[i].Drill > 0)) Item(copper.Items[i], Units.ToMm(PcbRules.ThermalGap), "white");
             foreach (var i in mine[true].Where(i => copper.Items[i].Drill > 0))

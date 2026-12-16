@@ -115,12 +115,13 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
     public Mesh3 Build() => new(name, color, [.. _corners]) { Solids = [.. _solids], IsDetail = IsDetail };
 
     /// <summary>Records the exact shape of what is meshed some other way (the board), in the builder's own frame.</summary>
-    public MeshBuilder Solid(IEnumerable<OutlinePoint> outline, Vec3 sweep, IEnumerable<(Vec3 Centre, double Radius)>? holes = null)
+    public MeshBuilder Solid(IEnumerable<OutlinePoint> outline, Vec3 sweep, IEnumerable<(Vec3 Centre, double Radius)>? holes = null, IEnumerable<(Vec3 Centre, double Radius)>? screwHoles = null)
     {
         var origin = Transform(Vec3.Zero);
         _solids.Add(new ExtrudedSolid([.. outline.Select(p => new OutlinePoint(Transform(p.At), p.ArcCentre is { } c ? Transform(c) : null))], Transform(sweep) - origin)
         {
             Holes = [.. (holes ?? []).Select(h => (Transform(h.Centre), h.Radius))],
+            ScrewHoles = [.. (screwHoles ?? []).Select(h => (Transform(h.Centre), h.Radius))],
         });
         return this;
     }

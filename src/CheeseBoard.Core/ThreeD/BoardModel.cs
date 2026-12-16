@@ -40,7 +40,8 @@ public static partial class BoardModel
         var bread = layout.Kind == LayoutKind.Breadboard;
         var pcb = layout.Kind == LayoutKind.Pcb;
         if (bread) meshes.AddRange(Plastic(layout, p));
-        else meshes.Add(Substrate(board, p, pcb ? analysis.Copper!.Items.Where(i => i.Pad is not null || i.Drill > 0.5).Select(i => (i.A / p).Round()).ToHashSet() : null));
+        var screws = layout.Wires.OfType<MountingHole>().DistinctBy(h => h.At).ToList();
+        if (!bread) meshes.Add(Substrate(board, p, screws, pcb ? analysis.Copper!.Items.Where(i => i.Pad is not null || i.Drill > 0.5).Select(i => (i.A / p).Round()).ToHashSet() : null));
         if (pcb) meshes.AddRange(Printed(analysis.Copper!, board, p));
 
         // Underneath, each hole sits in a copper pad (a single-sided perfboard), and a used one is filled with solder
@@ -53,14 +54,18 @@ public static partial class BoardModel
             for (var x = 0; x < board.Columns; ++x)
             {
                 var hole = new GridPoint(x, y);
-                if (pcb) { }
+                // How far a screw's hole is from this one's middle: it takes the pad away, or some of it.
+                var near = screws.Select(s => (GridPoint.Distance(s.At, hole) * p) - (s.Drill / 2)).DefaultIfEmpty(double.MaxValue).Min();
+                if (pcb || near < HoleRadius + 0.1) { }
                 else if (layout.Kind != LayoutKind.Stripboard)
                 {
-                    copper.Ring(Hole(hole, -Thickness - 0.03), HoleRadius, 0.95, up: false, HoleSegments);
+                    copper.Ring(Hole(hole, -Thickness - 0.03), HoleRadius, Math.Min(0.95, near - 0.02), up: false, HoleSegments);
                 }
                 else if (!cuts.Contains(hole))
                 {
-                    StripTile(copper, Hole(hole, -Thickness - 0.03), x == 0 ? 1.05 : p / 2, x == board.Columns - 1 ? 1.05 : p / 2, 0.85);
+                    StripTile(copper, Hole(hole, -Thickness - 0.03), Reach(-1, x == 0), Reach(1, x == board.Columns - 1), Math.Min(0.85, near - 0.02));
+
+                    double Reach(int side, bool last) => Math.Min(last ? 1.05 : p / 2, screws.Any(s => s.At.Y == y && Math.Sign(s.At.X - x) == side) ? near - 0.02 : p);
                 }
 
                 if (analysis.IsUsed(hole)) solder.Lathe(Hole(hole, -Thickness - 0.02), Hole(hole, -Thickness - 0.75), SolderFillet, 12);
@@ -161,6 +166,7 @@ public static partial class BoardModel
             {
                 var inset = (p / 2) - Units.ToMm(PcbRules.EdgeClearance);
                 Quad(tracks, new(-inset, -inset), new(((board.Columns - 1) * p) + inset, -inset), new(((board.Columns - 1) * p) + inset, ((board.Rows - 1) * p) + inset), new(-inset, ((board.Rows - 1) * p) + inset), Z(1), up);
+                foreach (var screw in copper.Screws) Flat(gaps, screw, 0, Z(2), up);
                 for (var i = 0; i < copper.Items.Count; ++i)
                 {
                     var item = copper.Items[i];
@@ -269,7 +275,7 @@ public static partial class BoardModel
     // the four corner tiles rounded, and the edge all the way round. The holes go through: one sees the bench, or the
     // light, through every hole that has no lead in it.
     // With a set of holes (a PCB), only those are drilled.
-    private static Mesh3 Substrate(BoardSpec board, double p, HashSet<GridPoint>? drilled)
+    private static Mesh3 Substrate(BoardSpec board, double p, List<MountingHole> screws, HashSet<GridPoint>? drilled)
     {
         var mesh = new MeshBuilder("Board", drilled is null ? BoardColour : MaskColour);
         var h = p / 2;
@@ -300,6 +306,21 @@ public static partial class BoardModel
                         outer.Add((h * Math.Sqrt(2) * Math.Cos(a + Math.PI / 4), h * Math.Sqrt(2) * Math.Sin(a + Math.PI / 4), a + Math.PI / 4, next));
                     }
                 }
+                var isDrilled = drilled?.Contains(new(x, y)) != false;
+                foreach (var screw in screws)
+                {
+                    var at = new Vec2((screw.At.X * p) - cx, (-screw.At.Y * p) - cy);
+                    if (at.Length - (screw.Drill / 2) > h * Math.Sqrt(2)) continue;
+                    if (at.Length < 0.01)
+                    {
+                        Slivers(mesh, new(cx, cy), h, screw.Drill / 2, top, bottom);
+                        outer.Clear();
+                        break;
+                    }
+                    if (at.Length - (screw.Drill / 2) < HoleRadius + 0.05) isDrilled = false;
+                    Bite(outer, at, screw.Drill / 2);
+                }
+                if (outer.Count == 0) continue;
                 Vec3 I(int i, double z) => new(cx + inner[i % HoleSegments].X, cy + inner[i % HoleSegments].Y, z);
                 Vec3 O(int j, double z) => new(cx + outer[j % outer.Count].X, cy + outer[j % outer.Count].Y, z);
 
@@ -310,7 +331,7 @@ public static partial class BoardModel
                     mesh.Triangle(O(j, top), O(j, bottom), O(j + 1, top));
                     mesh.Triangle(O(j + 1, top), O(j, bottom), O(j + 1, bottom));
                 }
-                if (drilled?.Contains(new(x, y)) == false)
+                if (!isDrilled)
                 {
                     for (var j = 0; j < outer.Count; ++j)
                     {
@@ -357,8 +378,90 @@ public static partial class BoardModel
                 new(new(right - h, lower, bottom), new Vec3(right - h, lower + h, bottom)), new(new(right, lower + h, bottom)),
             ],
             new(0, 0, Thickness),
-            from y in Enumerable.Range(0, board.Rows) from x in Enumerable.Range(0, board.Columns) where drilled?.Contains(new(x, y)) != false select (new Vec3(x * p, -y * p, bottom), HoleRadius));
+            from y in Enumerable.Range(0, board.Rows)
+            from x in Enumerable.Range(0, board.Columns)
+            where drilled?.Contains(new(x, y)) != false
+            where screws.All(s => (GridPoint.Distance(s.At, new(x, y)) * p) - (s.Drill / 2) >= HoleRadius + 0.05)
+            select (new Vec3(x * p, -y * p, bottom), HoleRadius),
+            screws.Where(s => s.Margin(board) > 0).Select(s => (new Vec3(s.At.X * p, -s.At.Y * p, bottom), s.Drill / 2)));
         return mesh.Build();
+    }
+
+    // Takes a screw's round hole out of a tile's outline (seen from the tile's middle, which stays outside it): the points in
+    // the hole go, and its rim comes in their place.
+    private static void Bite(List<(double X, double Y, double Angle, bool Edge)> outline, Vec2 centre, double radius)
+    {
+        var old = outline.ToArray();
+        var points = new List<(double X, double Y, double Angle, bool OnRim)>();
+        void Add(double x, double y, bool onRim)
+        {
+            var angle = Math.Atan2(y, x);
+            if (angle < -1e-9) angle += 2 * Math.PI;
+            points.Add((x, y, Math.Max(0, angle), onRim));
+        }
+        var crossings = new List<double>();
+        for (var i = 0; i < old.Length; ++i)
+        {
+            var (a, b) = (new Vec2(old[i].X, old[i].Y), new Vec2(old[(i + 1) % old.Length].X, old[(i + 1) % old.Length].Y));
+            if ((a - centre).Length > radius + 1e-9) points.Add((a.X, a.Y, old[i].Angle, false));
+            // Where this side crosses the rim.
+            var (d, f) = (b - a, a - centre);
+            var (qa, qb, qc) = ((d.X * d.X) + (d.Y * d.Y), 2 * ((f.X * d.X) + (f.Y * d.Y)), (f.X * f.X) + (f.Y * f.Y) - (radius * radius));
+            var disc = (qb * qb) - (4 * qa * qc);
+            if (disc <= 0) continue;
+            foreach (var t in (double[])[(-qb - Math.Sqrt(disc)) / (2 * qa), (-qb + Math.Sqrt(disc)) / (2 * qa)])
+            {
+                if (t is < 0 or >= 1) continue;
+                var at = a + (d * t);
+                Add(at.X, at.Y, true);
+                crossings.Add(Math.Atan2(at.Y, at.X));
+            }
+        }
+        if (crossings.Count != 2) return;
+        // The rim between the two, as seen from the tile's middle.
+        var towards = Math.Atan2(centre.Y, centre.X);
+        var (low, high) = (crossings.Min(c => Turn(c - towards)), crossings.Max(c => Turn(c - towards)));
+        var steps = Math.Max(2, (int)Math.Ceiling((high - low) / 0.15));
+        var angles = Enumerable.Range(1, steps - 1).Select(i => low + ((high - low) * i / steps)).Where(a => Math.Abs(a) > 1e-6).Append(0).Where(a => a > low && a < high);
+        foreach (var a in angles)
+        {
+            // The near side of the circle along this ray.
+            var distance = (centre.Length * Math.Cos(a)) - Math.Sqrt(Math.Max(0, (radius * radius) - Math.Pow(centre.Length * Math.Sin(a), 2)));
+            Add(distance * Math.Cos(a + towards), distance * Math.Sin(a + towards), true);
+        }
+        points.Sort((a, b) => a.Angle.CompareTo(b.Angle));
+        outline.Clear();
+        for (var i = 0; i < points.Count; ++i)
+        {
+            var (here, next) = (points[i], points[(i + 1) % points.Count]);
+            var middle = (here.Angle + (i + 1 < points.Count ? next.Angle : 2 * Math.PI)) / 2;
+            outline.Add((here.X, here.Y, here.Angle, (here.OnRim && next.OnRim) || old.Last(o => o.Angle <= middle).Edge));
+        }
+
+        static double Turn(double a) => Math.IEEERemainder(a, 2 * Math.PI);
+    }
+
+    // What a screw's hole leaves of the tile it is in the middle of: its four corners, or nothing.
+    private static void Slivers(MeshBuilder mesh, Vec2 centre, double h, double radius, double top, double bottom)
+    {
+        if (radius >= h * Math.Sqrt(2)) return;
+        // From the tile's side to its corner, and round the rim back.
+        var start = Math.Acos(Math.Min(1, h / radius));
+        for (var k = 0; k < 4; ++k)
+        {
+            var turn = Math.PI / 2 * k;
+            Vec3 At(double angle, double r, double z) => new(centre.X + (r * Math.Cos(angle + turn)), centre.Y + (r * Math.Sin(angle + turn)), z);
+            const int steps = 4;
+            double Angle(int i) => start + (((Math.PI / 2) - (2 * start)) * i / steps);
+            for (var i = 0; i < steps; ++i)
+            {
+                var (a, b) = (Angle(i), Angle(i + 1));
+                mesh.Triangle(At(Math.PI / 4, h * Math.Sqrt(2), top), At(b, radius, top), At(a, radius, top));
+                mesh.Triangle(At(Math.PI / 4, h * Math.Sqrt(2), bottom), At(a, radius, bottom), At(b, radius, bottom));
+                mesh.Triangle(At(a, radius, top), At(b, radius, top), At(a, radius, bottom));
+                mesh.Triangle(At(b, radius, top), At(b, radius, bottom), At(a, radius, bottom));
+            }
+        }
     }
 
     // An off-board wire: from its hole, Distance to the board's edge along Direction.

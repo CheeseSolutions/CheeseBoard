@@ -74,6 +74,26 @@ public sealed partial class PcbExportTests
         }
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(1)]
+    public void Screw_holes_are_drilled_without_copper(int layers)
+    {
+        var (project, layout) = Board("class-a-transistor.cheeseboard", new() { Layers = layers, BottomPour = "GND" });
+        project = LayoutEdits.AddCornerHoles(layout.Id, ScrewSize.M3).Apply(project);
+        layout = project.FindLayout(layout.Id)!;
+        Assert.Empty(GerberExport.Warnings(project, layout));
+        var files = GerberExport.Files(project, layout);
+        var bare = files.Single(f => f.Name.EndsWith("-NPTH.drl", StringComparison.Ordinal)).Text;
+        Assert.Contains("C3.200", bare, StringComparison.Ordinal);
+        // The last tool is the biggest: four holes, the same distance from both edges of the board.
+        var at = bare[bare.LastIndexOf("\nT", bare.LastIndexOf("\nT0", StringComparison.Ordinal) - 1, StringComparison.Ordinal)..].Split('\n').Where(l => l.StartsWith('X')).ToList();
+        Assert.Equal(4, at.Count);
+        Assert.Contains("X3.81Y3.81", at);
+        if (layers == 2) Assert.DoesNotContain("C3.200", files.Single(f => f.Name.EndsWith("-PTH.drl", StringComparison.Ordinal)).Text, StringComparison.Ordinal);
+        Assert.Equal(4 * layers, Regex.Count(Specctra.Design(project, layout), @"\(keepout "));
+    }
+
     [Fact]
     public void Net_names_are_escaped()
     {

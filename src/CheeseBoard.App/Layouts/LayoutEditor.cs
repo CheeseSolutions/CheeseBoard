@@ -23,6 +23,9 @@ public enum LayoutTool
 
     /// <summary>Cut a stripboard's strip at a hole, or close the cut again.</summary>
     Cut,
+
+    /// <summary>Drill a hole for a screw, or close one again.</summary>
+    Screw,
 }
 
 /// <summary>
@@ -97,6 +100,11 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public bool IsCutTool => Tool == LayoutTool.Cut;
 
+    public bool IsScrewTool => Tool == LayoutTool.Screw;
+
+    /// <summary>The screw that new holes are for.</summary>
+    public ScrewSize Screw { get; set; } = ScrewSize.M3;
+
     /// <summary>Whether the board is wired along its face: bare wire on a perfboard, tracks on a PCB.</summary>
     public bool HasTraces => Layout?.Kind is null or LayoutKind.Perfboard or LayoutKind.Pcb;
 
@@ -113,6 +121,7 @@ public sealed partial class LayoutEditor : ObservableObject
         OnPropertyChanged(nameof(IsTraceTool));
         OnPropertyChanged(nameof(IsJumperTool));
         OnPropertyChanged(nameof(IsCutTool));
+        OnPropertyChanged(nameof(IsScrewTool));
     }
 
     public ImmutableHashSet<ComponentId> SelectedParts { get; private set; } = [];
@@ -174,7 +183,7 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public void SelectTool(LayoutTool tool)
     {
-        if ((tool == LayoutTool.Trace && !HasTraces) || (tool == LayoutTool.Cut && !IsStripboard)) return;
+        if ((tool == LayoutTool.Trace && !HasTraces) || (tool == LayoutTool.Cut && !IsStripboard) || (tool == LayoutTool.Screw && IsBreadboard)) return;
         Cancel();
         Tool = tool;
         UpdateHint();
@@ -232,6 +241,10 @@ public sealed partial class LayoutEditor : ObservableObject
             case LayoutTool.Cut:
                 if (layout.Wires.OfType<TrackCut>().FirstOrDefault(c => c.Hole == Cursor) is { } there) Schematic.Do(LayoutEdits.RemoveWires(layout.Id, [there.Id]));
                 else if (layout.Board.Contains(Cursor)) Schematic.Do(LayoutEdits.AddWire(layout.Id, new TrackCut(ElementId.New(), Cursor)));
+                break;
+            case LayoutTool.Screw:
+                if (layout.Wires.OfType<MountingHole>().FirstOrDefault(h => DistanceTo(h, at) < 0.3) is { } screw) Schematic.Do(LayoutEdits.RemoveWires(layout.Id, [screw.Id]));
+                else if (layout.Board.Contains(Cursor)) Schematic.Do(LayoutEdits.AddWire(layout.Id, new MountingHole(ElementId.New(), Cursor, Screw)));
                 break;
             case LayoutTool.Jumper when JumperStart is { } start:
                 if (start != Cursor) Schematic.Do(LayoutEdits.AddWire(layout.Id, new Jumper(ElementId.New(), start, Cursor)));
@@ -439,11 +452,14 @@ public sealed partial class LayoutEditor : ObservableObject
             Trace t => t.Path.Select(p => (Vec2)p).ToList(),
             Jumper j => [j.A, j.B],
             TrackCut c => [c.Hole],
+            MountingHole h => [h.At],
             PcbTrack t => [.. t.Path.Select(InPitches)],
             Via v => [InPitches(v.At)],
             _ => [],
         };
-        if (points.Count == 1) return (points[0] - at).Length;
+        // Anywhere in a screw's hole is on it.
+        var within = wire is MountingHole screw ? (screw.Drill / 2 / Units.ToMm(Units.StandardPitch)) - 0.3 : 0;
+        if (points.Count == 1) return Math.Max(0, (points[0] - at).Length - within);
         var best = double.MaxValue;
         for (var i = 1; i < points.Count; ++i)
         {
@@ -550,6 +566,7 @@ public sealed partial class LayoutEditor : ObservableObject
         LayoutTool.Trace when TracePath.IsEmpty => "Click a hole to start bare wire (solder side)",
         LayoutTool.Trace => "Click holes to bend; click a lead or wire (or double-click) to finish · Enter finish · Esc drop it",
         LayoutTool.Cut => "Click a hole to cut the strip there; click a cut to close it · Esc done",
+        LayoutTool.Screw => $"Click where an {MountingHole.NameOf(Screw)} screw goes; click a screw hole to close it · Esc done",
         LayoutTool.Jumper when JumperStart is null => $"Click the hole where the {(IsStripboard || IsPcb ? "link" : IsBreadboard ? "wire" : "jumper")} starts",
         LayoutTool.Jumper => "Click the hole where it ends · Esc cancel",
         _ when IsPcb => "Drag parts and tracks · R rotate · Del back to the tray · L lock · T track · X layer · F flip the board",

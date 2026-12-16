@@ -100,6 +100,9 @@ public sealed class PcbCopper
 
     public IReadOnlyList<CopperItem> Items { get; }
 
+    /// <summary>The screws' heads: rings no copper goes under, on either side (<see cref="CopperItem.Drill"/> is the hole).</summary>
+    public IReadOnlyList<CopperItem> Screws { get; private set; } = [];
+
     /// <summary>The group of connected copper an item is in.</summary>
     public int Group(int item) => _joined.Find(item);
 
@@ -134,6 +137,7 @@ public sealed class PcbCopper
         static Vec2 Mm(Point p) => new(Units.ToMm(p.X), Units.ToMm(p.Y));
         static Vec2 Hole(GridPoint h) => Mm(h.ToPoint(Units.StandardPitch));
 
+        copper.Screws = [.. layout.Wires.OfType<MountingHole>().Select(s => new CopperItem(null, Hole(s.At), Hole(s.At), s.Head / 2, false, s.Drill, s.Id, null))];
         var itemNets = new Dictionary<int, string>();
         foreach (var part in placed)
         {
@@ -239,6 +243,7 @@ public sealed class PcbCopper
             if (NetsOf(Group(i)).Contains(net)) mine.Add(i);
             else Cells(Items[i], keep, c => area[c] = -1);
         }
+        foreach (var screw in Screws) Cells(screw, Cell / 2, c => area[c] = -1);
         var areas = 0;
         var open = new Stack<int>();
         for (var start = 0; start < area.Length; ++start)

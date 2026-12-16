@@ -25,4 +25,7 @@ public sealed record ExtrudedSolid(ImmutableArray<OutlinePoint> Outline, Vec3 Sw
 {
     /// <summary>The holes: centres in the outline's plane.</summary>
     public ImmutableArray<(Vec3 Centre, double Radius)> Holes { get; init; } = [];
+
+    /// <summary>Holes that matter from outside (for screws): kept where <see cref="Holes"/> are left out as detail.</summary>
+    public ImmutableArray<(Vec3 Centre, double Radius)> ScrewHoles { get; init; } = [];
 }

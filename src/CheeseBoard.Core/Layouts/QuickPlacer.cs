@@ -32,6 +32,7 @@ public static class QuickPlacer
         var bodies = new List<Rect2>();
         var netPads = new Dictionary<string, List<GridPoint>>(StringComparer.Ordinal);
         var leads = BoardLeads.For(layout);
+        var screws = PlaceableParts.Screws(layout);
         // A lead in a wired hole would join whatever the wire carries.
         foreach (var wire in layout.Wires) occupied.UnionWith(wire.Holes);
 
@@ -68,7 +69,7 @@ public static class QuickPlacer
                 .ThenByDescending(p => p.Footprint.Pads.Length)
                 .First();
             todo.Remove(next);
-            var best = FindSpot(board, next, occupied, bodies, netPads, leads, centre, margin: 0.5) ?? FindSpot(board, next, occupied, bodies, netPads, leads, centre, margin: 0);
+            var best = FindSpot(board, next, occupied, bodies, screws, netPads, leads, centre, margin: 0.5) ?? FindSpot(board, next, occupied, bodies, screws, netPads, leads, centre, margin: 0);
             if (best is not { } spot) continue;
             result[next.Component] = spot;
             Add(next, spot);
@@ -76,7 +77,7 @@ public static class QuickPlacer
         return result;
     }
 
-    private static BoardPlacement? FindSpot(BoardSpec board, PlaceablePart part, HashSet<GridPoint> occupied, List<Rect2> bodies,
+    private static BoardPlacement? FindSpot(BoardSpec board, PlaceablePart part, HashSet<GridPoint> occupied, List<Rect2> bodies, MountingHole[] screws,
         Dictionary<string, List<GridPoint>> netPads, BoardLeads? leads, Vec2 centre, double margin)
     {
         BoardPlacement? best = null;
@@ -90,7 +91,7 @@ public static class QuickPlacer
                 {
                     var placement = new BoardPlacement(new(x, y), rotation);
                     var bounds = part.BoundsAt(placement);
-                    if (!PlaceableParts.InsideBoard(bounds, board)) continue;
+                    if (!PlaceableParts.InsideBoard(bounds, board) || Array.Exists(screws, s => s.IsUnder(bounds))) continue;
                     var inflated = bounds.Inflate(margin);
                     var free = true;
                     foreach (var b in bodies)

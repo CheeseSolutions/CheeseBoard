@@ -37,7 +37,10 @@ public static class GerberExport
         files.Add(new($"{name}-B_Mask.gbs", Mask(copper, "Bot")));
         files.Add(new($"{name}-F_Silkscreen.gto", Silk(copper, analysis, two)));
         files.Add(new($"{name}-Edge_Cuts.gm1", Outline(layout)));
-        files.Add(new(two ? $"{name}-PTH.drl" : $"{name}-NPTH.drl", Drill(copper, two)));
+        // Screw holes have no copper in them: on a board with plated holes they are a file of their own.
+        if (two) files.Add(new($"{name}-PTH.drl", Drill(copper, copper.Items, plated: true)));
+        if (!two) files.Add(new($"{name}-NPTH.drl", Drill(copper, copper.Items.Concat(copper.Screws), plated: false)));
+        else if (copper.Screws.Count > 0) files.Add(new($"{name}-NPTH.drl", Drill(copper, copper.Screws, plated: false)));
         return files.ToImmutable();
     }
 
@@ -178,6 +181,7 @@ public static class GerberExport
             plot.Net(null);
             plot.Polarity(dark: false);
             var mine = items.ToLookup(i => copper.NetsOf(copper.Group(i)).Contains(pour));
+            foreach (var screw in copper.Screws) plot.Item(screw, 0, "NonConductor");
             foreach (var i in mine[false]) plot.Item(copper.Items[i], Units.ToMm(rules.Clearance), "NonConductor");
             var drilled = mine[true].Where(i => copper.Items[i].Drill > 0).ToList();
             foreach (var i in drilled) plot.Item(copper.Items[i], Units.ToMm(PcbRules.ThermalGap), "NonConductor");
@@ -204,6 +208,7 @@ public static class GerberExport
     {
         var plot = new Plot(copper.Layout, $"Soldermask,{side}", "Negative");
         foreach (var item in copper.Items.Where(i => i.Layer is null && i.Drill > 0.5)) plot.Item(item, MaskMargin, "Material");
+        foreach (var screw in copper.Screws) plot.Item(screw with { Radius = screw.Drill / 2 }, MaskMargin, "Material");
         return plot.ToString();
     }
 
@@ -216,6 +221,7 @@ public static class GerberExport
         // No ink on pads (with one layer there is no copper on this side, but a hole).
         plot.Polarity(dark: false);
         foreach (var item in copper.Items.Where(i => i.Layer is null && i.Drill > 0.5)) plot.Item(two ? item : item with { Radius = item.Drill / 2, IsSquare = false }, 0.15, "Material");
+        foreach (var screw in copper.Screws) plot.Item(screw with { Radius = screw.Drill / 2 }, 0.15, "Material");
         return plot.ToString();
 
         static Vec2 Mm(GridPoint h) => new Vec2(h.X, h.Y) * Units.ToMm(Units.StandardPitch);
@@ -240,13 +246,13 @@ public static class GerberExport
         return plot.ToString();
     }
 
-    private static string Drill(PcbCopper copper, bool plated)
+    private static string Drill(PcbCopper copper, IEnumerable<CopperItem> items, bool plated)
     {
         var pitch = Units.ToMm(Units.StandardPitch);
         var bottom = (copper.Layout.Board.Rows - 0.5) * pitch;
         var text = new StringBuilder("M48\n; CheeseBoard\n; #@! TF.GenerationSoftware,CheeseSolutions,CheeseBoard\n");
-        text.Append(plated ? "; #@! TF.FileFunction,Plated,1,2,PTH\n" : "; #@! TF.FileFunction,NonPlated,1,1,NPTH\n").Append("FMAT,2\nMETRIC,TZ\n");
-        var tools = copper.Items.Where(i => i.Drill > 0).GroupBy(i => Math.Round(i.Drill, 3)).OrderBy(g => g.Key).ToList();
+        text.Append(plated ? "; #@! TF.FileFunction,Plated,1,2,PTH\n" : $"; #@! TF.FileFunction,NonPlated,1,{copper.Rules.Layers},NPTH\n").Append("FMAT,2\nMETRIC,TZ\n");
+        var tools = items.Where(i => i.Drill > 0).GroupBy(i => Math.Round(i.Drill, 3)).OrderBy(g => g.Key).ToList();
         for (var i = 0; i < tools.Count; ++i) text.Append(CultureInfo.InvariantCulture, $"T{i + 1}C{tools[i].Key:0.000}\n");
         text.Append("%\nG90\nG05\n");
         for (var i = 0; i < tools.Count; ++i)

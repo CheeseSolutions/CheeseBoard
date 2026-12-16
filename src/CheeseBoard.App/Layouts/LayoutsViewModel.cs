@@ -554,6 +554,27 @@ public sealed partial class LayoutsViewModel : ObservableObject
         if (Editor?.Layout is { } layout) _schematic.Do(LayoutEdits.Crop(layout.Id));
     }
 
+    /// <summary>Puts a hole for a screw of this size in each corner; the board grows where one would be in the way.</summary>
+    [RelayCommand]
+    private void CornerHoles(ScrewSize size)
+    {
+        if (Editor is not { Layout: { } layout } editor) return;
+        editor.Screw = size;
+        if (!_schematic.Do(LayoutEdits.AddCornerHoles(layout.Id, size)) || editor.Layout?.Board is not { } board) return;
+        AutoStatus = board == layout.Board ? $"{MountingHole.NameOf(size)} holes in the corners"
+            : $"{MountingHole.NameOf(size)} holes in the corners; the board grew to {board.Columns} × {board.Rows} holes to make room";
+    }
+
+    /// <summary>The tool that drills screw holes one by one.</summary>
+    [RelayCommand]
+    private void ScrewTool() => Editor?.SelectTool(LayoutTool.Screw);
+
+    [RelayCommand]
+    private void RemoveScrewHoles()
+    {
+        if (Editor?.Layout is { } layout) _schematic.Do(LayoutEdits.RemoveMountingHoles(layout.Id));
+    }
+
     /// <summary>The board's size in millimetres, for the ribbon.</summary>
     public string BoardSize => Editor?.Layout?.Board is { } b
         ? FormattableString.Invariant($"{b.Columns * b.Pitch / 1e6:0.#} × {b.Rows * b.Pitch / 1e6:0.#} mm")
