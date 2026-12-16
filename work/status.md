@@ -5,7 +5,7 @@ Where development stands; the plan is in `docs/milestones.md`, the design in `do
 ## Pick up here (2026-12-16)
 **All milestones, M0 to M11 (with M4.5), are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
 without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
-afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open pull requests, each on the one before: #36 to #45, then `hobbyist-testing` (below) `mounting-holes` (screw holes; jumpers go round parts), `live-auto-layout` (progress of the automatic steps) and `mounting-options` (how parts are mounted, wires of off-board parts anywhere, board colours); merge them in that order.
+afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. All of it is merged (#36 to #49).
 For the user to decide: the licence of the scripting API (architecture, Scripting); no ngspice engine (M10). Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D model); SIMULATE > Run (F5) on the schematic.
