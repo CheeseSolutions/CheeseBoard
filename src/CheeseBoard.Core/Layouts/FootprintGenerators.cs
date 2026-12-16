@@ -365,6 +365,104 @@ public static class FootprintGenerators
     }
 
     /// <summary>
+    /// A 16 mm panel pot with board pins, seen from its shaft: pins 1 to 3 in a row 5 mm apart, a dual's second track
+    /// (4 to 6) in a row behind. The shaft points up, for a board mounted behind the panel.
+    /// </summary>
+    public static Footprint PanelPot(int gangs)
+    {
+        var pads = ImmutableArray.CreateBuilder<Pad>(3 * gangs);
+        for (var i = 0; i < 3 * gangs; ++i)
+        {
+            pads.Add(Pad((i + 1).ToString(CultureInfo.InvariantCulture), 2 * (i % 3), 2 * (i / 3), i == 0, (i % 3 == 1) ? [i == 1 ? "W" : "W2"] : []));
+        }
+        var c = new Vec2(2, -3.6);
+        var r = MmToGrid(16) / 2;
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        art.Add(new RectArt(new(-0.6, -1.4), new(4.6, 0.4 + 2 * (gangs - 1)), "#6f4a2a", "#4b3019", 0.05, 0.1));
+        art.Add(new CircleArt(c, r, ArtColors.MetalTab, "#8a8d93", 0.06));
+        art.Add(new CircleArt(c, 1.2, "#a7abb2", "#7d8087", 0.05));
+        art.Add(new LineArt(new(c.X, c.Y - 1.1), c, 0.14, "#55585e"));
+        art.Add(new TextArt(new(2, -0.75), 0.5, "{value}", ArtColors.LightText, MaxLength: 4.6));
+        var body = new Rect2(new(c.X - r, c.Y - r), new(c.X + r, 0.4 + 2 * (gangs - 1)));
+        return new(gangs == 1 ? "pot-16mm" : "pot-16mm-dual", gangs == 1 ? "Panel pot 16 mm" : "Panel pot 16 mm, dual", "Potentiometers",
+            pads.MoveToImmutable(), body, art.ToImmutable(), "Pins 5 mm apart: two holes")
+        { Height = 25 };
+    }
+
+    /// <summary>A 5 mm light-dependent resistor, its leads one hole apart.</summary>
+    public static Footprint Ldr()
+    {
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        var r = MmToGrid(5) / 2;
+        var c = new Vec2(0.5, 0);
+        art.Add(new CircleArt(c, r, "#e9dfc8", "#a89a78", 0.05));
+        // The track winds across the face.
+        for (var i = 0; i < 4; ++i)
+        {
+            var y = -0.48 + 0.32 * i;
+            art.Add(new LineArt(new(0.05, y), new(0.95, y), 0.09, "#c0392b"));
+            if (i < 3) art.Add(new LineArt(new(i % 2 == 0 ? 0.95 : 0.05, y), new(i % 2 == 0 ? 0.95 : 0.05, y + 0.32), 0.09, "#c0392b"));
+        }
+        return new("ldr-5", "Light-dependent resistor, 5 mm", "Resistors", [Pad("1", 0, 0), Pad("2", 1, 0)], Rect2.FromCenter(c, 2 * r, 2 * r), art.ToImmutable());
+    }
+
+    /// <summary>
+    /// A DPDT or 3PDT foot or toggle switch, seen from its lever: a column of three lugs per pole (throw, common, throw),
+    /// 5 mm apart each way. Real lugs are flat: open the holes out, or solder short wires to them.
+    /// </summary>
+    public static Footprint ToggleSwitch(int poles)
+    {
+        var pads = ImmutableArray.CreateBuilder<Pad>(3 * poles);
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        var body = new Rect2(new(-1.2, -1.2), new(2 * poles - 0.8, 5.2));
+        art.Add(new RectArt(body.Min, body.Max, "#2b5fa8", "#1d4378", 0.05, 0.2));
+        for (var pole = 0; pole < poles; ++pole)
+        {
+            for (var lug = 0; lug < 3; ++lug)
+            {
+                var number = 3 * pole + lug + 1;
+                pads.Add(Pad(number.ToString(CultureInfo.InvariantCulture), 2 * pole, 2 * lug, number == 1));
+                art.Add(new RectArt(new(2 * pole - 0.36, 2 * lug - 0.2), new(2 * pole + 0.36, 2 * lug + 0.2), "#d8c27a", "#8a7a40", 0.04));
+            }
+        }
+        var c = body.Center;
+        art.Add(new CircleArt(c, 1.45, ArtColors.MetalTab, "#8a8d93", 0.05));
+        art.Add(new CircleArt(c, 0.95, "#dfe1e5", "#a5a8ae", 0.05));
+        return new($"switch-{poles}pdt", poles == 2 ? "DPDT switch" : "3PDT foot switch", "Switches", pads.MoveToImmutable(), body, art.ToImmutable(),
+            "Lugs rounded to the 2.54 mm grid: open the holes out, or solder wires to them")
+        { Height = 40 };
+    }
+
+    /// <summary>
+    /// A 12-way rotary switch, seen from its shaft: throws 1 to 12 clockwise round a circle and commons A to D inside it,
+    /// rounded to the nearest holes. The same body serves 1 pole of 12, 2 of 6, 3 of 4 and 4 of 3.
+    /// </summary>
+    public static Footprint RotarySwitch()
+    {
+        var pads = ImmutableArray.CreateBuilder<Pad>(16);
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        var r = MmToGrid(26) / 2;
+        art.Add(new CircleArt(new(0, 0), r, "#1f1f22", "#000000", 0.05));
+        for (var i = 0; i < 12; ++i)
+        {
+            var angle = -Math.PI / 2 + 2 * Math.PI * i / 12;
+            var hole = new Vec2(4 * Math.Cos(angle), 4 * Math.Sin(angle)).Round();
+            pads.Add(Pad((i + 1).ToString(CultureInfo.InvariantCulture), hole.X, hole.Y, i == 0));
+            art.Add(new CircleArt(hole, 0.2, "#c9a845"));
+        }
+        foreach (var (name, x, y) in new[] { ("A", 1, -1), ("B", 1, 1), ("C", -1, 1), ("D", -1, -1) })
+        {
+            pads.Add(Pad(name, x, y));
+            art.Add(new CircleArt(new(x, y), 0.2, "#c9a845"));
+        }
+        art.Add(new CircleArt(new(0, 0), 0.75, "#d9d5c6", "#9c9682", 0.05));
+        art.Add(new TextArt(new(0, 2.4), 0.5, "{ref}", ArtColors.LightText, MaxLength: 4));
+        return new("rotary-12", "Rotary switch, 12-way", "Switches", pads.MoveToImmutable(), Rect2.FromCenter(new(0, 0), 2 * r, 2 * r), art.ToImmutable(),
+            "Pins rounded to the 2.54 mm grid: drill out, or wire the switch to these holes")
+        { Height = 35 };
+    }
+
+    /// <summary>
     /// A 6×6 mm tactile push button. Its four legs fit 3 × 2 holes; legs 1 and 2 are internally connected pairs.
     /// </summary>
     public static Footprint TactileSwitch()

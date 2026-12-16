@@ -33,6 +33,9 @@ public sealed class RenderTests : IDisposable
     [InlineData("live", "Light")]
     [InlineData("currents", "Dark")]
     [InlineData("currents", "Light")]
+    [InlineData("inputs", "Dark")]
+    [InlineData("inputs", "Light")]
+    [InlineData("tremolo-live", "Dark")]
     public void Renders(string sample, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -43,6 +46,8 @@ public sealed class RenderTests : IDisposable
         viewModel.Document.Editor.Load(sample switch
         {
             "gallery" => SampleCircuits.Gallery(),
+            "inputs" => SampleCircuits.Inputs(),
+            "tremolo-live" => Example.All.Single(e => e.File == "tremolo.cheeseboard").Load(),
             "class-a" => SampleCircuits.ClassAStage(),
             "problems" => Broken(Example.All[0].Load()),
             "live" => Example.All.Single(e => e.File == "vibrato.cheeseboard").Load(),
@@ -54,6 +59,7 @@ public sealed class RenderTests : IDisposable
         canvas.ZoomToFit();
         if (sample == "live") RunLive(window, viewModel, canvas);
         if (sample == "currents") RunWithGenerator(window, viewModel);
+        if (sample is "inputs" or "tremolo-live") Operate(window, viewModel);
         var frame = window.CaptureRenderedFrame();
         Assert.NotNull(frame);
         if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is { Length: > 0 } dir)
@@ -85,6 +91,30 @@ public sealed class RenderTests : IDisposable
         window.FindControl<TabControl>("Ribbon")!.SelectedIndex = 1;
         var label = viewModel.Document.Editor.Project.Schematic.Labels.First(l => l.Name == "LFO");
         window.MouseMove(canvas.TranslatePoint(canvas.ToScreen(label.Position), window)!.Value, Avalonia.Input.RawInputModifiers.None);
+    }
+
+    // Runs the circuit and moves every control off its starting place.
+    private static void Operate(Window window, MainViewModel viewModel)
+    {
+        var sim = viewModel.Document.Simulation;
+        sim.IsRunning = true;
+        void Until(Func<bool> condition)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(30);
+            while (!condition())
+            {
+                Assert.True(DateTime.UtcNow < deadline, sim.Status);
+                Thread.Sleep(20);
+                sim.Poll();
+            }
+        }
+        Until(() => viewModel.Document.Editor.Frame is { WarmingUp: false } && sim.HasControls);
+        foreach (var control in sim.Controls) control.Position = 0.8;
+        foreach (var signal in sim.Signals) signal.Spec = signal.Spec with { Waveform = CheeseBoard.Core.Values.Waveform.Triangle, Amplitude = 2 };
+        var time = viewModel.Document.Editor.Frame!.Time;
+        Until(() => viewModel.Document.Editor.Frame!.Time > time);
+        window.FindControl<TabControl>("Ribbon")!.SelectedIndex = 1;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
     }
 
     // Runs the transistor stage with its signal source selected: current dots and the generator's settings.

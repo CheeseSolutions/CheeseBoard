@@ -192,7 +192,7 @@ public sealed class CircuitSimulationTests
         Assert.Contains("ground", e.Message, StringComparison.Ordinal);
     }
 
-    private static ComponentId Place(History history, Part part, string designator, string value, long xMm)
+    internal static ComponentId Place(History history, Part part, string designator, string value, long xMm)
     {
         var id = ComponentId.New();
         history.Do(SchematicEdits.AddComponent(part, new Transform(new Point(Units.FromMm(xMm), 0), Rotation.R0), id));
@@ -201,7 +201,7 @@ public sealed class CircuitSimulationTests
         return id;
     }
 
-    private static Point Pin(Project p, ComponentId id, string name)
+    internal static Point Pin(Project p, ComponentId id, string name)
     {
         var c = p.Schematic.Find(id)!;
         var number = p.PartOf(c).Symbol.Pins.Single(x => x.Name == name || x.Number == name).Number;
@@ -209,7 +209,7 @@ public sealed class CircuitSimulationTests
     }
 
     // Joins pins by a net label on each: no wires that could cross other pins.
-    private static void Connect(History history, string net, params (ComponentId Id, string Pin)[] pins)
+    internal static void Connect(History history, string net, params (ComponentId Id, string Pin)[] pins)
     {
         foreach (var (id, pin) in pins)
         {

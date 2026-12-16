@@ -3,12 +3,9 @@
 Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
 
 ## Pick up here (2026-12-15)
-**M0 to M4 are built: the maturity goal is met.** The user is testing the app; their findings come first. Since the
-polish pass: Listen (#32), JFETs that conduct (#33) and the EA Tremolo example (#34), which the user heard and found
-right. Next session: start on the remaining milestones (`docs/milestones.md`), **M4.5 (input devices, pot tapers
-first)** being the newest wish. The order after it is not confirmed; suggested to the user: the ngspice cross-check (the
-JFET bug showed that references made by our own simulator prove little), the simplified STEP export (M7), WAV input (M10),
-M6, then M5. Open:
+**M0 to M4 and M4.5 are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
+without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
+afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. Open:
 1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
    Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D); SIMULATE > Run (F5) on the schematic.
    Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
@@ -22,7 +19,6 @@ M6, then M5. Open:
 4. **Leftovers** (open boxes below): ngspice cross-check of the reference waveforms and netlists (ngspice was not
    installed); the canvas speed spike; KiCad netlist *import* (`KiCadNetlist.Parse` exists and is tested in Formats,
    but nothing in the app or CLI uses it yet); OpenGL 3D, only if the software view gets too slow.
-5. **The milestones** from M4.5 on, after the user confirms the order of M5 to M11 (`docs/milestones.md`).
 
 Known limits a tester may hit:
 - Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes, and
@@ -126,6 +122,14 @@ Known limits a tester may hit:
   act on); "Save changes?" is asked before the Open dialog, not after; the scope's voltage gutter may clip long
   labels; "Saved x" stays in the status bar until the next message; the 3D prepare time after an edit (0.5 s on the
   vibrato) could be cut by smoothing the board mesh once
+
+## M4.5: input devices
+- [x] Pot tapers from the value's letter (A, B, C), with a choice in the properties
+- [x] Trimmer, dual pot, DPDT, 3PDT foot switch, push buttons (NO, NC), rotary switches (1×12, 2×6, 3×4, 4×3), LDR and
+      NTC: symbols drawn in their position, footprints, 3D bodies, live control
+- [x] Signal sources change level, frequency and waveform while running (drag, wheel, Controls panel, properties)
+- [x] The EA Tremolo has its real pots; a test operates every input device there is during a run
+- Left: an LDR has no light source to follow (an LED beside it, as in an optocoupler)
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

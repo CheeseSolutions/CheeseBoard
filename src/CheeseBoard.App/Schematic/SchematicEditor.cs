@@ -140,11 +140,18 @@ public sealed partial class SchematicEditor : ObservableObject
     /// <summary>How far to drag for a pot's whole travel.</summary>
     private const long PotTravel = 16 * Units.SchematicGrid;
 
-    /// <summary>Turns a pot by <paramref name="delta"/> (or flips a switch: on if positive) while simulating; false if it is not one.</summary>
+    private ComponentId? _held;
+
+    /// <summary>
+    /// The wheel over an input device while simulating: turns a pot by <paramref name="delta"/>, puts a switch in its next
+    /// or previous position, changes a signal source's frequency. False if it is nothing the wheel operates.
+    /// </summary>
     public bool Turn(ComponentId component, double delta)
     {
         if (Frame is null || LiveControls?.Find(component) is not { } control) return false;
-        LiveControls.Operate(component, control.IsSwitch ? (delta > 0 ? 1 : 0) : Math.Clamp(control.Position + delta, 0, 1));
+        if (control.Device is not { } device) LiveControls.Tune(component, delta);
+        else if (device.Kind == InputKind.Button) return false;
+        else LiveControls.Operate(component, device.Step(control.Position, delta));
         return true;
     }
 
@@ -290,6 +297,11 @@ public sealed partial class SchematicEditor : ObservableObject
     {
         Cursor = world.Snap(Grid);
         _turning = null;
+        if (_held is { } held)
+        {
+            _held = null;
+            LiveControls?.Operate(held, 0);
+        }
         if (_dragging)
         {
             _dragging = false;
@@ -505,12 +517,25 @@ public sealed partial class SchematicEditor : ObservableObject
     private void PressSelect(Point world, long tolerance, EditorModifiers modifiers)
     {
         var hit = SchematicGeometry.HitTest(Project, world, tolerance);
-        // While simulating, a click flips a switch and a drag turns a pot; Ctrl+click selects them as usual.
+        // While simulating, a click flips a switch, a press holds a button and a drag turns a pot; Ctrl+click selects
+        // them as usual. A signal source is selected too: its settings are in the panel.
         if (Frame is not null && LiveControls is { } live && !modifiers.HasFlag(EditorModifiers.Control)
             && hit is ComponentHit operated && live.Find(operated.Id) is { } control)
         {
-            if (control.IsSwitch) live.Operate(operated.Id, control.Position >= 0.5 ? 0 : 1);
-            else _turning = (operated.Id, world.Y, control.Position);
+            switch (control.Device?.Kind)
+            {
+                case InputKind.Switch:
+                    live.Operate(operated.Id, control.Device.Next(control.Position));
+                    break;
+                case InputKind.Button:
+                    _held = operated.Id;
+                    live.Operate(operated.Id, 1);
+                    break;
+                default:
+                    if (control.Device is null) Selection = Selection.Empty.Add(operated.Id);
+                    _turning = (operated.Id, world.Y, control.Position);
+                    break;
+            }
             return;
         }
         var shift = modifiers.HasFlag(EditorModifiers.Shift);
@@ -629,12 +654,21 @@ public sealed partial class SchematicEditor : ObservableObject
     private void Invalidate() => Invalidated?.Invoke(this, EventArgs.Empty);
 }
 
-/// <summary>The running simulation's pots and switches, as the canvas operates them.</summary>
+/// <summary>An input device of the running simulation and where it is, or a signal source (no device) and its level.</summary>
+/// <param name="Position">0 to 1.</param>
+/// <param name="Device">The input device; null for a signal source.</param>
+/// <param name="Text">What it is set to, for the drawing.</param>
+public readonly record struct LiveControl(double Position, InputDevice? Device, string Text);
+
+/// <summary>The running simulation's input devices and signal sources, as the canvas operates them.</summary>
 public interface ILiveControls
 {
-    /// <summary>A pot's or switch's position (0 to 1) and whether it is a switch; null if it is neither.</summary>
-    (double Position, bool IsSwitch)? Find(ComponentId component);
+    /// <summary>What a component is set to; null if it is nothing to operate.</summary>
+    LiveControl? Find(ComponentId component);
 
-    /// <summary>Turns the pot or flips the switch.</summary>
+    /// <summary>Puts an input device in a position, or a signal source at a level (0 to 1).</summary>
     void Operate(ComponentId component, double position);
+
+    /// <summary>Moves a signal source's frequency by a part of its whole range.</summary>
+    void Tune(ComponentId component, double delta);
 }

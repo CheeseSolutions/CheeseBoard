@@ -24,6 +24,7 @@ public sealed class LayoutRenderTests : IDisposable
     [InlineData("unrouted", "Dark")]
     [InlineData("tube", "Dark")]
     [InlineData("vibrato", "Light")]
+    [InlineData("inputs", "Dark")]
     public void Renders(string scene, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -38,7 +39,7 @@ public sealed class LayoutRenderTests : IDisposable
             _ => "class-a-transistor.cheeseboard",
         };
         var document = viewModel.Document;
-        document.Editor.Load(Example.All.Single(e => e.File == file).Load());
+        document.Editor.Load(scene == "inputs" ? Schematic.SampleCircuits.Inputs() : Example.All.Single(e => e.File == file).Load());
         var layouts = document.Layouts;
         layouts.AddLayout();
         if (scene == "vibrato")
@@ -46,9 +47,14 @@ public sealed class LayoutRenderTests : IDisposable
             layouts.BoardColumns = 48;
             layouts.BoardRows = 32;
         }
+        if (scene == "inputs")
+        {
+            layouts.BoardColumns = 60;
+            layouts.BoardRows = 40;
+        }
         layouts.QuickPlace();
         Assert.Empty(layouts.Editor!.Analysis!.Unplaced);
-        if (scene != "unrouted")
+        if (scene is not ("unrouted" or "inputs"))
         {
             Pump(layouts.AutorouteAsync());
             Assert.True(layouts.Editor.Analysis!.IsDone, string.Join("\n", layouts.Editor.Analysis.Problems.Select(p => p.Message)));
@@ -80,6 +86,7 @@ public sealed class LayoutRenderTests : IDisposable
     [InlineData("class-a-transistor.cheeseboard", "Dark")]
     [InlineData("class-a-tube.cheeseboard", "Dark")]
     [InlineData("vibrato.cheeseboard", "Light")]
+    [InlineData("inputs", "Dark")]
     public void Renders_in_3d(string file, string theme)
     {
         var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
@@ -88,7 +95,14 @@ public sealed class LayoutRenderTests : IDisposable
         var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
         window.Show();
         var layouts = viewModel.Document.Layouts;
-        viewModel.Document.Editor.Load(Example.All.Single(e => e.File == file).Load());
+        viewModel.Document.Editor.Load(file == "inputs" ? Schematic.SampleCircuits.Inputs() : Example.All.Single(e => e.File == file).Load());
+        if (file == "inputs")
+        {
+            layouts.AddLayout();
+            layouts.BoardColumns = 60;
+            layouts.BoardRows = 40;
+            layouts.QuickPlace();
+        }
         layouts.Selected = layouts.Views[1];
         layouts.Show3D = true;
         Assert.NotNull(layouts.Scene);

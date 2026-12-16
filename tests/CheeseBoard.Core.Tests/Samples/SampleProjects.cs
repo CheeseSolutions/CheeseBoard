@@ -270,7 +270,9 @@ internal static class SampleProjects
         var c4 = s.Horizontal(BuiltInParts.ElectrolyticCapacitor(), "C4", 28, 16, "22u", "+");
         var q3 = s.Place(BuiltInParts.Jfet(pChannel: false), "Q3", 34, 20, "2N5457", mirrored: true);
         var c3 = s.Horizontal(BuiltInParts.Capacitor(), "C3", 28, 0, "470n", "1");
-        var volume = s.Place(BuiltInParts.Potentiometer(), "VOL", 34, 4, "100k", Rotation.R180, mirrored: true);
+        var volume = s.Place(BuiltInParts.Potentiometer(), "VOL", 34, 4, "A100k", Rotation.R180, mirrored: true);
+        // A log pot: this far round it passes about half.
+        s.Property(volume, "position", "0.8");
         var j1 = s.Place(BuiltInParts.Jack(), "J1", 52, 5, "", mirrored: true);
         s.Wire(s.Pin(q1, "S"), s.Pin(c2, "1"));
         s.Wire(s.Pin(c2, "2"), s.Pin(r5, "2"), s.Pin(q2, "B"));
@@ -288,9 +290,7 @@ internal static class SampleProjects
         var r13 = s.Vertical(BuiltInParts.Resistor(), "R13", 66, 30, "2M2", "1");
         var c6 = s.Horizontal(BuiltInParts.Capacitor(), "C6", 72, 12, "1u", "1");
         var r15 = s.Vertical(BuiltInParts.Resistor(), "R15", 80, 16, "1k", "1");
-        var speed = s.Place(BuiltInParts.Potentiometer(), "SPEED", 80, 24, "100k", Rotation.R180, mirrored: true);
-        // The real pot is reverse-log (C100k) and ours is linear: this is about where the real one is at half turn.
-        s.Property(speed, "position", "0.9");
+        var speed = s.Place(BuiltInParts.Potentiometer(), "SPEED", 80, 24, "C100k", Rotation.R180, mirrored: true);
         var c7 = s.Horizontal(BuiltInParts.Capacitor(), "C7", 88, 12, "1u", "1");
         var r14 = s.Vertical(BuiltInParts.Resistor(), "R14", 94, 16, "15k", "1");
         var c8 = s.Horizontal(BuiltInParts.Capacitor(), "C8", 100, 12, "1u", "1");

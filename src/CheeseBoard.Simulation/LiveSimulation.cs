@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Diagnostics;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Values;
 
 namespace CheeseBoard.Simulation;
 
@@ -28,7 +29,7 @@ public sealed record SimulationFrame(double Time, ImmutableDictionary<string, do
 /// <summary>
 /// A circuit simulated live (Falstad-style) on a thread of its own. It starts from power-on and runs a warm-up as fast
 /// as it can, so oscillators start and coupling capacitors settle, then paces simulated time to the wall clock times
-/// <see cref="Speed"/>, publishing a <see cref="Latest"/> frame many times a second. Pot and switch changes are queued
+/// <see cref="Speed"/>, publishing a <see cref="Latest"/> frame many times a second. Changes to pots, switches and signals are queued
 /// and applied between steps. A failure stops it and leaves the reason in <see cref="Error"/>.
 /// </summary>
 public sealed class LiveSimulation : IDisposable
@@ -38,7 +39,7 @@ public sealed class LiveSimulation : IDisposable
 
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(15);
 
-    private readonly ConcurrentQueue<(ComponentId Component, double Position)> _changes = new();
+    private readonly ConcurrentQueue<Action<CircuitSimulation>> _changes = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _running = new(true);
@@ -51,13 +52,15 @@ public sealed class LiveSimulation : IDisposable
     /// <param name="warmUp">Simulated seconds run as fast as possible after power-on.</param>
     /// <param name="positions">Pot and switch positions to apply from the start.</param>
     /// <param name="settings">The time step.</param>
+    /// <param name="signals">What signal sources play from the start, where it is not what the file says.</param>
     public LiveSimulation(Project project, double speed = 0.01, double warmUp = 0.3, IReadOnlyDictionary<ComponentId, double>? positions = null,
-        SimulationSettings? settings = null)
+        SimulationSettings? settings = null, IReadOnlyDictionary<ComponentId, SignalSpec>? signals = null)
     {
         _speed = speed;
         WarmUp = warmUp;
         var start = (settings ?? SimulationSettings.Default) with { PowerOn = true };
-        foreach (var (id, position) in positions ?? new Dictionary<ComponentId, double>()) _changes.Enqueue((id, position));
+        foreach (var (id, position) in positions ?? new Dictionary<ComponentId, double>()) SetPosition(id, position);
+        foreach (var (id, signal) in signals ?? new Dictionary<ComponentId, SignalSpec>()) SetSignal(id, signal);
         _thread = new Thread(() => Run(project, start)) { IsBackground = true, Name = "CheeseBoard simulation" };
         _thread.Start();
     }
@@ -97,8 +100,11 @@ public sealed class LiveSimulation : IDisposable
         }
     }
 
-    /// <summary>Turns a pot (0 to 1) or flips a switch (0 or 1); applied before the next step.</summary>
-    public void SetPosition(ComponentId component, double position) => _changes.Enqueue((component, position));
+    /// <summary>Operates an input device (0 to 1); applied before the next step.</summary>
+    public void SetPosition(ComponentId component, double position) => _changes.Enqueue(sim => sim.SetPosition(component, position));
+
+    /// <summary>Changes what a signal source plays; applied before the next step.</summary>
+    public void SetSignal(ComponentId component, SignalSpec signal) => _changes.Enqueue(sim => sim.SetSignal(component, signal));
 
     private void Run(Project project, SimulationSettings settings)
     {
@@ -170,7 +176,7 @@ public sealed class LiveSimulation : IDisposable
 
     private void ApplyChanges(CircuitSimulation sim)
     {
-        while (_changes.TryDequeue(out var change)) sim.SetPosition(change.Component, change.Position);
+        while (_changes.TryDequeue(out var change)) change(sim);
     }
 
     private WireCurrentModel? _wires;

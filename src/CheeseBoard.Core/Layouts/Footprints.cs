@@ -41,6 +41,9 @@ public static partial class Footprints
         To220(),
         .. new[] { 8, 14, 16 }.Select(n => Dip(n)),
         Potentiometer(),
+        PanelPot(1),
+        PanelPot(2),
+        Ldr(),
         TubeSocket(TubeBase.Noval),
         TubeSocket(TubeBase.Octal),
         Transformer(),
@@ -50,13 +53,17 @@ public static partial class Footprints
         WirePads(2),
         WirePads(3),
         TactileSwitch(),
+        ToggleSwitch(2),
+        ToggleSwitch(3),
+        RotarySwitch(),
     ];
 
     /// <summary>The footprint a component gets on a grid board unless the layout says otherwise.</summary>
     public static string DefaultFor(Part part, SchematicComponent component)
     {
         var value = component.Value.Trim().ToUpperInvariant();
-        var kind = (part.Spice ?? BuiltInParts.Find(part.Id)?.Spice)?.Kind;
+        var spice = part.Spice ?? BuiltInParts.Find(part.Id)?.Spice;
+        var kind = spice?.Kind;
         var pins = part.Symbol.Pins.Length;
         var id = part.Id.StartsWith(BuiltInParts.Prefix, StringComparison.Ordinal) ? part.Id[BuiltInParts.Prefix.Length..] : "";
         if (id.StartsWith("diode", StringComparison.Ordinal) || id.StartsWith("zener", StringComparison.Ordinal) || id.StartsWith("led", StringComparison.Ordinal))
@@ -73,7 +80,10 @@ public static partial class Footprints
         return kind switch
         {
             SpiceKind.Resistor => "axial-r-4",
+            SpiceKind.Potentiometer when spice!.MoreUnits.Length > 0 => "pot-16mm-dual",
             SpiceKind.Potentiometer => "trimpot-inline",
+            SpiceKind.LightResistor => "ldr-5",
+            SpiceKind.Thermistor => "radial-c-2-d5",
             SpiceKind.Capacitor when id.Contains("polarized", StringComparison.Ordinal) => ElectrolyticFor(component.Value),
             SpiceKind.Capacitor => ValueText.Parse(component.Value, Unit.Farad) is { } f && f < 1e-9 ? "radial-c-1-d4" : "radial-film-2-w7.2",
             SpiceKind.Inductor => "axial-r-4",
@@ -82,7 +92,10 @@ public static partial class Footprints
             SpiceKind.Bjt or SpiceKind.Jfet or SpiceKind.Mosfet =>
                 value.StartsWith("TIP", StringComparison.Ordinal) || value.StartsWith("IRF", StringComparison.Ordinal) || value.StartsWith("BD", StringComparison.Ordinal) ? "to220" : "to92",
             SpiceKind.VoltageSource or SpiceKind.SignalSource => "wires-2:+,-",
+            SpiceKind.Switch when spice!.Momentary => "tactile-6mm",
             SpiceKind.Switch when pins == 2 => "wires-2",
+            SpiceKind.Switch when spice!.Pins.Length > 3 => "rotary-12",
+            SpiceKind.Switch when spice!.MoreUnits.Length is 1 or 2 => spice.MoreUnits.Length == 1 ? "switch-2pdt" : "switch-3pdt",
             SpiceKind.Switch => "wires-3:1,C,3",
             SpiceKind.Subcircuit when part.ReferencePrefix == "V" =>
                 value is "6V6" or "6L6" or "EL34" or "KT88" or "6550" or "5881" or "6SN7" or "5AR4" ? "tube-octal" : "tube-noval",
@@ -134,6 +147,12 @@ public static partial class Footprints
             "to220" => To220(),
             "trimpot-inline" => Potentiometer(),
             "tactile-6mm" => TactileSwitch(),
+            "pot-16mm" => PanelPot(1),
+            "pot-16mm-dual" => PanelPot(2),
+            "ldr-5" => Ldr(),
+            "switch-2pdt" => ToggleSwitch(2),
+            "switch-3pdt" => ToggleSwitch(3),
+            "rotary-12" => RotarySwitch(),
             "crystal-hc49" => CrystalHc49(),
             "tube-noval" => TubeSocket(TubeBase.Noval),
             "tube-octal" => TubeSocket(TubeBase.Octal),

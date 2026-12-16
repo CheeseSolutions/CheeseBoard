@@ -25,7 +25,7 @@ public sealed partial class DocumentViewModel : ObservableObject
         Editor = new SchematicEditor(Project.Empty);
         Library = new PartLibraryViewModel(BuiltInParts.All);
         Simulation = new SimulationViewModel(Editor);
-        Listen = new ListenViewModel(Editor, () => Simulation.Positions);
+        Listen = new ListenViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
         Listen.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(ListenViewModel.Message) && Listen.Message is { } message) Message = message;
@@ -61,6 +61,8 @@ public sealed partial class DocumentViewModel : ObservableObject
                 OnPropertyChanged(nameof(SelectedValue));
                 OnPropertyChanged(nameof(SelectedPartName));
                 OnPropertyChanged(nameof(IsSignalSelected));
+                OnPropertyChanged(nameof(IsPotSelected));
+                OnPropertyChanged(nameof(SelectedTaper));
                 OnPropertyChanged(nameof(SignalWaveform));
                 OnPropertyChanged(nameof(SignalAmplitude));
                 OnPropertyChanged(nameof(SignalFrequency));
@@ -514,7 +516,23 @@ public sealed partial class DocumentViewModel : ObservableObject
 
     /// <summary>Whether the selection is a signal source: the panel then shows its generator settings.</summary>
     public bool IsSignalSelected => Editor.SelectedComponent is { } c
-        && (Editor.Project.FindPart(c.PartId)?.Spice ?? BuiltInParts.Find(c.PartId)?.Spice)?.Kind == SpiceKind.SignalSource;
+        && Editor.Project.SpiceOf(c)?.Kind == SpiceKind.SignalSource;
+
+    /// <summary>Whether the selection is a pot: the panel then offers its taper.</summary>
+    public bool IsPotSelected => Editor.SelectedComponent is { } c && Editor.Project.SpiceOf(c)?.Kind == SpiceKind.Potentiometer;
+
+    public IReadOnlyList<TaperChoice> Tapers { get; } =
+        [new("B: linear", PotTaper.Linear), new("A: logarithmic", PotTaper.Log), new("C: reverse logarithmic", PotTaper.ReverseLog)];
+
+    /// <summary>The selected pot's taper, kept as the letter of its value (A100k).</summary>
+    public TaperChoice? SelectedTaper
+    {
+        get => Tapers.First(t => t.Taper == (PotValue.TryParse(SelectedValue, out var pot) ? pot.Taper : PotTaper.Linear));
+        set
+        {
+            if (IsPotSelected && value is not null && value != SelectedTaper) SelectedValue = PotValue.WithTaper(SelectedValue, value.Taper);
+        }
+    }
 
     public IReadOnlyList<Waveform> Waveforms { get; } = [Waveform.Sine, Waveform.Square, Waveform.Triangle, Waveform.Dc];
 

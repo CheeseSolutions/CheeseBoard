@@ -1,6 +1,7 @@
 using System.Collections.Immutable;
 using CheeseBoard.Core.Connectivity;
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Values;
 
 namespace CheeseBoard.Simulation;
 
@@ -32,15 +33,17 @@ public static class AudioRenderer
     /// <param name="seconds">How much to record.</param>
     /// <param name="positions">Pot and switch positions (0 to 1); others stay as the file has them.</param>
     /// <param name="progress">Told the fraction done, 0 to 1, on the calling thread.</param>
+    /// <param name="signals">What signal sources play, where it is not what the file says.</param>
     /// <param name="cancel">Stops the render.</param>
     /// <exception cref="SimulationException">The circuit cannot be simulated, or the net is not part of it.</exception>
     /// <exception cref="OperationCanceledException">Cancelled.</exception>
     public static AudioRender Render(Project project, string net, double seconds, IReadOnlyDictionary<ComponentId, double>? positions = null,
-        Action<double>? progress = null, CancellationToken cancel = default)
+        Action<double>? progress = null, IReadOnlyDictionary<ComponentId, SignalSpec>? signals = null, CancellationToken cancel = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(seconds);
         using var sim = CircuitSimulation.Start(project, new SimulationSettings(PowerOn: true));
         foreach (var (id, position) in positions ?? ImmutableDictionary<ComponentId, double>.Empty) sim.SetPosition(id, position);
+        foreach (var (id, signal) in signals ?? ImmutableDictionary<ComponentId, SignalSpec>.Empty) sim.SetSignal(id, signal);
         if (double.IsNaN(sim.Voltage(net))) throw new SimulationException($"The net {net} has no voltage to listen to: no simulated part connects to it.");
 
         var total = WarmUp + seconds;

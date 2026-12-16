@@ -65,9 +65,9 @@ netlist. Not planned now: KiCad schematic/PCB import or export, a browser build,
 - The end-to-end goal test runs in CI: open the sample projects, check, simulate, export the netlists and 3D.
 - **Exit:** the maturity goal is met. Suggested: icon (`design-icon`), README, first preview release.
 
-## M4.5: Input devices
+## M4.5: Input devices (done)
 Every part a person operates on the real thing can be operated in the simulation (asked for by the user after the EA
-Tremolo, 2026-12-15). Built so far: linear pots and SPST/SPDT switches, on the drawing and in the Controls panel.
+Tremolo, 2026-12-15).
 - **Pot tapers:** linear (B), log (A) and reverse-log (C), set in the properties and read from values like `A100k`
   and `C100k`. The position stays the knob's rotation; the taper maps it to the resistance, the same in the live
   simulation, Listen and the SPICE export. Files without a taper stay linear.

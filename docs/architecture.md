@@ -105,6 +105,15 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   model library that the tests check. It exposes `AdvanceTo(t)`, `Voltage(net)` (by net name) and
   `SetPosition(component, 0..1)` for pots and switches while it runs (set on the running behaviours, whose
   parameters the reader cloned, then `Temperature()`). Branch currents come with current dots.
+- **Input devices** (`Core/Library/InputDevice`): whatever a person operates (pots with their tapers, switches of any
+  poles and throws, push buttons, an LDR, a thermistor) has a position from 0 to 1 and is, at each position, a handful of
+  resistors. The SPICE export writes them at the position the file has, the simulation sets them while it runs, and the
+  drawing (`BuiltInParts.ShapesAt`) and the Controls panel show them, all from that one place. A pot's taper is the
+  letter of its value (`A100k` log, `B100k` or none linear, `C100k` reverse log).
+- **Signal sources** are a waveform of our own in the running circuit (`LiveSignal`), not the netlist's SIN or PULSE: its
+  settings change without a restart, going on from the phase it is at and gliding to a new level over 1 ms.
+- The simulator's netlist ties whatever nothing connects to ground (an unused switch pole, an open secondary) there
+  through 1 TΩ, as SpiceSharp refuses a circuit with floating nodes; exported netlists do not have these.
 - It starts at the operating point, or **power-on** (every capacitor empty, `uic`): oscillators need that, since
   from an exact operating point nothing disturbs them. The supplies then come up over 1 ms: from a step, SpiceSharp
   finds no solution for some direct-coupled circuits.
@@ -132,7 +141,8 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   points (joined by lines), then a 10 Hz high-pass takes out the DC. The WAV is normalised; the peak in volts is shown
   beside it. The app plays it through the system (`SystemAudioPlayer`: PlaySound, afplay, or pw-play, paplay, aplay), so
   it ships no audio library.
-- Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes.
+- Changing the circuit restarts the engine from the new netlist, keeping the time base and the scopes. Edits that leave
+  it as it is (a layout, a saved position, a signal source's value) do not (`SimulationViewModel.TakeOver`).
 - An optional ngspice engine (AC/Bode, `.op`, sweeps) comes in M10. Until then, stored reference waveforms of the goal
   circuits (`tests/CheeseBoard.Simulation.Tests/References`) guard the simulation; they come from SpiceSharp and
   should be replaced by ngspice output when it is at hand.

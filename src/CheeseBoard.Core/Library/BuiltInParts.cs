@@ -9,7 +9,7 @@ namespace CheeseBoard.Core.Library;
 /// The parts that ship with CheeseBoard, generated in code. Pin numbers follow KiCad conventions so that they map onto
 /// footprint pads (M3) and SPICE model nodes (M2). Drawing units are 100 mil (<see cref="SymbolBuilder"/>).
 /// </summary>
-public static class BuiltInParts
+public static partial class BuiltInParts
 {
     /// <summary>The id prefix of built-in parts.</summary>
     public const string Prefix = "cb:";
@@ -17,11 +17,14 @@ public static class BuiltInParts
     /// <summary>Every built-in part, in library order.</summary>
     public static ImmutableArray<Part> All { get; } =
     [
-        Resistor(), Potentiometer(), Capacitor(), ElectrolyticCapacitor(), Inductor(), Transformer(),
+        Resistor(), Potentiometer(), DualPotentiometer(), Trimmer(), Capacitor(), ElectrolyticCapacitor(), Inductor(), Transformer(), LightResistor(), Thermistor(),
         Diode(DiodeKind.Rectifier), Diode(DiodeKind.Zener), Diode(DiodeKind.Led),
         Bjt(pnp: false), Bjt(pnp: true), Jfet(pChannel: false), Jfet(pChannel: true), Mosfet(),
         OpAmp(), DualOpAmp(), Triode(), Pentode(),
-        VoltageSource(), Battery(), SignalSource(), Switch(), SwitchSpdt(), Jack(), Speaker(),
+        VoltageSource(), Battery(), SignalSource(),
+        Switch(), SwitchSpdt(), SwitchDpdt(), FootSwitch(), PushButton(normallyClosed: false), PushButton(normallyClosed: true),
+        .. RotarySizes.Select(r => RotarySwitch(r.Poles, r.Throws)),
+        Jack(), Speaker(),
     ];
 
     /// <summary>A built-in part by id, or null.</summary>
@@ -42,17 +45,6 @@ public static class BuiltInParts
             .Build(-0.4, -1.2, 0.4, 1.2),
         Unit.Ohm, "10k")
     { Spice = new(SpiceKind.Resistor, ["1", "2"]), Keywords = ["resistor", "R"] };
-
-    /// <summary>A potentiometer: track 1–3, wiper 2 (at 1 the resistance from the wiper to 1 is zero).</summary>
-    public static Part Potentiometer() => new(
-        Prefix + "potentiometer", "Potentiometer", "Passives", "RV",
-        new SymbolBuilder()
-            .Pin("1", "1", 0, -2, 0, 1, 0.8).Pin("2", "W", 2, 0, -1, 0, 1).Pin("3", "3", 0, 2, 0, -1, 0.8)
-            .Rect(-0.4, -1.2, 0.4, 1.2)
-            .Arrow(1, 0, 0.42, 0)
-            .Build(-0.4, -1.2, 1, 1.2),
-        Unit.Ohm, "100k")
-    { Spice = new(SpiceKind.Potentiometer, ["1", "W", "3"]), Keywords = ["potentiometer", "pot", "trimmer", "volume"] };
 
     public static Part Capacitor() => new(
         Prefix + "capacitor", "Capacitor", "Passives", "C",
@@ -288,27 +280,6 @@ public static class BuiltInParts
         return new(Prefix + "signal", "Signal source", "Sources", "V", b.Build(-1, -1, 1, 1), Unit.None, "sine 100mV 1kHz")
         { Spice = new(SpiceKind.SignalSource, ["+", "-"]), Keywords = ["signal", "generator", "sine", "input", "ac"] };
     }
-
-    public static Part Switch() => new(
-        Prefix + "switch", "Switch (SPST)", "Switches", "SW",
-        new SymbolBuilder()
-            .Pin("1", "1", -2, 0, 1, 0, 1.2).Pin("2", "2", 2, 0, -1, 0, 1.2)
-            .Circle(-0.65, 0, 0.15).Circle(0.65, 0, 0.15)
-            .Line(-0.55, -0.08, 0.6, -0.6)
-            .Build(-0.8, -0.7, 0.8, 0.2),
-        Unit.None, "")
-    { Spice = new(SpiceKind.Switch, ["1", "2"]), Keywords = ["switch", "spst", "toggle"] };
-
-    /// <summary>A changeover switch: common 2, throws 1 and 3.</summary>
-    public static Part SwitchSpdt() => new(
-        Prefix + "switch-spdt", "Switch (SPDT)", "Switches", "SW",
-        new SymbolBuilder()
-            .Pin("2", "C", -2, 0, 1, 0, 1.2).Pin("1", "1", 2, -1, -1, 0, 1.2).Pin("3", "3", 2, 1, -1, 0, 1.2)
-            .Circle(-0.65, 0, 0.15).Circle(0.65, -1, 0.15).Circle(0.65, 1, 0.15)
-            .Line(-0.55, -0.08, 0.6, -0.85)
-            .Build(-0.8, -1.2, 0.8, 1.2),
-        Unit.None, "")
-    { Spice = new(SpiceKind.Switch, ["C", "1", "3"]), Keywords = ["switch", "spdt", "toggle", "changeover"] };
 
     /// <summary>A mono jack: tip 1, sleeve 2.</summary>
     public static Part Jack() => new(

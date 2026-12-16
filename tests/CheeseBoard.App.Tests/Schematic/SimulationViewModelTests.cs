@@ -116,6 +116,79 @@ public sealed class SimulationViewModelTests
     }
 
     [Fact]
+    public void On_the_drawing_a_press_holds_a_button_and_a_click_steps_a_rotary_switch()
+    {
+        var editor = new SchematicEditor(SampleCircuits.Inputs());
+        using var sim = new SimulationViewModel(editor);
+        sim.IsRunning = true;
+        PollUntil(sim, () => sim.Controls.Count > 0 && editor.Frame is not null);
+        var tolerance = CheeseBoard.Core.Geometry.Units.FromMm(0.5);
+        CheeseBoard.Core.Documents.SchematicComponent Find(string part) => editor.Project.Schematic.Components.Single(c => c.PartId == $"cb:{part}");
+        ControlItem Control(string part) => sim.Controls.Single(c => c.Component == Find(part).Id);
+
+        var button = Find("button").Placement.Offset;
+        editor.PointerPressed(button, tolerance, EditorModifiers.None);
+        Assert.Equal(1, Control("button").Position);
+        editor.PointerReleased(button);
+        Assert.Equal(0, Control("button").Position);
+        Assert.False(editor.Turn(Find("button").Id, 0.05));
+
+        var rotary = Find("switch-rotary-3x4").Placement.Offset;
+        for (var i = 0; i < 2; ++i)
+        {
+            editor.PointerPressed(rotary, tolerance, EditorModifiers.None);
+            editor.PointerReleased(rotary);
+        }
+        Assert.Equal("3", Control("switch-rotary-3x4").Readout);
+        Assert.True(editor.Turn(Find("switch-rotary-3x4").Id, -0.05));
+        Assert.Equal("2", Control("switch-rotary-3x4").Readout);
+
+        // Saved, the rotary stays there; the button has nothing to save.
+        sim.SavePositions();
+        Assert.Equal("2", Find("switch-rotary-3x4").Properties["position"]);
+        Assert.False(Find("button").Properties.ContainsKey("position"));
+    }
+
+    [Fact]
+    public void A_signal_source_is_played_live_on_the_drawing_and_in_the_properties_without_a_restart()
+    {
+        var editor = new SchematicEditor(Example.All.Single(e => e.File == "class-a-transistor.cheeseboard").Load());
+        using var sim = new SimulationViewModel(editor);
+        sim.IsRunning = true;
+        PollUntil(sim, () => sim.Signals.Count > 0 && editor.Frame is { WarmingUp: false });
+        var source = editor.Project.Schematic.Components.Single(c => c.Designator == "V1");
+        var signal = Assert.Single(sim.Signals);
+        var before = signal.Spec;
+
+        // The wheel tunes it; a drag makes it louder, and it stays selected for its settings.
+        Assert.True(editor.Turn(source.Id, 0.05));
+        Assert.True(signal.Spec.Frequency > before.Frequency);
+        editor.PointerPressed(source.Placement.Offset, CheeseBoard.Core.Geometry.Units.FromMm(0.5), EditorModifiers.None);
+        editor.PointerMoved(source.Placement.Offset - new CheeseBoard.Core.Geometry.Point(0, 2 * CheeseBoard.Core.Geometry.Units.SchematicGrid));
+        editor.PointerReleased(source.Placement.Offset);
+        Assert.True(signal.Spec.Amplitude > before.Amplitude);
+        Assert.Contains(source.Id, editor.Selection.Components);
+        Assert.Equal(signal.Spec, sim.SignalSettings[source.Id]);
+
+        // Typing a value, adding a layout: the same run goes on.
+        var time = editor.Frame!.Time;
+        Assert.True(editor.History.Do(SchematicEdits.SetValue(source.Id, "square 20mV 200Hz")));
+        sim.Poll();
+        Assert.Equal(new(CheeseBoard.Core.Values.Waveform.Square, 0.02, 200), signal.Spec);
+        Assert.Empty(sim.SignalSettings);
+        Assert.True(editor.History.Do(new Edit("Add a layout", p => p with { Layouts = [] })));
+        Thread.Sleep(400);
+        sim.Poll();
+        Assert.True(editor.Frame is not null, sim.Status);
+        Assert.True(editor.Frame.Time >= time);
+        Assert.Same(signal, Assert.Single(sim.Signals));
+
+        signal.Waveform = CheeseBoard.Core.Values.Waveform.Sine;
+        sim.SavePositions();
+        Assert.Equal("sine 20mV 200Hz", editor.Project.Schematic.Find(source.Id)!.Value);
+    }
+
+    [Fact]
     public void Save_positions_writes_them_into_the_file_as_one_edit_without_a_restart()
     {
         var editor = new SchematicEditor(Example.All.Single(e => e.File == "vibrato.cheeseboard").Load());
