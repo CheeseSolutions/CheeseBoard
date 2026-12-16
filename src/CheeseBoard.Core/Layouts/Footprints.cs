@@ -14,6 +14,12 @@ namespace CheeseBoard.Core.Layouts;
 /// </summary>
 public static partial class Footprints
 {
+    /// <summary>The ids of footprints that are holes for an off-board part's wires start with this.</summary>
+    public const string WiresPrefix = "wires-";
+
+    /// <summary>The ids of parts laid down on the board end with this.</summary>
+    public const string LyingSuffix = "-lying";
+
     private static readonly ConcurrentDictionary<string, Footprint?> Cache = new(StringComparer.Ordinal);
 
     /// <summary>The footprint with an id, or null if no generator makes it.</summary>
@@ -43,16 +49,20 @@ public static partial class Footprints
         Radial(2, 13, RadialKind.Electrolytic),
         Radial(3, 16, RadialKind.Electrolytic),
         Radial(3, 18, RadialKind.Electrolytic),
+        .. new[] { (1, 5), (1, 6.3), (2, 8), (2, 10), (2, 13), (3, 16) }.Select(x => ElectrolyticLying(x.Item1, x.Item2)),
         Led(3),
         Led(5),
         To92(),
         To220(),
+        To220Lying(),
         To126(),
         Bridge(),
         .. new[] { 8, 14, 16 }.Select(n => Dip(n)),
         Potentiometer(),
         PanelPot(1),
         PanelPot(2),
+        PanelPotStanding(1),
+        PanelPotStanding(2),
         Ldr(),
         TubeSocket(TubeBase.Noval),
         TubeSocket(TubeBase.Octal),
@@ -63,6 +73,7 @@ public static partial class Footprints
         WirePads(2),
         WirePads(3),
         TactileSwitch(),
+        ToggleSwitch(1),
         ToggleSwitch(2),
         ToggleSwitch(3),
         RotarySwitch(),
@@ -74,10 +85,18 @@ public static partial class Footprints
         var id = DefaultFor(part, component);
         if (board != LayoutKind.Breadboard || Find(id) is not { } footprint || Breadboard.Fits(footprint)) return id;
         // It stands beside the breadboard, on wires.
-        var pins = part.Symbol.Pins;
-        var names = pins.Select(p => p.Name).Distinct().Count() == pins.Length && pins.All(p => p.Name.Length > 0 && !p.Name.AsSpan().ContainsAny(',', ':'))
-            ? pins.Select(p => p.Name) : pins.Select(p => p.Number);
-        return $"wires-{pins.Length}:{string.Join(',', names)}";
+        return OffBoardFor(part, component);
+    }
+
+    /// <summary>The footprint of a component that is not on the board: a hole for each of its wires, named like its pins.</summary>
+    public static string OffBoardFor(Part part, SchematicComponent component)
+    {
+        if (DefaultFor(part, component) is var usual && usual.StartsWith(WiresPrefix, StringComparison.Ordinal)) return usual;
+        var pins = part.Symbol.Pins.OrderBy(p => int.TryParse(p.Number, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : int.MaxValue).ToList();
+        // Names go with pins numbered from 1 on; else the numbers have to tell them apart.
+        var numbered = pins.Select((p, i) => p.Number == (i + 1).ToString(CultureInfo.InvariantCulture)).All(ok => ok);
+        var named = numbered && pins.Select(p => p.Name).Distinct().Count() == pins.Count && pins.All(p => p.Name.Length > 0 && !p.Name.AsSpan().ContainsAny(',', ':'));
+        return $"{WiresPrefix}{pins.Count}:{string.Join(',', pins.Select(p => named ? p.Name : p.Number))}";
     }
 
     /// <summary>The footprint a component gets by itself, whatever the board.</summary>
@@ -184,6 +203,7 @@ public static partial class Footprints
             return AxialStanding(I(m, 2), kind);
         }
         if ((m = AxialDiode().Match(id)).Success) return Axial(I(m, 2), m.Groups[1].Value == "dg" ? AxialKind.GlassDiode : AxialKind.Diode, D(m, 3), D(m, 4));
+        if ((m = LyingId().Match(id)).Success) return ElectrolyticLying(I(m, 1), D(m, 2));
         if ((m = RadialId().Match(id)).Success)
         {
             var kind = m.Groups[1].Value switch { "cp" => RadialKind.Electrolytic, "c" => RadialKind.Ceramic, _ => RadialKind.Film };
@@ -204,13 +224,17 @@ public static partial class Footprints
         {
             "to92" => To92(),
             "to220" => To220(),
+            "to220-lying" => To220Lying(),
             "to126" => To126(),
             "bridge-kbp" => Bridge(),
             "trimpot-inline" => Potentiometer(),
             "tactile-6mm" => TactileSwitch(),
             "pot-16mm" => PanelPot(1),
             "pot-16mm-dual" => PanelPot(2),
+            "pot-16mm-standing" => PanelPotStanding(1),
+            "pot-16mm-dual-standing" => PanelPotStanding(2),
             "ldr-5" => Ldr(),
+            "switch-1pdt" => ToggleSwitch(1),
             "switch-2pdt" => ToggleSwitch(2),
             "switch-3pdt" => ToggleSwitch(3),
             "rotary-12" => RotarySwitch(),
@@ -236,6 +260,9 @@ public static partial class Footprints
 
     [GeneratedRegex(@"^radial-(cp|c|film)-(\d{1,2})-[dw]([\d.]+)(?:x([\d.]+))?$")]
     private static partial Regex RadialId();
+
+    [GeneratedRegex(@"^radial-cp-(\d{1,2})-d([\d.]+)-lying$")]
+    private static partial Regex LyingId();
 
     [GeneratedRegex("^BD(13[5-9]|140|23[3-8])")]
     private static partial Regex SmallBd();

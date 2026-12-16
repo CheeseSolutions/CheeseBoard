@@ -36,6 +36,28 @@ public sealed record Footprint(string Id, string Name, string Category, Immutabl
 {
     public double Height { get; init; } = 5;
 
+    /// <summary>The side that faces out over the board's edge (a pot's shaft), as a step in the footprint's frame; null if none does.</summary>
+    public GridPoint? Front { get; init; }
+
+    /// <summary>What sticks out over the board in front of the body, above it (a shaft): best kept free.</summary>
+    public Rect2? Overhang { get; init; }
+
+    /// <summary>Whether a part is in the way of a shaft over it: taller than what fits under it, or a wire, which goes up.</summary>
+    public bool BlocksShaft => IsWires || Height > 5.5;
+
+    /// <summary>Whether these are the holes for an off-board part's wires: each can be anywhere (<see cref="BoardPlacement.Leads"/>).</summary>
+    public bool IsWires => Id.StartsWith(Footprints.WiresPrefix, StringComparison.Ordinal);
+
+    /// <summary>The space taken, piece by piece: <see cref="Body"/>, or a spot round each of an off-board part's wires.</summary>
+    public ImmutableArray<Rect2> Bodies => IsWires ? [.. Pads.Select(p => Rect2.FromCenter(p.Offset, 0.8, 0.8))] : [Body];
+
+    /// <summary>The space other parts keep clear of, piece by piece: <see cref="Bounds"/>, or a spot round each wire.</summary>
+    public ImmutableArray<Rect2> Spaces => IsWires ? Bodies : [Bounds];
+
+    /// <summary>The footprint as placed: an off-board part's wires at their own holes.</summary>
+    public Footprint At(BoardPlacement placement) =>
+        IsWires && (placement.Leads ?? []) is var leads && leads.Length == Pads.Length - 1 ? FootprintGenerators.Spread(this, [GridPoint.Zero, .. leads]) : this;
+
     /// <summary>The pads a symbol pin goes to: by pad name first (the pin number), else by alias (the pin name).</summary>
     public IReadOnlyList<Pad> PadsFor(string pinNumber, string? pinName = null)
     {

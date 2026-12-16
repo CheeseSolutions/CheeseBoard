@@ -15,6 +15,12 @@ public sealed record PlacedPart(SchematicComponent Component, Part Part, Footpri
 {
     public Rect2 Body => Placement.Apply(Footprint.Body);
 
+    /// <summary>The space it takes, piece by piece (<see cref="Footprint.Bodies"/>).</summary>
+    public IEnumerable<Rect2> Bodies => Footprint.Bodies.Select(Placement.Apply);
+
+    /// <summary>The space other parts keep clear of, piece by piece (<see cref="Footprint.Spaces"/>).</summary>
+    public IEnumerable<Rect2> Spaces => Footprint.Spaces.Select(Placement.Apply);
+
     public IEnumerable<PlacedPad> Pads => Footprint.Pads.Select(p => new PlacedPad(Component.Id, Component.Designator, p, Placement.Apply(p.Offset)));
 }
 
@@ -117,7 +123,7 @@ public sealed class BoardAnalysis
         foreach (var lp in layout.Parts)
         {
             if (lp.Placement is not { } placement || project.Schematic.Find(lp.Component) is not { } c || project.FindPart(c.PartId) is not { } part) continue;
-            if (FootprintOf(project, layout, c) is { } footprint) yield return new(c, part, footprint, placement, lp.Locked);
+            if (FootprintOf(project, layout, c) is { } footprint) yield return new(c, part, footprint.At(placement), placement, lp.Locked);
         }
     }
 
@@ -189,9 +195,22 @@ public sealed class BoardAnalysis
         {
             for (var j = i + 1; j < placed.Count; ++j)
             {
-                if (!placed[i].Body.Overlaps(placed[j].Body, 0.05)) continue;
-                var centre = (placed[i].Body.Center + placed[j].Body.Center) / 2;
-                Add(Severity.Warning, "DRC003", $"{placed[i].Component.Designator} and {placed[j].Component.Designator} overlap", [centre.Round()], placed[i].Component.Id);
+                foreach (var (a, b) in placed[i].Bodies.SelectMany(a => placed[j].Bodies, (a, b) => (a, b)).Where(x => x.a.Overlaps(x.b, 0.05)).Take(1))
+                {
+                    Add(Severity.Warning, "DRC003", $"{placed[i].Component.Designator} and {placed[j].Component.Designator} overlap", [((a.Center + b.Center) / 2).Round()], placed[i].Component.Id);
+                }
+                InFront(placed[i], placed[j]);
+                InFront(placed[j], placed[i]);
+            }
+        }
+
+        // A pot's shaft goes out over the board: what stands there is in its way.
+        void InFront(PlacedPart part, PlacedPart other)
+        {
+            if (part.Footprint.Overhang is not { } shaft || !other.Footprint.BlocksShaft) return;
+            foreach (var body in other.Bodies.Where(b => b.Overlaps(part.Placement.Apply(shaft), 0.05)).Take(1))
+            {
+                Add(Severity.Warning, "DRC003", $"{other.Component.Designator} is in the way of {part.Component.Designator}'s shaft", [body.Center.Round()], other.Component.Id);
             }
         }
 
@@ -203,7 +222,7 @@ public sealed class BoardAnalysis
             foreach (var part in placed)
             {
                 if (part.Pads.Any(pad => drilled.Contains(pad.Hole))) Add(Severity.Error, "DRC017", $"{part.Component.Designator} has a lead where {name} is", [screw.At], part.Component.Id, screw.Id);
-                else if (screw.IsUnder(part.Placement.Apply(part.Footprint.Bounds))) Add(Severity.Warning, "DRC017", $"{part.Component.Designator} is in the way of the screw in {name}", [screw.At], part.Component.Id, screw.Id);
+                else if (part.Spaces.Any(screw.IsUnder)) Add(Severity.Warning, "DRC017", $"{part.Component.Designator} is in the way of the screw in {name}", [screw.At], part.Component.Id, screw.Id);
             }
             foreach (var wire in layout.Wires)
             {

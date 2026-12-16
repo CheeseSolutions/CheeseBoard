@@ -260,9 +260,8 @@ public static class Autorouter
                 _baseOwner[Index(hole)] = Blocked;
             }
             // A jumper cannot end under a part: the hole is covered.
-            foreach (var part in analysis.Placed)
+            foreach (var body in analysis.Placed.SelectMany(part => part.Bodies))
             {
-                var body = part.Body;
                 for (var y = Math.Max(0, (int)Math.Ceiling(body.Min.Y)); y <= Math.Min(_rows - 1, (int)Math.Floor(body.Max.Y)); ++y)
                 {
                     for (var x = Math.Max(0, (int)Math.Ceiling(body.Min.X)); x <= Math.Min(_cols - 1, (int)Math.Floor(body.Max.X)); ++x)

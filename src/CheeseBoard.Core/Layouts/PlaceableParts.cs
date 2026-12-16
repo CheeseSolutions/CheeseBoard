@@ -12,13 +12,19 @@ internal sealed record PlaceablePart(ComponentId Component, string Designator, F
     /// <summary>The body and pads at a placement, in board holes.</summary>
     public Rect2 BoundsAt(BoardPlacement placement) => placement.Apply(Footprint.Bounds);
 
+    /// <summary>Which of an off-board part's wires this is (<see cref="PlaceableParts.Split"/>); null for a whole part.</summary>
+    public int? Lead { get; init; }
+
     /// <summary>The holes under the body at a placement (not just at its edge): nothing else goes in them.</summary>
     public IEnumerable<GridPoint> Covered(BoardPlacement placement)
     {
-        var body = placement.Apply(Footprint.Body);
-        for (var y = (int)Math.Floor(body.Min.Y) + 1; y < body.Max.Y; ++y)
+        foreach (var piece in Footprint.Bodies)
         {
-            for (var x = (int)Math.Floor(body.Min.X) + 1; x < body.Max.X; ++x) yield return new(x, y);
+            var body = placement.Apply(piece);
+            for (var y = (int)Math.Floor(body.Min.Y) + 1; y < body.Max.Y; ++y)
+            {
+                for (var x = (int)Math.Floor(body.Min.X) + 1; x < body.Max.X; ++x) yield return new(x, y);
+            }
         }
     }
 }
@@ -45,7 +51,52 @@ internal static class PlaceableParts
                 foreach (var pad in footprint.PadsFor(pin.Number, pin.Name)) byPad.TryAdd(pad.Name, net);
             }
             var lp = layout.Find(c.Id);
+            if (lp?.Placement is { } at) footprint = footprint.At(at);
             result.Add(new(c.Id, c.Designator, footprint, [.. footprint.Pads.Select(p => byPad.GetValueOrDefault(p.Name))], lp?.Placement, lp?.Locked ?? false));
+        }
+        return result;
+    }
+
+    /// <summary>What each hole between two wires of one off-board part costs: a little, so that they stay together where it makes no difference.</summary>
+    public const double SiblingCost = 0.15;
+
+    /// <summary>What a part in the way of a shaft costs.</summary>
+    public const double BlockedShaftCost = 40;
+
+    /// <summary>What each hole between a part's front and the edge costs: behind a panel it has to be right there.</summary>
+    public const double FrontCost = 12;
+
+    /// <summary>How far a part is from the edge its front faces.</summary>
+    public static double ToEdge(Rect2 part, Rect2 area, GridPoint front) =>
+        front.X < 0 ? part.Min.X - area.Min.X : front.X > 0 ? area.Max.X - part.Max.X : front.Y < 0 ? part.Min.Y - area.Min.Y : area.Max.Y - part.Max.Y;
+
+    /// <summary>The parts with each wire of the off-board ones a part of its own, for it can go anywhere.</summary>
+    public static List<PlaceablePart> Split(IEnumerable<PlaceablePart> parts) =>
+    [
+        .. parts.SelectMany(part => !part.Footprint.IsWires || part.Footprint.Pads.Length < 2 ? [part] : part.Footprint.Pads.Select((pad, i) =>
+            new PlaceablePart(part.Component, part.Designator, FootprintGenerators.WirePads(1), [part.PadNets[i]],
+                part.Placement is { } at ? new BoardPlacement(at.Apply(pad.Offset)) : null, part.Locked) { Lead = i })),
+    ];
+
+    /// <summary>The whole parts' placements from those of the <see cref="Split"/> ones; a part that misses a wire has none.</summary>
+    public static Dictionary<ComponentId, BoardPlacement> Join(IReadOnlyList<PlaceablePart> parts, Func<int, BoardPlacement?> placement)
+    {
+        var result = new Dictionary<ComponentId, BoardPlacement>();
+        for (var i = 0; i < parts.Count; ++i)
+        {
+            if (parts[i].Lead is null)
+            {
+                if (placement(i) is { } at) result[parts[i].Component] = at;
+                continue;
+            }
+            if (parts[i].Lead != 0) continue;
+            var holes = new List<GridPoint>();
+            var count = 0;
+            for (var k = i; k < parts.Count && parts[k].Lead is not null && parts[k].Component == parts[i].Component; ++k, ++count)
+            {
+                if (placement(k) is { } at) holes.Add(at.Position);
+            }
+            if (holes.Count == count) result[parts[i].Component] = BoardPlacement.OfWires(holes);
         }
         return result;
     }

@@ -40,6 +40,8 @@ public sealed partial class LayoutEditor : ObservableObject
     private GridPoint _dragOrigin;
     private GridPoint _dragApplied;
     private bool _dragging;
+    // The wire of an off-board part in hand: it moves alone.
+    private (ComponentId Part, int Lead)? _dragLead;
 
     public LayoutEditor(SchematicEditor schematic, ElementId layoutId)
     {
@@ -173,6 +175,12 @@ public sealed partial class LayoutEditor : ObservableObject
 
     public Rotation PlacingRotation { get; private set; }
 
+    /// <summary>The holes chosen so far for the wires of the off-board part being placed.</summary>
+    public ImmutableArray<GridPoint> PlacingHoles { get; private set; } = [];
+
+    // The footprint of the part being placed.
+    private Footprint? PlacingFootprint => Placing is { } id && Layout is { } layout && Project.Schematic.Find(id) is { } c ? BoardAnalysis.FootprintOf(Project, layout, c) : null;
+
     /// <summary>The trace being drawn: its holes so far (the first is where it started).</summary>
     public ImmutableArray<GridPoint> TracePath { get; private set; } = [];
 
@@ -243,8 +251,10 @@ public sealed partial class LayoutEditor : ObservableObject
         TrackPath = [];
         JumperStart = null;
         Placing = null;
+        PlacingHoles = [];
         RubberBand = null;
         _dragging = false;
+        _dragLead = null;
         if (Tool == LayoutTool.Place) Tool = LayoutTool.Select;
         UpdateHint();
         Invalidate();
@@ -261,8 +271,21 @@ public sealed partial class LayoutEditor : ObservableObject
                 PressSelect(at, modifiers);
                 break;
             case LayoutTool.Place when Placing is { } component:
-                Schematic.Do(LayoutEdits.Place(layout.Id, component, new BoardPlacement(Cursor, PlacingRotation)));
+                var placement = new BoardPlacement(Cursor, PlacingRotation);
+                if (PlacingFootprint is { IsWires: true } wires)
+                {
+                    if (PlacingHoles.Contains(Cursor)) break;
+                    PlacingHoles = PlacingHoles.Add(Cursor);
+                    if (PlacingHoles.Length < wires.Pads.Length)
+                    {
+                        UpdateHint();
+                        break;
+                    }
+                    placement = BoardPlacement.OfWires(PlacingHoles);
+                }
+                Schematic.Do(LayoutEdits.Place(layout.Id, component, placement));
                 Placing = null;
+                PlacingHoles = [];
                 Tool = LayoutTool.Select;
                 Select([component], [], add: false);
                 UpdateHint();
@@ -303,7 +326,11 @@ public sealed partial class LayoutEditor : ObservableObject
     public void PointerMoved(Vec2 at)
     {
         Track(at);
-        if (_dragging && Layout is { } layout)
+        if (_dragging && _dragLead is var (part, lead) && Layout is { } board)
+        {
+            if (board.HasHole(Cursor)) Schematic.Do(LayoutEdits.MoveLead(board.Id, part, lead, Cursor));
+        }
+        else if (_dragging && Layout is { } layout)
         {
             var delta = Cursor - _dragOrigin - _dragApplied;
             if (delta != GridPoint.Zero && Schematic.Do(LayoutEdits.Move(layout.Id, SelectedParts, SelectedWires, delta))) _dragApplied += delta;
@@ -318,12 +345,13 @@ public sealed partial class LayoutEditor : ObservableObject
         if (_dragging)
         {
             _dragging = false;
+            _dragLead = null;
             Schematic.History.Seal();
         }
         if (RubberBand is { } band && Analysis is { } analysis && Layout is { } layout)
         {
             var area = Rect2.FromPoints(band.A, band.B);
-            var parts = analysis.Placed.Where(p => area.Contains(p.Body.Center)).Select(p => p.Component.Id);
+            var parts = analysis.Placed.Where(p => p.Footprint.IsWires ? p.Pads.All(pad => area.Contains(pad.Hole)) : area.Contains(p.Body.Center)).Select(p => p.Component.Id);
             var wires = layout.Wires.Where(w => w.Holes.All(h => area.Contains(h))).Select(w => w.Id);
             // With Shift the area adds to the selection.
             if (modifiers.HasFlag(EditorModifiers.Shift)) Select(parts.Except(SelectedParts), wires.Except(SelectedWires), add: true);
@@ -471,7 +499,7 @@ public sealed partial class LayoutEditor : ObservableObject
         // On the solder side wires are in front; on the component side, jumpers and parts.
         var wireHit = layout.Wires.LastOrDefault(w => DistanceTo(w, at) < 0.3);
         var partHit = analysis.Placed.LastOrDefault(p => p.Pads.Any(pad => ((Vec2)pad.Hole - at).Length < 0.45))
-            ?? analysis.Placed.LastOrDefault(p => p.Body.Contains(at));
+            ?? analysis.Placed.LastOrDefault(p => p.Bodies.Any(b => b.Contains(at)));
         if (SolderSide) return (object?)wireHit ?? partHit;
         if (wireHit is Jumper) return wireHit;
         return (object?)partHit ?? wireHit;
@@ -513,6 +541,11 @@ public sealed partial class LayoutEditor : ObservableObject
         {
             case PlacedPart part:
                 if (!SelectedParts.Contains(part.Component.Id) || add) Select([part.Component.Id], [], add);
+                // Alone, an off-board part moves wire by wire; in a bigger selection it goes along whole.
+                if (!add && part.Footprint.IsWires && SelectedParts.Count == 1 && SelectedWires.IsEmpty)
+                {
+                    _dragLead = (part.Component.Id, part.Pads.Select((pad, i) => (i, Distance: ((Vec2)pad.Hole - at).Length)).MinBy(x => x.Distance).i);
+                }
                 break;
             case BoardWire wire:
                 if (!SelectedWires.Contains(wire.Id) || add) Select([], [wire.Id], add);
@@ -595,6 +628,8 @@ public sealed partial class LayoutEditor : ObservableObject
 
     private void UpdateHint() => Hint = Tool switch
     {
+        LayoutTool.Place when PlacingFootprint is { IsWires: true, Pads.Length: > 1 } wires && Placing is { } id =>
+            $"Click the hole for {Project.Schematic.Find(id)?.Designator}'s {FootprintGenerators.WireName(wires.Pads[PlacingHoles.Length])} wire ({PlacingHoles.Length + 1} of {wires.Pads.Length}) · Esc cancel",
         LayoutTool.Place => "Click a hole to put the part there · R rotate · Esc cancel",
         LayoutTool.Trace when IsPcb => (TrackPath.IsEmpty ? "Click where the track starts" : "Click for a corner; click copper (or double-click) to finish · Esc drop it")
             + $" · {Layer.ToString().ToLowerInvariant()} layer" + (Layout?.PcbRules.Layers > 1 ? " · X other layer · V via" : ""),

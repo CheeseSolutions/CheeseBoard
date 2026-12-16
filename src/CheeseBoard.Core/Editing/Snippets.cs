@@ -158,7 +158,7 @@ public static class Snippets
         var mine = BoardAnalysis.PlacedParts(snippet, piece).ToList();
         if (mine.Count == 0) return null;
         var block = mine.Select(p => p.Placement.Apply(p.Footprint.Bounds)).Concat(piece.Wires.SelectMany(w => w.Holes).Select(h => Rect2.FromCenter(h, 0.8, 0.8))).Aggregate((a, b) => a.Union(b));
-        var taken = BoardAnalysis.PlacedParts(project, layout).Select(p => p.Placement.Apply(p.Footprint.Bounds))
+        var taken = BoardAnalysis.PlacedParts(project, layout).SelectMany(p => p.Spaces)
             .Concat(layout.Wires.SelectMany(w => w.Holes).Select(h => Rect2.FromCenter(h, 0.8, 0.8))).ToList();
         var middle = new Vec2((layout.Board.Columns - 1) / 2.0, (layout.Board.Rows - 1) / 2.0);
         foreach (var margin in (double[])[1, 0])

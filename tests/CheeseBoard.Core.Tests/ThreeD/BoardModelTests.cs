@@ -181,7 +181,7 @@ public sealed class BoardModelTests
             var at = new BoardPlacement(new(20, 20));
             var layout = Layout.Create("Board", new(40, 40)).WithPart(new(component.Id, footprint.Id, at));
             var (min, max) = new Scene3([.. BoardModel.Build(project.WithLayout(layout), layout).Meshes.Where(m => m.Name.StartsWith("X1", StringComparison.Ordinal))]).Bounds;
-            var space = at.Apply(footprint.Bounds);
+            var space = at.Apply(footprint.Overhang is { } shaft ? footprint.Bounds.Union(shaft) : footprint.Bounds);
             const double slack = 0.35;
             Assert.True(min.X >= space.Min.X * 2.54 - slack && max.X <= space.Max.X * 2.54 + slack && -max.Y >= space.Min.Y * 2.54 - slack && -min.Y <= space.Max.Y * 2.54 + slack,
                 $"{footprint.Id}: x {min.X:0.0} to {max.X:0.0} in {space.Min.X * 2.54:0.0} to {space.Max.X * 2.54:0.0}, y {-max.Y:0.0} to {-min.Y:0.0} in {space.Min.Y * 2.54:0.0} to {space.Max.Y * 2.54:0.0}");

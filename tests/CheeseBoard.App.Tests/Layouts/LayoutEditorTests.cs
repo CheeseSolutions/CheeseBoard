@@ -420,4 +420,81 @@ public sealed class LayoutEditorTests
             Directory.Delete(folder, recursive: true);
         }
     }
+
+    private PlacedPart Part(string designator) => Editor.Analysis!.Placed.Single(p => p.Component.Designator == designator);
+
+    private ComponentId Place(string designator)
+    {
+        var item = _layouts.Tray.Single(t => _schematic.Project.Schematic.Find(t.Component)!.Designator == designator);
+        _layouts.PlaceCommand.Execute(item);
+        return item.Component;
+    }
+
+    [Fact]
+    public void An_off_board_parts_wires_are_placed_one_by_one_and_dragged_one_by_one()
+    {
+        Place("V1");
+        Assert.Contains("V1's + wire (1 of 2)", Editor.Hint, StringComparison.Ordinal);
+        Click(3, 3);
+        // The same hole does not take both.
+        Click(3, 3);
+        Assert.Contains("V1's - wire (2 of 2)", Editor.Hint, StringComparison.Ordinal);
+        Assert.DoesNotContain(Editor.Analysis!.Placed, p => p.Component.Designator == "V1");
+        Click(20, 12);
+        Assert.Equal([new(3, 3), new(20, 12)], Part("V1").Pads.Select(p => p.Hole));
+
+        // Between the wires there is nothing to take hold of.
+        Click(1, 1);
+        Click(11, 7);
+        Assert.Empty(Editor.SelectedParts);
+
+        Editor.PointerPressed(new Vec2(20, 12), EditorModifiers.None, 1);
+        Editor.PointerMoved(new Vec2(22, 10));
+        Editor.PointerMoved(new Vec2(25, 4));
+        Editor.PointerReleased(new Vec2(25, 4));
+        Assert.Equal([new(3, 3), new(25, 4)], Part("V1").Pads.Select(p => p.Hole));
+        _schematic.Undo();
+        Assert.Equal([new(3, 3), new(20, 12)], Part("V1").Pads.Select(p => p.Hole));
+    }
+
+    [Fact]
+    public void Escape_forgets_the_wires_placed_so_far()
+    {
+        Place("V1");
+        Click(3, 3);
+        Editor.Cancel();
+        Assert.Empty(Editor.PlacingHoles);
+        Assert.DoesNotContain(Editor.Analysis!.Placed, p => p.Component.Designator == "V1");
+    }
+
+    [Fact]
+    public void Several_parts_are_mounted_another_way_at_once()
+    {
+        var r1 = Place("R1");
+        Click(5, 3);
+        var r2 = Place("R2");
+        Click(5, 6);
+        // From the tray, before it is on the board.
+        var r3 = _layouts.Tray.Single(t => _schematic.Project.Schematic.Find(t.Component)!.Designator == "R3").Component;
+        _layouts.Mount([r3], "Standing up");
+        Assert.Equal("Standing up", _layouts.MountingOf(r3));
+
+        Click(7, 3);
+        Editor.PointerPressed(new Vec2(7, 6), EditorModifiers.Shift, 1);
+        Editor.PointerReleased(new Vec2(7, 6));
+        Assert.Equal([r1, r2], Editor.SelectedParts.OrderBy(id => id == r1 ? 0 : 1));
+        Assert.Equal(["Lying flat", "Standing up", Mounting.OffBoardName], _layouts.MountingChoices);
+        Assert.Equal("Lying flat", _layouts.SelectedMounting);
+        _layouts.SelectedMounting = "Standing up";
+        Assert.All(Editor.Analysis!.Placed, p => Assert.Equal("axial-r-standing-1", p.Footprint.Id));
+        _schematic.Undo();
+        Assert.All(Editor.Analysis!.Placed, p => Assert.Equal("axial-r-4", p.Footprint.Id));
+
+        // Off the board each lead becomes a wire in the same hole.
+        _layouts.SelectedMounting = Mounting.OffBoardName;
+        Assert.Equal([new(5, 3), new(9, 3)], Part("R1").Pads.Select(p => p.Hole));
+        // Back to the usual way: nothing is stored.
+        _layouts.SelectedMounting = "Lying flat";
+        Assert.Null(Layout.Find(r1)!.Footprint);
+    }
 }

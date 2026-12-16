@@ -12,20 +12,20 @@ public static class ArtColors
     public const string Lead = "#b9bcc2";
     public const string IcBody = "#26272b";
     public const string IcMarking = "#d8d8d8";
-    public const string ResistorBody = "#d9c08c";
+    public const string ResistorBody = "#ead7ab";
     public const string DiodeBody = "#2a2a2a";
     public const string GlassDiodeBody = "#e8853a";
     public const string CathodeBand = "#d0d0d0";
-    public const string ElcoBody = "#24448f";
+    public const string ElcoBody = "#2f5bb8";
     public const string ElcoStripe = "#c9d3e6";
     public const string CeramicBody = "#d9902a";
-    public const string FilmBody = "#c7383a";
+    public const string FilmBody = "#d84a48";
     public const string HeaderBody = "#202124";
     public const string HeaderPin = "#d6b14a";
     public const string TransistorBody = "#2b2b2e";
     public const string MetalTab = "#c3c6cc";
     public const string TerminalBody = "#2e7d5b";
-    public const string PotBody = "#3c6db4";
+    public const string PotBody = "#4a84d8";
     public const string PotKnob = "#e9e4d4";
     public const string ButtonBody = "#2d2d30";
     public const string ButtonCap = "#5f6268";
@@ -165,7 +165,7 @@ public static class FootprintGenerators
         switch (kind)
         {
             case AxialKind.Resistor:
-                art.Add(new RectArt(body.Min, body.Max, ArtColors.ResistorBody, CornerRadius: dia * 0.4));
+                art.Add(new RectArt(body.Min, body.Max, ArtColors.ResistorBody, "#8d7443", 0.04, dia * 0.4));
                 art.Add(new BandsArt(new(body.Min.X + length * 0.18, 0), new(body.Max.X - length * 0.12, 0), dia));
                 pads = [Pad("1", 0, 0), Pad("2", span, 0)];
                 var quarter = (bodyLengthMm, bodyDiameterMm) == (6.3, 2.5);
@@ -308,15 +308,14 @@ public static class FootprintGenerators
     public static Footprint To92()
     {
         var art = ImmutableArray.CreateBuilder<Artwork>();
-        var pts = ImmutableArray.CreateBuilder<Vec2>();
-        const double r = 0.95;
-        for (var i = 0; i <= 16; ++i)
-        {
-            var a = Math.PI * (1.12 + 0.76 * i / 16.0);
-            pts.Add(new(1 + r * Math.Cos(a), 0.3 + r * Math.Sin(a)));
-        }
-        art.Add(new PolygonArt(pts.ToImmutable(), ArtColors.TransistorBody, "#000000", 0.04));
-        art.Add(new TextArt(new(1, -0.05), 0.32, "{value}", ArtColors.IcMarking, MaxLength: 1.6));
+        // From above: a circle cut off by the flat face, well past its middle (4.6 mm wide, 3.75 mm deep).
+        var (c, r, flat) = (new Vec2(1, MmToGrid(-0.2)), MmToGrid(2.3), MmToGrid(1.45));
+        var open = Math.Asin(flat / r);
+        // The outer leads spread to their holes from under the body.
+        art.Add(new LineArt(new(0, 0), new(2, 0), 0.2, ArtColors.Lead));
+        art.Add(new PolygonArt(Arc(c, r, Math.PI - open, (2 * Math.PI) + open), ArtColors.TransistorBody, "#000000", 0.04));
+        art.Add(new LineArt(new(c.X - (r * Math.Cos(open)) + 0.06, c.Y + flat - 0.05), new(c.X + (r * Math.Cos(open)) - 0.06, c.Y + flat - 0.05), 0.06, "#6a6b70"));
+        art.Add(new TextArt(new(1, -0.1), 0.34, "{value}", ArtColors.IcMarking, MaxLength: 1.5));
         return new("to92", "TO-92", "Transistors",
             [Pad("1", 0, 0, square: true), Pad("2", 1, 0), Pad("3", 2, 0)],
             new Rect2(new(-0.3, -1), new(2.3, 0.5)), art.ToImmutable(), "TO-92, inline leads bent to 2.54 mm");
@@ -334,6 +333,20 @@ public static class FootprintGenerators
         return new("to220", "TO-220 vertical", "Transistors",
             [Pad("1", 0, 0, square: true), Pad("2", 1, 0), Pad("3", 2, 0)],
             new Rect2(new(-1, -0.92), new(3, 0.67)), art.ToImmutable(), "TO-220, upright");
+    }
+
+    /// <summary>A TO-220 package laid down, its leads bent: the metal back on the board, pointing to -Y.</summary>
+    public static Footprint To220Lying()
+    {
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        for (var i = 0; i < 3; ++i) art.Add(new LineArt(new(i, 0), new(i, -1.6), 0.26, ArtColors.Lead));
+        art.Add(new RectArt(new(-1, -7.6), new(3, -4.8), ArtColors.MetalTab, "#8a8d93", 0.04));
+        art.Add(new CircleArt(new(1, -6.5), MmToGrid(1.8), "#6d7076", "#55585e", 0.04));
+        art.Add(new RectArt(new(-1, -5.1), new(3, -1.5), ArtColors.TransistorBody, "#000000", 0.04, 0.05));
+        art.Add(new TextArt(new(1, -3.3), 0.5, "{value}", ArtColors.IcMarking, MaxLength: 3.6));
+        return new("to220-lying", "TO-220 lying down", "Transistors",
+            [Pad("1", 0, 0, square: true), Pad("2", 1, 0), Pad("3", 2, 0)],
+            new Rect2(new(-1, -7.6), new(3, 0.3)), art.ToImmutable(), "TO-220, its leads bent and the metal back on the board");
     }
 
     /// <summary>A TO-126 package (BD139) standing upright, its metal back towards -Y; pads 1-2-3 from the front.</summary>
@@ -426,6 +439,35 @@ public static class FootprintGenerators
         { Height = 25 };
     }
 
+    /// <summary>
+    /// A 16 mm panel pot standing on its pins, its shaft along the board and out over the edge in front (-Y). Pins as on
+    /// <see cref="PanelPot"/>.
+    /// </summary>
+    public static Footprint PanelPotStanding(int gangs)
+    {
+        var flat = PanelPot(gangs);
+        var r = MmToGrid(16.5) / 2;
+        var (front, back) = (-2.6, 0.5 + (2 * (gangs - 1)));
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        art.Add(new RectArt(new(2 - 1.18, front - 5.9), new(2 + 1.18, front), "#d9d5c6", "#9c9682", 0.05, 0.15));
+        art.Add(new RectArt(new(2 - 1.38, front - 2.6), new(2 + 1.38, front), "#b9bdc4", "#7d8087", 0.05));
+        for (var i = 1; i < 5; ++i) art.Add(new LineArt(new(2 - 1.3, front - (0.5 * i)), new(2 + 1.3, front - (0.5 * i)), 0.06, "#7d8087"));
+        art.Add(new RectArt(new(2 - r, front), new(2 + r, back), ArtColors.MetalTab, "#8a8d93", 0.06, 0.1));
+        for (var i = 0; i < gangs; ++i) art.Add(new RectArt(new(-0.6, (2 * i) - 0.35), new(4.6, (2 * i) + 0.35), "#6f4a2a", "#4b3019", 0.05));
+        art.Add(new TextArt(new(2, -1.4), 0.6, "{value}", ArtColors.DarkText, MaxLength: 5));
+        return flat with
+        {
+            Id = flat.Id + "-standing",
+            Name = gangs == 1 ? "Panel pot 16 mm, standing" : "Panel pot 16 mm, dual, standing",
+            Body = new Rect2(new(2 - r, front), new(2 + r, back)),
+            Artwork = art.ToImmutable(),
+            Description = "Pins 5 mm apart: two holes. The shaft goes out over the board's edge.",
+            Height = 18,
+            Front = new(0, -1),
+            Overhang = new Rect2(new(2 - 1.38, front - 5.9), new(2 + 1.38, front)),
+        };
+    }
+
     /// <summary>A 5 mm light-dependent resistor, its leads one hole apart.</summary>
     public static Footprint Ldr()
     {
@@ -444,7 +486,7 @@ public static class FootprintGenerators
     }
 
     /// <summary>
-    /// A DPDT or 3PDT foot or toggle switch, seen from its lever: a column of three lugs per pole (throw, common, throw),
+    /// An SPDT toggle, or a DPDT or 3PDT foot or toggle switch, seen from its lever: a column of three lugs per pole (throw, common, throw),
     /// 5 mm apart each way. Real lugs are flat: open the holes out, or solder short wires to them.
     /// </summary>
     public static Footprint ToggleSwitch(int poles)
@@ -452,8 +494,10 @@ public static class FootprintGenerators
         var pads = ImmutableArray.CreateBuilder<Pad>(3 * poles);
         var art = ImmutableArray.CreateBuilder<Artwork>();
         // A DPDT is as wide as 12 mm, so a little more than its lugs.
-        var side = poles == 2 ? 1.4 : 1.2;
-        var body = new Rect2(new(-side, -1.2), new(2 * poles - 2 + side, 5.2));
+        var side = poles == 1 ? 1.35 : poles == 2 ? 1.4 : 1.2;
+        // A single pole's body is 13 mm long.
+        var end = poles == 1 ? 0.6 : 1.2;
+        var body = new Rect2(new(-side, -end), new(2 * poles - 2 + side, 4 + end));
         art.Add(new RectArt(body.Min, body.Max, "#2b5fa8", "#1d4378", 0.05, 0.2));
         for (var pole = 0; pole < poles; ++pole)
         {
@@ -465,11 +509,12 @@ public static class FootprintGenerators
             }
         }
         var c = body.Center;
-        art.Add(new CircleArt(c, 1.45, ArtColors.MetalTab, "#8a8d93", 0.05));
-        art.Add(new CircleArt(c, 0.95, "#dfe1e5", "#a5a8ae", 0.05));
-        return new($"switch-{poles}pdt", poles == 2 ? "DPDT switch" : "3PDT foot switch", "Switches", pads.MoveToImmutable(), body, art.ToImmutable(),
+        var bush = poles == 1 ? 1.18 : 1.45;
+        art.Add(new CircleArt(c, bush, ArtColors.MetalTab, "#8a8d93", 0.05));
+        art.Add(new CircleArt(c, bush * 0.65, "#dfe1e5", "#a5a8ae", 0.05));
+        return new($"switch-{poles}pdt", poles == 1 ? "SPDT toggle switch" : poles == 2 ? "DPDT switch" : "3PDT foot switch", "Switches", pads.MoveToImmutable(), body, art.ToImmutable(),
             "Lugs rounded to the 2.54 mm grid: open the holes out, or solder wires to them")
-        { Height = 40 };
+        { Height = poles == 1 ? 25 : 40 };
     }
 
     /// <summary>
@@ -591,27 +636,63 @@ public static class FootprintGenerators
         { Height = 25 };
     }
 
+    /// <summary>The can of an electrolytic, by its diameter: about as tall as common 25 V parts.</summary>
+    public static double ElectrolyticHeightMm(double diameterMm) => Math.Max(7, (diameterMm * 1.6) + 3);
+
+    /// <summary>An electrolytic laid down, its leads bent: the can lies on the board towards -Y. Pad 1 is the positive lead.</summary>
+    public static Footprint ElectrolyticLying(int pitch, double diameterMm)
+    {
+        var (r, c, near) = (MmToGrid(diameterMm) / 2, pitch / 2.0, -MmToGrid(1.6));
+        var far = near - MmToGrid(ElectrolyticHeightMm(diameterMm));
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        // The leads run straight into the foot of the can, closer together than the holes if it is thin.
+        foreach (var x in (double[])[0, pitch]) art.Add(new LineArt(new(x, 0), new(c + Math.Clamp(x - c, -r * 0.6, r * 0.6), near), 0.2, ArtColors.Lead));
+        art.Add(new RectArt(new(c - r, far), new(c + r, near), ArtColors.ElcoBody, "#0d1f4a", 0.05, 0.18));
+        art.Add(new RectArt(new(c + (r * 0.4), far + 0.12), new(c + (r * 0.85), near - 0.12), ArtColors.ElcoStripe));
+        art.Add(new TextArt(new(c - (r * 0.25), (near + far) / 2), Math.Min(0.5, r * 0.8), "{value}", ArtColors.LightText, Vertical: true, MaxLength: near - far - 0.3));
+        return new($"radial-cp-{pitch}-d{F(diameterMm)}{Footprints.LyingSuffix}", $"Electrolytic capacitor, lying, Ø{diameterMm:0.#} mm, {pitch * 100} mil", "Capacitors",
+            [Pad("1", 0, 0, square: true, "+"), Pad("2", pitch, 0, false, "-")],
+            new Rect2(new(Math.Min(c - r, -0.3), far), new(Math.Max(c + r, pitch + 0.3), 0.3)), art.ToImmutable())
+        { Height = diameterMm + 0.5 };
+    }
+
     /// <summary>
     /// Solder pads for wires to a part off the board (a panel pot, a jack, a switch, a speaker, the supply): one hole per
-    /// lead, two apart, with the lead names printed beside them.
+    /// lead, with its name beside it. In a row two apart until each gets its own hole (<see cref="BoardPlacement.Leads"/>).
     /// </summary>
     public static Footprint WirePads(int pins, params string[] names)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(pins, 1);
-        var pads = ImmutableArray.CreateBuilder<Pad>(pins);
+        // Numbers that are not simply 1, 2, 3 have to be the pads' own names, or they would be taken for others'.
+        var own = names.Where((n, i) => int.TryParse(n, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number != i + 1).Any();
+        var pads = Enumerable.Range(0, pins).Select(i => Pad(own && i < names.Length ? names[i] : (i + 1).ToString(CultureInfo.InvariantCulture), 2 * i, 0, i == 0, i < names.Length ? [names[i]] : []));
+        var id = names.Length == 0 ? $"{Footprints.WiresPrefix}{pins}" : $"{Footprints.WiresPrefix}{pins}:{string.Join(',', names)}";
+        var row = new Footprint(id, $"Wires ×{pins}, off the board", "Off-board", [.. pads], default, [], "Holes for wires to a part mounted off the board") { Height = 1 };
+        return Spread(row, [.. row.Pads.Select(p => p.Offset)]);
+    }
+
+    /// <summary>What an off-board part's wire is called: its name, or the pad's.</summary>
+    public static string WireName(Pad pad) => pad.Aliases is [var name, ..] ? name : pad.Name;
+
+    /// <summary>The wire pads with their holes elsewhere.</summary>
+    internal static Footprint Spread(Footprint wires, IReadOnlyList<GridPoint> holes)
+    {
         var art = ImmutableArray.CreateBuilder<Artwork>();
-        for (var i = 0; i < pins; ++i)
+        for (var i = 0; i < holes.Count; ++i)
         {
-            var label = i < names.Length ? names[i] : (i + 1).ToString(CultureInfo.InvariantCulture);
-            pads.Add(Pad((i + 1).ToString(CultureInfo.InvariantCulture), 2 * i, 0, i == 0, i < names.Length ? [names[i]] : []));
-            art.Add(new CircleArt(new(2 * i, 0), 0.34, "#d8c27a", "#8a7a40", 0.05));
-            art.Add(new TextArt(new(2 * i, -0.75), 0.42, label, "#e8e8e8"));
+            var label = WireName(wires.Pads[i]);
+            Vec2 at = holes[i];
+            // The wire's end, in its insulation's colour.
+            art.Add(new CircleArt(at, 0.38, WireColours.OfLead(label, i), "#66000000", 0.05));
+            art.Add(new CircleArt(at, 0.17, "#d4d7dc"));
+            art.Add(new TextArt(at + new Vec2(0, -0.68), 0.4, $"{{ref}} {label}", ArtColors.LightText, MaxLength: 1.9));
         }
-        art.Add(new TextArt(new(pins - 1, 0.8), 0.45, "{ref}", "#e8e8e8", MaxLength: 2 * pins));
-        var id = names.Length == 0 ? $"wires-{pins}" : $"wires-{pins}:{string.Join(',', names)}";
-        return new(id, $"Wire pads ×{pins}", "Off-board", pads.MoveToImmutable(), new Rect2(new(-0.4, -0.4), new(2 * pins - 1.6, 0.4)), art.ToImmutable(),
-            "Holes for wires to a part mounted off the board")
-        { Height = 1 };
+        return wires with
+        {
+            Pads = [.. wires.Pads.Select((p, i) => p with { Offset = holes[i] })],
+            Body = holes.Select(h => Rect2.FromCenter(h, 0.8, 0.8)).Aggregate((a, b) => a.Union(b)),
+            Artwork = art.ToImmutable(),
+        };
     }
 
     /// <summary>
