@@ -201,7 +201,7 @@ public static class AutoLayout
         if (screws.Length == 0) return layout;
         var wired = layout.Wires.Where(w => w is not MountingHole).SelectMany(w => w.Holes).ToHashSet();
         var off = BoardAnalysis.PlacedParts(project, layout)
-            .Where(p => !p.Locked && !p.Pads.Any(pad => wired.Contains(pad.Hole)) && Array.Exists(screws, s => s.IsUnder(p.Placement.Apply(p.Footprint.Bounds))))
+            .Where(p => !p.Locked && !p.Pads.Any(pad => wired.Contains(pad.Hole)) && p.Spaces.Any(b => Array.Exists(screws, s => s.IsUnder(b))))
             .Select(p => p.Component.Id).ToHashSet();
         return layout with { Parts = [.. layout.Parts.Select(p => off.Contains(p.Component) ? p with { Placement = null } : p)] };
     }
@@ -233,7 +233,7 @@ public static class AutoLayout
                     foreach (var hole in pieces[i].Where(h => Breadboard.IsTerminal(h.Y))) Columns[hole] = i;
                 }
             }
-            _parts = PlaceableParts.Collect(project, start, netlist);
+            _parts = PlaceableParts.Split(PlaceableParts.Collect(project, start, netlist));
             var manualHoles = start.Wires.Where(w => w.Origin == WireOrigin.Manual && w is not MountingHole).SelectMany(w => w.Holes).ToHashSet();
             ManualHoles = manualHoles;
             Screws = PlaceableParts.Screws(start);
@@ -258,6 +258,9 @@ public static class AutoLayout
                     movable.Add(part.Component);
                 }
             }
+            Fronts = [.. _parts.Select(p => p.Footprint.Front)];
+            Shafts = [.. Enumerable.Range(0, _parts.Count).Where(i => _parts[i].Footprint.Overhang is not null).Select(i => (i, _parts[i].Footprint.Overhang!.Value))];
+            BlocksShaft = [.. _parts.Select(p => p.Footprint.BlocksShaft)];
             NetCount = netIndex.Count;
             var (plus, minus) = Breadboard.RailNets(netlist.Nets.Select(n => (n.Name, n.Pins.Length)));
             RailNets = [.. ((string?[])[plus, minus]).OfType<string>().Where(netIndex.ContainsKey).Select(n => netIndex[n])];
@@ -294,15 +297,27 @@ public static class AutoLayout
         /// <summary>Parts that leads or cables go off the board from: they belong at its edge.</summary>
         public bool[] AtEdge { get; }
 
+        /// <summary>The side of each part that faces out over the edge, in its own frame.</summary>
+        public GridPoint?[] Fronts { get; }
+
+        /// <summary>The parts with a shaft over the board, and its space in their own frame.</summary>
+        public (int Part, Rect2 Space)[] Shafts { get; }
+
+        /// <summary>The parts that may not be under a shaft.</summary>
+        public bool[] BlocksShaft { get; }
+
+        /// <summary>Whether a part is a wire of the same off-board part as the one before it.</summary>
+        public bool FollowsWire(int part) => _parts[part].Lead > 0;
+
         private static bool IsForEdge(Footprint footprint) =>
-            footprint.Id.StartsWith("wires-", StringComparison.Ordinal) || footprint.Id.StartsWith("terminal-", StringComparison.Ordinal);
+            footprint.IsWires || footprint.Front is not null || footprint.Id.StartsWith("terminal-", StringComparison.Ordinal);
 
         public int NetCount { get; }
 
         // A breadboard is there anyway, and easier to build on with room round the parts.
         public double Compactness => Columns is null ? _options.Compactness : _options.Compactness / 5;
 
-        public IReadOnlySet<ComponentId> MovableComponents { get; }
+        public HashSet<ComponentId> MovableComponents { get; }
 
         public int[] MovableIndices { get; private set; } = [];
 
@@ -312,7 +327,8 @@ public static class AutoLayout
 
         /// <summary>Every part's placement: as it was, or as the quick placer put it.</summary>
         public BoardPlacement?[] Placements(Dictionary<ComponentId, BoardPlacement> placed) =>
-            [.. _parts.Select(p => placed.TryGetValue(p.Component, out var at) ? at : p.Placement)];
+            [.. _parts.Select(p => !placed.TryGetValue(p.Component, out var at) ? p.Placement
+                : p.Lead is { } lead ? new BoardPlacement(lead == 0 ? at.Position : at.Apply(at.Leads!.Value[lead - 1])) : at)];
 
         /// <summary>After the unplaced parts got a first spot; parts that still did not fit stay out of the search.</summary>
         public void SetMovable(BoardPlacement?[] placements) =>
@@ -321,12 +337,8 @@ public static class AutoLayout
         /// <summary>The placements of the movable parts.</summary>
         public Dictionary<ComponentId, BoardPlacement> MovedPlacements(BoardPlacement?[] placements)
         {
-            var result = new Dictionary<ComponentId, BoardPlacement>();
-            foreach (var i in MovableIndices)
-            {
-                if (placements[i] is { } p) result[_parts[i].Component] = p;
-            }
-            return result;
+            var moved = MovableIndices.Select(i => _parts[i].Component).ToHashSet();
+            return PlaceableParts.Join(_parts, i => placements[i]).Where(p => moved.Contains(p.Key)).ToDictionary();
         }
 
         public Rect2 BoundsAt(int part, BoardPlacement placement) => placement.Apply(Bounds[part]);
@@ -337,11 +349,10 @@ public static class AutoLayout
         public Layout Apply(BoardPlacement?[] placements, ImmutableArray<BoardWire> autoWires)
         {
             var layout = _start;
-            for (var i = 0; i < _parts.Count; ++i)
+            foreach (var (component, p) in PlaceableParts.Join(_parts, i => placements[i]))
             {
-                if (!Movable[i] || placements[i] is not { } p) continue;
-                var part = layout.Find(_parts[i].Component) ?? new(_parts[i].Component, null, null);
-                layout = layout.WithPart(part with { Placement = p });
+                if (!MovableComponents.Contains(component)) continue;
+                layout = layout.WithPart((layout.Find(component) ?? new(component, null, null)) with { Placement = p });
             }
             return layout with { Wires = [.. _start.Wires.Where(w => w.Origin == WireOrigin.Manual), .. autoWires] };
         }
@@ -385,6 +396,14 @@ public static class AutoLayout
                         break;
                 }
             }
+            var blocked = analysis.Placed.Where(p => p.Footprint.Overhang is not null).Sum(p =>
+                analysis.Placed.Count(o => o != p && o.Footprint.BlocksShaft && o.Bodies.Any(b => b.Overlaps(p.Placement.Apply(p.Footprint.Overhang!.Value)))));
+            var spread = 0.0;
+            foreach (var part in analysis.Placed.Where(p => p.Footprint.IsWires))
+            {
+                var holes = part.Pads.Select(p => p.Hole).ToList();
+                for (var i = 1; i < holes.Count; ++i) spread += GridPoint.Manhattan(holes[i - 1], holes[i]);
+            }
             Rect2? span = null;
             foreach (var part in analysis.Placed)
             {
@@ -392,12 +411,12 @@ public static class AutoLayout
                 span = span is { } s ? s.Union(b) : b;
             }
             // Jumpers lie on top: over a part they are in its way.
-            var over = layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => Crosses(j, p.Placement.Apply(p.Footprint.Body))));
+            var over = layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => p.Bodies.Any(b => Crosses(j, b))));
             var area = span is { } a ? a.Width * a.Height : 0;
-            var inside = span is { } whole ? analysis.Placed.Where(p => IsForEdge(p.Footprint)).Sum(p => DistanceToEdge(p.Placement.Apply(p.Footprint.Bounds), whole)) : 0;
+            var inside = span is { } whole ? analysis.Placed.Where(p => IsForEdge(p.Footprint)).Sum(p => p.Spaces.Sum(b => DistanceToEdge(b, whole, p.Placement, p.Footprint.Front) * (p.Footprint.Front is null ? 1 : PlaceableParts.FrontCost / EdgeCost))) : 0;
             int? cuts = Strips ? layout.Wires.Count(w => w is TrackCut) : null;
             var wiring = cuts is { } c ? (jumpers * _options.StripPenalties.Link) + (c * _options.StripPenalties.Cut) : jumpers * (Columns is null ? _options.JumperPenalty : _options.StripPenalties.Link);
-            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * Compactness + over * (Columns is null ? OverPartCost : OverPartOnBreadboardCost) + inside * EdgeCost;
+            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * Compactness + over * (Columns is null ? OverPartCost : OverPartOnBreadboardCost) + inside * EdgeCost + spread * PlaceableParts.SiblingCost + blocked * PlaceableParts.BlockedShaftCost;
             return new(unrouted, jumpers, length, area, total) { Cuts = cuts, Vias = _start.Kind == LayoutKind.Pcb ? vias : null };
         }
     }
@@ -422,7 +441,8 @@ public static class AutoLayout
         return false;
     }
 
-    private static double DistanceToEdge(Rect2 r, Rect2 whole) =>
+    private static double DistanceToEdge(Rect2 r, Rect2 whole, BoardPlacement placement, GridPoint? front) =>
+        front is { } way ? PlaceableParts.ToEdge(r, whole, placement.Rotation.Apply(way)) :
         Math.Min(Math.Min(r.Min.X - whole.Min.X, whole.Max.X - r.Max.X), Math.Min(r.Min.Y - whole.Min.Y, whole.Max.Y - r.Max.Y));
 
     /// <summary>Simulated annealing on a fast placement estimate. Not thread-safe: one per worker.</summary>
@@ -464,7 +484,8 @@ public static class AutoLayout
                 BoardPlacement newA;
                 BoardPlacement newB = default;
                 var kind = rng.NextDouble();
-                if (kind < 0.6)
+                // A single wire has nothing to turn.
+                if (kind < 0.6 || (kind < 0.8 && model.Pads[a].Length == 1))
                 {
                     newA = oldA with { Position = oldA.Position + new GridPoint(rng.Next(-radius, radius + 1), rng.Next(-radius, radius + 1)) };
                 }
@@ -614,7 +635,17 @@ public static class AutoLayout
                 cost += area.Width * area.Height * model.Compactness;
                 for (var i = 0; i < _current.Length; ++i)
                 {
-                    if (model.AtEdge[i] && _current[i] is not null) cost += DistanceToEdge(_bounds[i], area) * EdgeCost;
+                    if (model.AtEdge[i] && _current[i] is { } at) cost += DistanceToEdge(_bounds[i], area, at, model.Fronts[i]) * (model.Fronts[i] is null ? EdgeCost : PlaceableParts.FrontCost);
+                    if (model.FollowsWire(i) && _current[i] is { } wire && _current[i - 1] is { } before) cost += GridPoint.Manhattan(wire.Position, before.Position) * PlaceableParts.SiblingCost;
+                }
+            }
+            foreach (var (part, space) in model.Shafts)
+            {
+                if (_current[part] is not { } at) continue;
+                var shaft = at.Apply(space);
+                for (var i = 0; i < _current.Length; ++i)
+                {
+                    if (i != part && model.BlocksShaft[i] && _current[i] is not null && _bounds[i].Overlaps(shaft)) cost += PlaceableParts.BlockedShaftCost;
                 }
             }
             return cost;

@@ -17,6 +17,74 @@ public sealed class LayoutRenderTests : IDisposable
 
     public void Dispose() => Directory.Delete(_home, recursive: true);
 
+    [AvaloniaFact]
+    public void The_mounting_and_footprint_boxes_change_the_selected_parts()
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes);
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        viewModel.Document.Editor.Load(Example.All.Single(e => e.File == "class-a-transistor.cheeseboard").Load());
+        var layouts = viewModel.Document.Layouts;
+        layouts.AddLayout();
+        Pump(layouts.QuickPlaceAsync());
+        var mounting = window.FindControl<ComboBox>("MountingBox")!;
+        var footprint = window.FindControl<ComboBox>("FootprintBox")!;
+        Select("R1", false);
+        Assert.Equal("Lying flat", mounting.SelectedItem);
+
+        // Each pick in a box is done, and both boxes show it.
+        foreach (var way in (string[])["Standing up", Mounting.OffBoardName, "Lying flat", Mounting.OffBoardName, "Standing up"])
+        {
+            mounting.SelectedItem = mounting.Items.Single(i => (string?)i == way);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Shows("R1", way);
+        }
+        footprint.SelectedItem = footprint.Items.OfType<FootprintChoice>().Single(c => c.Id == "axial-r-5");
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Shows("R1", "Lying flat");
+        Assert.Equal("axial-r-5", Placed("R1").Footprint.Id);
+
+        // Selecting another part changes nothing.
+        Select("R2", false);
+        Shows("R2", "Lying flat");
+        Assert.Equal("axial-r-5", Placed("R1").Footprint.Id);
+        Select("C2", false);
+        Shows("C2", "Standing up");
+        mounting.SelectedItem = "Lying down";
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Shows("C2", "Lying down");
+
+        // Several at once, also when they differ so far.
+        Select("R1", false);
+        mounting.SelectedItem = "Standing up";
+        Select("R2", true);
+        Assert.Null(mounting.SelectedItem);
+        mounting.SelectedItem = Mounting.OffBoardName;
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Shows("R1", Mounting.OffBoardName);
+        Shows("R2", Mounting.OffBoardName);
+        Assert.Equal("Lying down", layouts.MountingOf(Placed("C2").Component.Id));
+
+        PlacedPart Placed(string designator) => layouts.Editor!.Analysis!.Placed.Single(p => p.Component.Designator == designator);
+
+        void Select(string designator, bool add)
+        {
+            var at = Placed(designator).Pads.First().Hole;
+            layouts.Editor!.PointerPressed(at, add ? EditorModifiers.Shift : EditorModifiers.None, 1);
+            layouts.Editor.PointerReleased(at);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        }
+
+        void Shows(string designator, string way)
+        {
+            Assert.Equal(way, layouts.MountingOf(Placed(designator).Component.Id));
+            Assert.Equal(way, mounting.SelectedItem);
+            if (footprint.IsEffectivelyVisible) Assert.Equal(layouts.SelectedFootprint, footprint.SelectedItem);
+        }
+    }
+
     [AvaloniaTheory]
     [InlineData("routed", "Dark")]
     [InlineData("routed", "Light")]

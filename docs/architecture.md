@@ -226,6 +226,13 @@ its renderer, and its 3D construction.
   DRC017–DRC019 report what is in the way. Four in the corners (`LayoutEdits.AddCornerHoles`) follow the corners when the
   board is resized or cropped, and make it grow where something is in a corner. They are in the plain STEP file
   (`ExtrudedSolid.ScrewHoles`), and unplated holes in a PCB's files.
+- **Mounting:** `Mounting.For` lists the ways a part can be mounted on a kind of board: lying flat or standing up, a pot
+  as a trimmer or with its shaft up or sideways, and for every part off the board, on wires. Each way is a footprint, so
+  a layout stores nothing but that; auto layout keeps the user's choice. A part off the board is a `wires-n` footprint whose holes are
+  independent: `BoardPlacement.Leads` holds where the second wire and on go (absent: in a row), `Footprint.At` gives the
+  footprint with them there, and `Footprint.Bodies`/`Spaces` are the spots they take, not a rectangle round them all.
+  The placers move each wire by itself (`PlaceableParts.Split` and `Join`). A footprint with a `Front` (a sideways pot)
+  belongs at the edge it faces, and nothing tall goes under its `Overhang` (DRC003).
 - **Breadboard (M9):** `Breadboard` is the fixed grid of 18 rows (rails, a–e, the gap, f–j, rails) over any number of
   columns; `Layout.HasHole` and `HoleLabel` know its gaps and names. Its half columns and rails are `BoardConductors`,
   like strips. `BreadboardRouter` joins columns by wires between free holes, sends ground and the supply
@@ -255,8 +262,8 @@ its renderer, and its 3D construction.
   per hole: both faces round the hole, the hole's wall, the edge) and rounded corners, a copper ring under each hole,
   solder on the used ones, bare wire under the board, jumpers lying on top, and each part generated from its
   footprint id (axial lying or standing with colour bands, radial, LED, TO-92, TO-220, DIP, trimmer, pin header and
-  socket, terminal block, push button, crystal, tube and socket, transformer, off-board wires running side by side
-  over the parts and off the board's edge; otherwise a box of the footprint's size and height). Leads end inside
+  socket, terminal block, push button, crystal, tube and socket, transformer, off-board wires each over
+  the parts to the edge nearest to it; otherwise a box of the footprint's size and height). Leads end inside
   their bodies (a TO-92's are bent together under it, an IC's come out of its sides), and moulded bodies have rounded
   edges. `MeshBuilder` primitives (box, rounded box, cylinder, frustum, dome, sphere, convex prism with bevelled
   edges, tube along a path) orient their triangles away from their own centre, so placement and mirroring never flip

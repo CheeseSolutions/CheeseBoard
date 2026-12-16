@@ -353,6 +353,25 @@ public sealed partial class MainWindow : Window
         };
         // Once the command has run: the new drawing is elsewhere.
         RedrawButton.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.ZoomToFit);
+        // How a part in the tray will be mounted. A right click only asks: it does not take the part to the board.
+        TrayList.AddHandler(PointerPressedEvent, (_, e) => e.Handled = e.GetCurrentPoint(TrayList).Properties.IsRightButtonPressed, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        TrayList.ContextRequested += (_, e) =>
+        {
+            if ((e.Source as Control)?.DataContext is not TrayItem item) return;
+            var menu = new MenuFlyout();
+            var current = document.Layouts.MountingOf(item.Component);
+            foreach (var way in document.Layouts.MountingsOf(item.Component))
+            {
+                var entry = new MenuItem { Header = way.Name, ToggleType = MenuItemToggleType.Radio, IsChecked = way.Name == current };
+                if (way.Description.Length > 0) ToolTip.SetTip(entry, way.Description);
+                // Beside the menu, not over its next entry.
+                ToolTip.SetPlacement(entry, PlacementMode.Right);
+                entry.Click += (_, _) => document.Layouts.Mount([item.Component], way.Name);
+                menu.Items.Add(entry);
+            }
+            menu.ShowAt((Control)e.Source!, showAtPointer: true);
+            e.Handled = true;
+        };
         CropBoardButton.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Board.ZoomToFit);
         // Holes in the corners can make the board bigger.
         foreach (var corners in ((MenuFlyout)ScrewHolesButton.Flyout!).Items.OfType<MenuItem>().Where(m => m.CommandParameter is not null)) corners.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Board.ZoomToFit);

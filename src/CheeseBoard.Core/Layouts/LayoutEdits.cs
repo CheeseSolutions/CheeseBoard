@@ -47,7 +47,7 @@ public static class LayoutEdits
 
     private static Layout WithCornerHoles(Project project, Layout layout, ScrewSize size)
     {
-        var parts = BoardAnalysis.PlacedParts(project, layout).Select(part => part.Placement.Apply(part.Footprint.Bounds)).ToList();
+        var parts = BoardAnalysis.PlacedParts(project, layout).SelectMany(part => part.Spaces).ToList();
         var most = MountingHole.Inset(size) + 3;
         (int Left, int Top, BoardSpec Board)? best = null;
         for (var left = 0; left <= most; ++left)
@@ -190,14 +190,49 @@ public static class LayoutEdits
         return l with
         {
             Parts = [.. l.Parts.Select(p => partSet.Contains(p.Component) && p.Placement is { } at && !p.Locked
-                ? p with { Placement = new BoardPlacement(Turn(at.Position), at.Rotation.Clockwise()) } : p)],
+                ? p with { Placement = at with { Position = Turn(at.Position), Rotation = at.Rotation.Clockwise() } } : p)],
             Wires = [.. l.Wires.Select(w => wireSet.Contains(w.Id) ? w.Map(Turn) : w)],
         };
     });
 
-    /// <summary>Chooses a component's footprint (null: the default).</summary>
-    public static Edit SetFootprint(ElementId layout, ComponentId component, string? footprint) => On(layout, "Change footprint", l =>
-        l.WithPart((l.Find(component) ?? new(component, null, null)) with { Footprint = footprint }));
+    /// <summary>
+    /// Chooses a component's footprint (null: the default). A part taken off the board leaves its wires in the holes its
+    /// leads were in, so what is wired stays wired.
+    /// </summary>
+    public static Edit SetFootprint(ElementId layout, ComponentId component, string? footprint) => SetFootprints(layout, new Dictionary<ComponentId, string?> { [component] = footprint });
+
+    /// <summary>Chooses several components' footprints in one step (<see cref="SetFootprint"/>).</summary>
+    public static Edit SetFootprints(ElementId layout, IReadOnlyDictionary<ComponentId, string?> footprints) => new(footprints.Count == 1 ? "Change footprint" : "Change footprints", p =>
+    {
+        if (p.FindLayout(layout) is not { } l) return p;
+        var before = BoardAnalysis.PlacedParts(p, l).ToDictionary(part => part.Component.Id);
+        foreach (var (component, id) in footprints)
+        {
+            var part = (l.Find(component) ?? new(component, null, null)) with { Footprint = id };
+            if (part.Placement is { } at && p.Schematic.Find(component) is { } c) part = part with { Placement = Keep(at, c, l.WithPart(part)) };
+            l = l.WithPart(part);
+        }
+        return p.WithLayout(l);
+
+        BoardPlacement Keep(BoardPlacement at, SchematicComponent c, Layout changed)
+        {
+            if (BoardAnalysis.FootprintOf(p, changed, c) is not { } now || !before.TryGetValue(c.Id, out var old)) return at with { Leads = null };
+            if (!now.IsWires) return old.Footprint.IsWires ? new(at.Position) : at;
+            var holes = now.Pads.Select(pad => old.Part.Symbol.Pins.Where(pin => now.PadsFor(pin.Number, pin.Name).Contains(pad))
+                .SelectMany(pin => BoardAnalysis.PadsOf(old, pin.Number)).Select(was => (GridPoint?)at.Apply(was.Offset)).FirstOrDefault()).ToList();
+            return holes.Any(h => h is null) || holes.Distinct().Count() < holes.Count ? at with { Leads = null } : BoardPlacement.OfWires([.. holes.Select(h => h!.Value)]);
+        }
+    });
+
+    /// <summary>Moves one wire of an off-board part to another hole. A drag's moves merge into one undo step.</summary>
+    public static Edit MoveLead(ElementId layout, ComponentId component, int lead, GridPoint hole) => new("Move wire", p =>
+    {
+        if (p.FindLayout(layout) is not { } l || BoardAnalysis.PlacedParts(p, l).FirstOrDefault(x => x.Component.Id == component) is not { Footprint.IsWires: true, Locked: false } part) return p;
+        var holes = part.Pads.Select(pad => pad.Hole).ToList();
+        if (lead < 0 || lead >= holes.Count) return p;
+        holes[lead] = hole;
+        return p.WithLayout(l.WithPart(l.Find(component)! with { Placement = BoardPlacement.OfWires(holes) }));
+    }, $"layout-lead:{layout}:{component}:{lead}");
 
     public static Edit SetLocked(ElementId layout, IEnumerable<ComponentId> components, bool locked)
     {

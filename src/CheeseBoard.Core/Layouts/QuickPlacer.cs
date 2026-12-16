@@ -27,7 +27,7 @@ public static class QuickPlacer
 
     internal static Dictionary<ComponentId, BoardPlacement> Place(Project project, Layout layout, Netlist netlist, IReadOnlySet<ComponentId>? only)
     {
-        var parts = PlaceableParts.Collect(project, layout, netlist);
+        var parts = PlaceableParts.Split(PlaceableParts.Collect(project, layout, netlist));
         var occupied = new HashSet<GridPoint>();
         var bodies = new List<Rect2>();
         var netPads = new Dictionary<string, List<GridPoint>>(StringComparer.Ordinal);
@@ -39,6 +39,7 @@ public static class QuickPlacer
         void Add(PlaceablePart part, BoardPlacement placement)
         {
             bodies.Add(part.BoundsAt(placement));
+            if (part.Footprint.Overhang is { } shaft) bodies.Add(placement.Apply(shaft));
             leads?.Add(part, placement);
             for (var i = 0; i < part.Footprint.Pads.Length; ++i)
             {
@@ -57,7 +58,7 @@ public static class QuickPlacer
             if (part.Placement is { } placement) Add(part, placement);
         }
 
-        var result = new Dictionary<ComponentId, BoardPlacement>();
+        var spots = new Dictionary<PlaceablePart, BoardPlacement>(ReferenceEqualityComparer.Instance);
         var todo = parts.Where(p => p.Placement is null && !p.Locked && (only is null || only.Contains(p.Component))).ToList();
         var board = layout.Board;
         var centre = new Vec2((board.Columns - 1) / 2.0, (board.Rows - 1) / 2.0);
@@ -69,21 +70,25 @@ public static class QuickPlacer
                 .ThenByDescending(p => p.Footprint.Pads.Length)
                 .First();
             todo.Remove(next);
-            var best = FindSpot(board, next, occupied, bodies, screws, netPads, leads, centre, margin: 0.5) ?? FindSpot(board, next, occupied, bodies, screws, netPads, leads, centre, margin: 0);
+            var best = FindSpot(board, next, occupied, bodies, screws, netPads, leads, centre, Siblings(next), margin: 0.5) ?? FindSpot(board, next, occupied, bodies, screws, netPads, leads, centre, Siblings(next), margin: 0);
             if (best is not { } spot) continue;
-            result[next.Component] = spot;
+            spots[next] = spot;
             Add(next, spot);
         }
-        return result;
+        var placed = PlaceableParts.Join(parts, i => spots.TryGetValue(parts[i], out var spot) ? spot : null);
+        return placed;
+
+        // The holes of the part's other wires.
+        List<GridPoint> Siblings(PlaceablePart part) => part.Lead is null ? [] : [.. spots.Where(s => s.Key.Component == part.Component).Select(s => s.Value.Position)];
     }
 
     private static BoardPlacement? FindSpot(BoardSpec board, PlaceablePart part, HashSet<GridPoint> occupied, List<Rect2> bodies, MountingHole[] screws,
-        Dictionary<string, List<GridPoint>> netPads, BoardLeads? leads, Vec2 centre, double margin)
+        Dictionary<string, List<GridPoint>> netPads, BoardLeads? leads, Vec2 centre, List<GridPoint> siblings, double margin)
     {
         BoardPlacement? best = null;
         var bestScore = double.MaxValue;
         var pads = part.Footprint.Pads;
-        foreach (var rotation in Rotations)
+        foreach (var rotation in pads.Length == 1 ? [Rotation.R0] : Rotations)
         {
             for (var y = 0; y < board.Rows; ++y)
             {
@@ -121,6 +126,11 @@ public static class QuickPlacer
                     else if (leads is not null) continue;
                     // A gentle pull to the centre keeps the layout compact; a tiny rotation bias keeps it tidy.
                     score += (bounds.Center - centre).Length * 0.15 + (int)rotation * 0.01;
+                    // An off-board part's wires are easier to keep in order side by side.
+                    if (siblings.Count > 0) score += siblings.Min(s => GridPoint.Manhattan(s, new(x, y))) * PlaceableParts.SiblingCost;
+                    // A shaft goes out over the nearest edge.
+                    if (part.Footprint.Front is { } front) score += PlaceableParts.ToEdge(bounds, board.Outline, rotation.Apply(front)) * PlaceableParts.FrontCost;
+                    if (part.Footprint.Overhang is { } shaft) score += bodies.Count(b => b.Overlaps(placement.Apply(shaft))) * PlaceableParts.BlockedShaftCost;
                     if (score < bestScore)
                     {
                         bestScore = score;

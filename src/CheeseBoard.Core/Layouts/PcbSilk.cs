@@ -21,22 +21,31 @@ public static class PcbSilk
             var (at, r) = (new Vec2(pad.Hole.X, pad.Hole.Y) * pitch, (Units.ToMm(PcbRules.DrillOf(p.Footprint)) / 2) + Units.ToMm(layout.PcbRules.PadRing) + 0.25);
             return (Min: at - new Vec2(r, r), Max: at + new Vec2(r, r));
         })).ToList();
-        var bodies = parts.Select(p => (Min: p.Body.Min * pitch, Max: p.Body.Max * pitch)).ToList();
+        var bodies = parts.SelectMany(p => p.Bodies).Select(b => (Min: b.Min * pitch, Max: b.Max * pitch)).ToList();
         var (least, most) = (new Vec2(-0.4, -0.4) * pitch, new Vec2(layout.Board.Columns - 0.6, layout.Board.Rows - 0.6) * pitch);
         foreach (var part in parts)
         {
+            if (part.Footprint.IsWires)
+            {
+                // Each wire's hole with whose it is.
+                foreach (var pad in part.Pads)
+                {
+                    var name = FootprintGenerators.WireName(pad.Pad);
+                    var tag = part.Component.Designator + (name is ['+' or '-', ..] ? name : $".{name}");
+                    var (where, high, turned) = Spot(tag, new Vec2(pad.Hole.X, pad.Hole.Y) * pitch, 1, 1, vertical: false);
+                    foreach (var stroke in Text(tag, where, high, turned)) yield return stroke;
+                }
+                continue;
+            }
             var body = part.Body;
             var (min, max) = (body.Min * pitch, body.Max * pitch);
             var centre = (min + max) / 2;
             var (w, h) = (max.X - min.X, max.Y - min.Y);
-            // Off-board wires have no body to speak of; round cans are round.
-            if (!part.Footprint.Id.StartsWith("wires", StringComparison.Ordinal))
-            {
-                var round = Math.Abs(w - h) < 0.3 && part.Footprint.Artwork.OfType<CircleArt>().Any(c => 2 * c.Radius * pitch > 0.85 * w);
-                yield return round
-                    ? [.. Enumerable.Range(0, 33).Select(i => centre + (new Vec2(Math.Cos(i * Math.PI / 16), Math.Sin(i * Math.PI / 16)) * (w / 2)))]
-                    : [min, new(max.X, min.Y), max, new(min.X, max.Y), min];
-            }
+            // Round cans are round.
+            var round = Math.Abs(w - h) < 0.3 && part.Footprint.Artwork.OfType<CircleArt>().Any(c => 2 * c.Radius * pitch > 0.85 * w);
+            yield return round
+                ? [.. Enumerable.Range(0, 33).Select(i => centre + (new Vec2(Math.Cos(i * Math.PI / 16), Math.Sin(i * Math.PI / 16)) * (w / 2)))]
+                : [min, new(max.X, min.Y), max, new(min.X, max.Y), min];
             var pads = part.Pads.ToList();
             if (pads.Count == 2)
             {
@@ -64,40 +73,40 @@ public static class PcbSilk
             }
             var vertical = h > w * 1.3;
             var text = part.Component.Designator;
-            var (spot, height, upright) = Spot();
+            var (spot, height, upright) = Spot(text, centre, w, h, vertical);
             foreach (var stroke in Text(text, spot, height, upright)) yield return stroke;
+        }
 
-            // In the body if there is room between its pads, else beside it; smaller if it must be.
-            (Vec2 At, double Height, bool Vertical) Spot()
+        // In the body if there is room between its pads, else beside it; smaller if it must be.
+        (Vec2 At, double Height, bool Vertical) Spot(string text, Vec2 centre, double w, double h, bool vertical)
+        {
+            (Vec2 At, double Height, bool Vertical) best = (centre, 1, vertical);
+            var least0 = double.PositiveInfinity;
+            var full = Math.Clamp(Math.Max(w, h) / Math.Max(1, text.Length) * 0.9, 0.8, 1.3);
+            foreach (var size in (double[])[full, 0.8])
             {
-                (Vec2 At, double Height, bool Vertical) best = (centre, 1, vertical);
-                var least0 = double.PositiveInfinity;
-                var full = Math.Clamp(Math.Max(w, h) / Math.Max(1, text.Length) * 0.9, 0.8, 1.3);
-                foreach (var size in (double[])[full, 0.8])
+                foreach (var turned in (bool[])[vertical, !vertical])
                 {
-                    foreach (var turned in (bool[])[vertical, !vertical])
+                    var (length, high) = ((((text.Length * 6) - 2) * size / 6) + Width, size + Width);
+                    var half = (turned ? new Vec2(high, length) : new Vec2(length, high)) / 2;
+                    var (dx, dy) = ((w / 2) + half.X + 0.2, (h / 2) + half.Y + 0.2);
+                    var (ix, iy) = (Math.Max(0, (w / 2) - half.X - 0.2), Math.Max(0, (h / 2) - half.Y - 0.2));
+                    foreach (var (offset, far) in ((Vec2, double)[])[(new(0, 0), 0), (new(0, -iy), 0.1), (new(0, iy), 0.1), (new(-ix, 0), 0.1), (new(ix, 0), 0.1), (new(0, -dy), 1), (new(0, dy), 1), (new(-dx, 0), 1), (new(dx, 0), 1)])
                     {
-                        var (length, high) = ((((text.Length * 6) - 2) * size / 6) + Width, size + Width);
-                        var half = (turned ? new Vec2(high, length) : new Vec2(length, high)) / 2;
-                        var (dx, dy) = ((w / 2) + half.X + 0.2, (h / 2) + half.Y + 0.2);
-                        var (ix, iy) = (Math.Max(0, (w / 2) - half.X - 0.2), Math.Max(0, (h / 2) - half.Y - 0.2));
-                        foreach (var (offset, far) in ((Vec2, double)[])[(new(0, 0), 0), (new(0, -iy), 0.1), (new(0, iy), 0.1), (new(-ix, 0), 0.1), (new(ix, 0), 0.1), (new(0, -dy), 1), (new(0, dy), 1), (new(-dx, 0), 1), (new(dx, 0), 1)])
-                        {
-                            var at = centre + offset;
-                            var (a, b) = (at - half, at + half);
-                            var cost = far + (turned == vertical ? 0 : 0.3) + (size < full ? 0.5 : 0) + (20 * taken.Sum(t => Overlap(a, b, t.Min, t.Max)));
-                            if (far >= 1) cost += 4 * bodies.Sum(o => Overlap(a, b, o.Min, o.Max));
-                            if (a.X < least.X || a.Y < least.Y || b.X > most.X || b.Y > most.Y) cost += 50;
-                            if (cost >= least0) continue;
-                            (best, least0) = ((at, size, turned), cost);
-                        }
+                        var at = centre + offset;
+                        var (a, b) = (at - half, at + half);
+                        var cost = far + (turned == vertical ? 0 : 0.3) + (size < full ? 0.5 : 0) + (20 * taken.Sum(t => Overlap(a, b, t.Min, t.Max)));
+                        if (far >= 1) cost += 4 * bodies.Sum(o => Overlap(a, b, o.Min, o.Max));
+                        if (a.X < least.X || a.Y < least.Y || b.X > most.X || b.Y > most.Y) cost += 50;
+                        if (cost >= least0) continue;
+                        (best, least0) = ((at, size, turned), cost);
                     }
                 }
-                var (l, t0) = ((((text.Length * 6) - 2) * best.Height / 6) + Width, best.Height + Width);
-                var room = (best.Vertical ? new Vec2(t0, l) : new Vec2(l, t0)) / 2;
-                taken.Add((best.At - room, best.At + room));
-                return best;
             }
+            var (l, t0) = ((((text.Length * 6) - 2) * best.Height / 6) + Width, best.Height + Width);
+            var room = (best.Vertical ? new Vec2(t0, l) : new Vec2(l, t0)) / 2;
+            taken.Add((best.At - room, best.At + room));
+            return best;
         }
     }
 

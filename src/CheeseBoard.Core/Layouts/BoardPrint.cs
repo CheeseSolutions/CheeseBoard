@@ -150,14 +150,34 @@ public static class BoardPrint
             foreach (var part in parts)
             {
                 foreach (var pad in layout.Kind == LayoutKind.Pcb ? [] : part.Pads) svg.Append(F($"<circle cx=\"{X(pad.Hole.X):0.###}\" cy=\"{Y(pad.Hole.Y):0.###}\" r=\"0.8\" fill=\"white\" stroke=\"black\" stroke-width=\"0.35\"/>\n"));
+                if (part.Footprint.IsWires)
+                {
+                    Wires(part);
+                    continue;
+                }
                 var body = part.Body;
                 Text(svg, X(body.Center.X), Y(body.Center.Y) + 0.7, 1.9, part.Component.Designator, "middle", colour: layout.Kind == LayoutKind.Pcb ? "#2060c0" : "#666666");
             }
             return;
         }
 
+        // An off-board part's wires: each hole with whose it is.
+        void Wires(PlacedPart part)
+        {
+            foreach (var pad in part.Pads)
+            {
+                if (!mirrored) svg.Append(F($"<circle cx=\"{X(pad.Hole.X):0.###}\" cy=\"{Y(pad.Hole.Y):0.###}\" r=\"0.9\" fill=\"none\" stroke=\"black\" stroke-width=\"0.4\"/>\n"));
+                Text(svg, X(pad.Hole.X), Y(pad.Hole.Y) - 1.15, 1.5, $"{part.Component.Designator} {FootprintGenerators.WireName(pad.Pad)}", "middle", colour: mirrored ? "#666666" : "black");
+            }
+        }
+
         foreach (var part in parts)
         {
+            if (part.Footprint.IsWires)
+            {
+                Wires(part);
+                continue;
+            }
             var body = part.Body;
             var (x0, x1) = (X(body.Min.X), X(body.Max.X));
             svg.Append(F($"<rect x=\"{Math.Min(x0, x1):0.###}\" y=\"{Y(body.Min.Y):0.###}\" width=\"{Math.Abs(x1 - x0):0.###}\" height=\"{(body.Max.Y - body.Min.Y) * pitch:0.###}\" rx=\"0.6\" fill=\"none\" stroke=\"black\" stroke-width=\"0.3\"/>\n"));

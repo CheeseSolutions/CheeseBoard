@@ -59,6 +59,22 @@ public sealed record BoardSpec(int Columns, int Rows, long Pitch = Units.Standar
 /// <summary>Where a footprint sits: its origin hole and rotation.</summary>
 public readonly record struct BoardPlacement(GridPoint Position, Rotation Rotation = Rotation.R0)
 {
+    /// <summary>
+    /// For an off-board part whose wires are not in a row: the holes of the second wire and on, from the first one's
+    /// (<see cref="Position"/>), before <see cref="Rotation"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ImmutableArray<GridPoint>? Leads { get; init; }
+
+    /// <summary>The placement of an off-board part's wires in given holes.</summary>
+    public static BoardPlacement OfWires(IReadOnlyList<GridPoint> holes) =>
+        new(holes[0]) { Leads = holes.Count > 1 ? [.. holes.Skip(1).Select(h => h - holes[0])] : null };
+
+    public bool Equals(BoardPlacement other) =>
+        Position == other.Position && Rotation == other.Rotation && (Leads is { } mine ? other.Leads is { } theirs && mine.AsSpan().SequenceEqual(theirs.AsSpan()) : other.Leads is null);
+
+    public override int GetHashCode() => HashCode.Combine(Position, Rotation, Leads?.Length);
+
     public GridPoint Apply(GridPoint local) => Position + Rotation.Apply(local);
 
     public Vec2 Apply(Vec2 local) => (Vec2)Position + local.Rotate(Rotation);

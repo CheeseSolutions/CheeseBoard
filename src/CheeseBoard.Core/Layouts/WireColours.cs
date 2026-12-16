@@ -16,6 +16,14 @@ public static class WireColours
     /// <summary>The colour at a place in the palette.</summary>
     public static string At(int index) => Palette[index % Palette.Length];
 
+    /// <summary>The colour of an off-board part's wire from its name: plus or a jack's tip red, minus or its sleeve black, others in turn.</summary>
+    public static string OfLead(string label, int index) => label switch
+    {
+        "+" or "T" => Palette[0],
+        "-" or "S" => Palette[^1],
+        _ => At(index + 1),
+    };
+
     /// <summary>Each jumper's colour (hex), by its id.</summary>
     public static IReadOnlyDictionary<ElementId, string> Of(Layout layout, BoardAnalysis analysis)
     {

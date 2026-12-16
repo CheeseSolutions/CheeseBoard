@@ -20,7 +20,7 @@ public static partial class BoardModel
     /// <summary>The board's thickness.</summary>
     public const double Thickness = 1.6;
 
-    private static readonly Rgba BoardColour = Rgba.Parse("#c9a466");
+    private static readonly Rgba BoardColour = Rgba.Parse("#7b5b3a");
     private static readonly Rgba CopperColour = Rgba.Parse("#c98a4f");
     private static readonly Rgba StripColour = Rgba.Parse("#d9813f");
     private static readonly Rgba SolderColour = Rgba.Parse("#c4c8ce");
@@ -112,10 +112,10 @@ public static partial class BoardModel
         meshes.AddRange(new[] { copper, solder, wire }.Where(b => !b.IsEmpty).Select(b => b.Build()));
 
         var flying = new List<FlyingLead>();
-        var parts = analysis.Placed.Select(part => (part.Component.Designator, Meshes: Part(part, p, board, flying).ToList())).ToList();
+        var parts = analysis.Placed.Select(part => (part.Component.Designator, Meshes: Part(part, p, flying).ToList())).ToList();
         foreach (var (_, partMeshes) in parts) meshes.AddRange(partMeshes);
         var obstacles = parts.SelectMany(x => x.Meshes.Select(m => (x.Designator, Bounds: new Scene3([m]).Bounds))).ToList();
-        foreach (var group in flying.GroupBy(l => l.Designator)) meshes.AddRange(Flying([.. group], obstacles));
+        meshes.AddRange(Flying(flying, board, p, obstacles));
         return new([.. meshes]);
     }
 
@@ -464,37 +464,46 @@ public static partial class BoardModel
         }
     }
 
-    // An off-board wire: from its hole, Distance to the board's edge along Direction.
-    private sealed record FlyingLead(string Name, string Designator, string Colour, Vec3 Pad, Vec3 Direction, double Distance);
+    // An off-board part's wire, from its hole.
+    private sealed record FlyingLead(string Name, string Designator, string Colour, Vec3 Pad);
 
-    // A part's leads at one height that clears every other part along their way.
-    private static IEnumerable<Mesh3> Flying(List<FlyingLead> leads, List<(string Designator, (Vec3 Min, Vec3 Max) Bounds)> obstacles)
+    // Each wire goes off over the nearest edge, high enough to clear the parts and the wires on its way. Two that go the
+    // same way never do along one line: the later one takes another edge.
+    private static IEnumerable<Mesh3> Flying(List<FlyingLead> leads, BoardSpec board, double p, List<(string Designator, (Vec3 Min, Vec3 Max) Bounds)> obstacles)
     {
-        var clear = 0.0;
-        foreach (var lead in leads)
+        var (x0, x1, y0, y1) = (-0.5 * p, (board.Columns - 0.5) * p, -(board.Rows - 0.5) * p, 0.5 * p);
+        (Vec3 Way, double Distance)[] Ways(Vec3 pad) =>
+        [
+            .. new[] { (new Vec3(-1, 0, 0), pad.X - x0), (new Vec3(1, 0, 0), x1 - pad.X), (new Vec3(0, 1, 0), y1 - pad.Y), (new Vec3(0, -1, 0), pad.Y - y0) }.OrderBy(w => w.Item2),
+        ];
+        var taken = new List<(Vec3 Way, Vec3 Pad)>();
+        // The shortest ones first: they stay low and the longer ones go over them.
+        foreach (var lead in leads.OrderBy(l => Ways(l.Pad)[0].Distance))
         {
-            var far = lead.Pad + lead.Direction * lead.Distance;
-            var (cx0, cx1) = (Math.Min(lead.Pad.X, far.X) - 1.5, Math.Max(lead.Pad.X, far.X) + 1.5);
-            var (cy0, cy1) = (Math.Min(lead.Pad.Y, far.Y) - 1.5, Math.Max(lead.Pad.Y, far.Y) + 1.5);
-            clear = obstacles
-                .Where(o => o.Designator != lead.Designator && o.Bounds.Max.X > cx0 && o.Bounds.Min.X < cx1 && o.Bounds.Max.Y > cy0 && o.Bounds.Min.Y < cy1)
-                .Select(o => o.Bounds.Max.Z)
-                .Append(clear)
-                .Max();
+            var ways = Ways(lead.Pad);
+            var free = ways.Where(w => !taken.Any(t => t.Way == w.Way && Math.Abs(w.Way.X != 0 ? t.Pad.Y - lead.Pad.Y : t.Pad.X - lead.Pad.X) < 1.5)).ToList();
+            var (way, distance) = free.Count > 0 ? free[0] : ways[0];
+            taken.Add((way, lead.Pad));
+            var far = lead.Pad + (way * (distance + 2));
+            var (low, high) = (new Vec3(Math.Min(lead.Pad.X, far.X), Math.Min(lead.Pad.Y, far.Y), 0), new Vec3(Math.Max(lead.Pad.X, far.X), Math.Max(lead.Pad.Y, far.Y), 0));
+            var clear = obstacles
+                .Where(o => o.Bounds.Max.X > low.X - 1.5 && o.Bounds.Min.X < high.X + 1.5 && o.Bounds.Max.Y > low.Y - 1.5 && o.Bounds.Min.Y < high.Y + 1.5)
+                .Select(o => o.Bounds.Max.Z).Append(0).Max();
+            var height = Math.Max(2.5, clear + 1.5);
+            obstacles.Add((lead.Designator, (low - new Vec3(0.6, 0.6, 0), high + new Vec3(0.6, 0.6, height + 0.6))));
+            foreach (var mesh in Flying(lead, way, distance, height)) yield return mesh;
         }
-        var height = Math.Max(2.5, clear + 1.5);
-        return leads.SelectMany(lead => Flying(lead, height));
     }
 
     // Up from the hole, level to just past the board's edge, down to the board's level and on outward like a cable,
     // ending in a stripped tip: the wire plainly goes somewhere else.
-    private static IEnumerable<Mesh3> Flying(FlyingLead lead, double height)
+    private static IEnumerable<Mesh3> Flying(FlyingLead lead, Vec3 along, double distance, double height)
     {
         const double radius = 0.6;
-        var (pad, along) = (lead.Pad, lead.Direction);
+        var pad = lead.Pad;
         var level = -Thickness / 2;
         var up = pad with { Z = height };
-        var over = up + along * (lead.Distance + 2);
+        var over = up + along * (distance + 2);
         var outside = over + along * (height - level) + new Vec3(0, 0, level - height);
         var end = outside + along * 12;
         var wire = new MeshBuilder(lead.Name, Rgba.Parse(lead.Colour)) { IsDetail = true };
@@ -531,7 +540,7 @@ public static partial class BoardModel
     private static bool Collinear(GridPoint a, GridPoint b, GridPoint c) => (b.X - a.X) * (c.Y - b.Y) == (b.Y - a.Y) * (c.X - b.X);
 
     // A part from its footprint, built in the footprint's frame (millimetres, Y down like the footprint) and placed.
-    private static IEnumerable<Mesh3> Part(PlacedPart part, double p, BoardSpec board, List<FlyingLead> flying)
+    private static IEnumerable<Mesh3> Part(PlacedPart part, double p, List<FlyingLead> flying)
     {
         var placement = part.Placement;
         Vec3 Place(Vec3 local)
@@ -638,6 +647,25 @@ public static partial class BoardModel
                 pads[1] - along * 0.5 + new Vec3(0, 0, over), pads[1] with { Z = over - 0.5 }, pads[1] with { Z = -Thickness - 0.9 },
             ], 0.3);
         }
+        else if (id.StartsWith("radial-cp-", StringComparison.Ordinal) && id.EndsWith(Footprints.LyingSuffix, StringComparison.Ordinal))
+        {
+            // The can on its side, its leads bent up into the foot; the minus stripe is turned up and to pad 2's side.
+            var r = (footprint.Height - 0.5) / 2;
+            var (cx, z) = ((pads[0].X + pads[1].X) / 2, r + 0.15);
+            var (foot, head) = (new Vec3(cx, -1.6, z), new Vec3(cx, by0, z));
+            var h = (head - foot).Length;
+            B(ArtColors.ElcoBody, "body").Lathe(foot, head,
+            [
+                (0, r * 0.86), (0.25 / h, r), (1.0 / h, r), (1.25 / h, r * 0.93), (1.6 / h, r * 0.93), (1.85 / h, r),
+                (1 - 0.4 / h, r), (1 - 0.12 / h, r * 0.96), (1, r * 0.88),
+            ], 24);
+            B(ArtColors.ElcoStripe, "stripe").Box(new(cx + (r * 0.45), by0 + 0.7, z + (r * 0.5)), new(cx + (r * 0.7), foot.Y - 2.2, z + (r * 0.8)));
+            foreach (var pad in pads)
+            {
+                var into = new Vec3(cx + Math.Clamp(pad.X - cx, -r * 0.6, r * 0.6), foot.Y - 0.3, z);
+                B(ArtColors.Lead, "leads").Tube([pad with { Z = -Thickness - 0.9 }, pad with { Z = z }, into], 0.3);
+            }
+        }
         else if (RadialId().Match(id) is { Success: true } radial && pads.Count == 2)
         {
             var c = (pads[0] + pads[1]) / 2;
@@ -649,7 +677,7 @@ public static partial class BoardModel
                         // An aluminium can in its sleeve: the crimp near the foot, a rolled top edge, the bare top, and
                         // the minus stripe down the side of pad 2.
                         var r = Num(radial.Groups[3].Value) / 2;
-                        var height = Math.Max(7, 2 * r * 1.6 + 3);
+                        var height = FootprintGenerators.ElectrolyticHeightMm(2 * r);
                         const double foot = 0.5;
                         var h = height - foot;
                         B(ArtColors.ElcoBody, "body").Lathe(c with { Z = foot }, c with { Z = height },
@@ -721,6 +749,18 @@ public static partial class BoardModel
             {
                 Strip(pad, 4.2, 0.4, 0.25);
                 B(ArtColors.Lead, "leads").Box(new(pad.X - 0.65, pad.Y - 0.25, 2.2), new(pad.X + 0.65, pad.Y + 0.25, 4.2));
+            }
+        }
+        else if (id == "to220-lying")
+        {
+            // On its metal back, the leads bent down into the holes in front of it.
+            var (x0, x1) = (pads[0].X - 2.5, pads[^1].X + 2.5);
+            B(ArtColors.TransistorBody, "body").RoundedBox(new(x0, -13, 1.5), new(x1, -3.8, 4.6), 0.3, 0.4);
+            B(ArtColors.MetalTab, "tab").RoundedBox(new(x0, by0, 0.2), new(x1, -4, 1.5), 0.2);
+            foreach (var pad in pads)
+            {
+                Strip(pad, 2.9, 0.4, 0.25);
+                B(ArtColors.Lead, "leads").Box(new(pad.X - 0.4, -4, 2.4), new(pad.X + 0.4, pad.Y + 0.25, 2.9));
             }
         }
         else if (id == "to126")
@@ -803,6 +843,21 @@ public static partial class BoardModel
                 B(ArtColors.Lead, "leads").Tube([pad with { Z = -Thickness - 0.9 }, pad with { Z = 1.2 }, into], 0.3);
             }
         }
+        else if (id.StartsWith("pot-16mm", StringComparison.Ordinal) && id.EndsWith("-standing", StringComparison.Ordinal))
+        {
+            // On its pins, the axis along the board: wafers at the back, the can, then bush and shaft out in front (−Y).
+            var c = new Vec3((bx0 + bx1) / 2, 0, 9.4);
+            var r = (bx1 - bx0) / 2;
+            for (var i = 0; i < pads.Count / 3; ++i)
+            {
+                var y = pads[3 * i].Y;
+                B("#6f4a2a", "wafer").RoundedBox(new(pads[0].X - 1.5, y - 0.8, 2.2), new(pads[2].X + 1.5, y + 0.8, c.Z), 0.4);
+                foreach (var pad in pads.Skip(3 * i).Take(3)) Strip(pad, 2.6, 0.5, 0.2);
+            }
+            B(ArtColors.MetalTab, "can").Lathe(c with { Y = by1 }, c with { Y = by0 }, [(0, r * 0.93), (0.1, r), (0.95, r), (1, r * 0.95)], 32);
+            B("#b9bdc4", "bush").Lathe(c with { Y = by0 + 0.1 }, c with { Y = by0 - 6.6 }, [(0, 4.4), (0.15, 4.4), (0.151, 3.5), (0.95, 3.5), (1, 3.2)], 24);
+            B("#d9d5c6", "shaft").Lathe(c with { Y = by0 - 6.5 }, c with { Y = by0 - 15 }, [(0, 3), (0.95, 3), (1, 2.7)], 24);
+        }
         else if (id.StartsWith("pot-16mm", StringComparison.Ordinal))
         {
             // The resistive wafer carries the pins; the can, the threaded bush and the shaft stand on it.
@@ -835,10 +890,21 @@ public static partial class BoardModel
         else if (id.StartsWith("switch-", StringComparison.Ordinal))
         {
             var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
-            B("#2b5fa8", "body").RoundedBox(new(bx0, by0, 2), new(bx1, by1, 15), 0.6, 0.5);
+            var toggle = id == "switch-1pdt";
+            var top = toggle ? 10.0 : 15;
+            B("#2b5fa8", "body").RoundedBox(new(bx0, by0, 2), new(bx1, by1, top), 0.6, 0.5);
             foreach (var pad in pads) Strip(pad, 2.2, 0.9, 0.35);
-            B(ArtColors.MetalTab, "bush").Lathe(c with { Z = 15 }, c with { Z = 25 }, [(0, 5.8), (0.12, 5.8), (0.121, 6), (0.95, 6), (1, 5.6)], 28);
-            B("#e6e8ec", "button").Lathe(c with { Z = 24.9 }, c with { Z = 32 }, [(0, 4.2), (0.9, 4.2), (1, 3.7)], 28);
+            if (toggle)
+            {
+                // A threaded bush and a bat lever, thrown to one side.
+                B(ArtColors.MetalTab, "bush").Cylinder(c with { Z = top - 0.1 }, c with { Z = top + 6 }, 3, 24);
+                B("#e6e8ec", "lever").Lathe(c with { Z = top + 5 }, c + new Vec3(0, 3, top + 14), [(0, 1), (0.8, 1.5), (1, 1.1)], 16);
+            }
+            else
+            {
+                B(ArtColors.MetalTab, "bush").Lathe(c with { Z = 15 }, c with { Z = 25 }, [(0, 5.8), (0.12, 5.8), (0.121, 6), (0.95, 6), (1, 5.6)], 28);
+                B("#e6e8ec", "button").Lathe(c with { Z = 24.9 }, c with { Z = 32 }, [(0, 4.2), (0.9, 4.2), (1, 3.7)], 28);
+            }
         }
         else if (id == "rotary-12")
         {
@@ -877,30 +943,11 @@ public static partial class BoardModel
         }
         else if (id.StartsWith("wires-", StringComparison.Ordinal))
         {
-            // Off-board parts: a lead per pad, off over the nearest edge that lies across the row of pads, so the
-            // leads run side by side and never along one line. Only noted here: they are drawn once every part stands,
-            // high enough to clear what they pass over.
-            var world = pads.Select(Place).ToList();
-            var centre = world.Aggregate(Vec3.Zero, (a, b) => a + b) / world.Count;
-            var row = world.Count > 1 ? (world[^1] - world[0]).Normalized : Vec3.Zero;
-            var (x0, x1, y0, y1) = (-0.5 * p, (board.Columns - 0.5) * p, -(board.Rows - 0.5) * p, 0.5 * p);
-            var direction = new[]
-            {
-                (new Vec3(-1, 0, 0), centre.X - x0), (new Vec3(1, 0, 0), x1 - centre.X),
-                (new Vec3(0, 1, 0), y1 - centre.Y), (new Vec3(0, -1, 0), centre.Y - y0),
-            }.Where(e => Math.Abs(Vec3.Dot(e.Item1, row)) < 0.5).MinBy(e => e.Item2).Item1;
-            var labels = id.IndexOf(':', StringComparison.Ordinal) is var colon and >= 0 ? id[(colon + 1)..].Split(',') : [];
+            // An off-board part's wires are only noted here: they are drawn once every part stands.
             for (var i = 0; i < pads.Count; ++i)
             {
-                var pad = world[i];
-                var toEdge = direction.X switch
-                {
-                    < 0 => pad.X - x0,
-                    > 0 => x1 - pad.X,
-                    _ => direction.Y > 0 ? y1 - pad.Y : pad.Y - y0,
-                };
-                var label = i < labels.Length ? labels[i] : footprint.Pads[i].Name;
-                flying.Add(new($"{part.Component.Designator} wire {label}", part.Component.Designator, WireHex(label, i), pad, direction, toEdge));
+                var label = FootprintGenerators.WireName(footprint.Pads[i]);
+                flying.Add(new($"{part.Component.Designator} wire {label}", part.Component.Designator, WireColours.OfLead(label, i), Place(pads[i])));
                 Lead(pads[i], 0, 0.3);
             }
         }
@@ -942,14 +989,6 @@ public static partial class BoardModel
         BandColor.Silver => "#c0c4c8",
         BandColor.Pink => "#f2a0c0",
         _ => "#d9c08c",
-    };
-
-    // A lead's colour from its name: plus or tip red, minus or sleeve black, others in turn.
-    private static string WireHex(string label, int index) => label switch
-    {
-        "+" or "T" => "#d8423a",
-        "-" or "S" => "#222222",
-        _ => WireColours.At(index + 1),
     };
 
     [GeneratedRegex(@"^axial-(r|d|dg)-\d+(?:-([\d.]+)x([\d.]+))?$")]

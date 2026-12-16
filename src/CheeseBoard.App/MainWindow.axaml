@@ -579,7 +579,7 @@
               </StackPanel>
             </Border>
             <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="11" TextWrapping="Wrap" Margin="2,0,0,6"
-                       Text="Click a part, then a hole to put it there. R turns it." />
+                       Text="Click a part, then a hole to put it there. R turns it. Right-click: how it is mounted." />
             <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="12" Margin="2,6" Text="Every part is on the board." IsVisible="{Binding Document.Layouts.TrayIsEmpty}" />
             <ListBox Name="TrayList" ItemsSource="{Binding Document.Layouts.Tray}" Background="Transparent">
               <ListBox.ItemTemplate>
@@ -691,15 +691,21 @@
                   <ComboBox ItemsSource="{Binding Document.Layouts.FillChoices}" SelectedItem="{Binding Document.Layouts.TopFill}" HorizontalAlignment="Stretch" />
                 </StackPanel>
               </StackPanel>
-              <StackPanel Spacing="6" Margin="0,12,0,0" IsVisible="{Binding Document.Layouts.HasPartSelection}">
-                <TextBlock Classes="heading" Text="Part" />
-                <TextBlock Text="{Binding Document.Layouts.SelectedPartTitle}" TextWrapping="Wrap" />
+              <StackPanel Spacing="6" Margin="0,12,0,0" IsVisible="{Binding Document.Layouts.HasPartsSelection}">
+                <TextBlock Classes="heading" Text="Part" IsVisible="{Binding Document.Layouts.HasPartSelection}" />
+                <TextBlock Text="{Binding Document.Layouts.SelectedPartTitle}" TextWrapping="Wrap" IsVisible="{Binding Document.Layouts.HasPartSelection}" />
+                <TextBlock Classes="heading" Text="{Binding Document.Layouts.SelectionTitle}" IsVisible="{Binding Document.Layouts.HasSeveralParts}" />
+                <TextBlock Classes="muted" FontSize="12" Text="Mounting" />
+                <ComboBox Name="MountingBox" ItemsSource="{Binding Document.Layouts.MountingChoices}" SelectedItem="{Binding Document.Layouts.SelectedMounting}" HorizontalAlignment="Stretch" PlaceholderText="Different ways" IsEnabled="{Binding !Document.Layouts.ShowsWork}" />
+                <TextBlock Classes="muted" FontSize="11" Text="{Binding Document.Layouts.MountingDescription}" TextWrapping="Wrap" />
+              </StackPanel>
+              <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.HasPartSelection}">
                 <TextBlock Classes="muted" FontSize="12" Text="Footprint" />
-                <ComboBox ItemsSource="{Binding Document.Layouts.FootprintChoices}" SelectedItem="{Binding Document.Layouts.SelectedFootprint}" HorizontalAlignment="Stretch" />
+                <ComboBox Name="FootprintBox" ItemsSource="{Binding Document.Layouts.FootprintChoices}" SelectedItem="{Binding Document.Layouts.SelectedFootprint}" HorizontalAlignment="Stretch" />
                 <CheckBox Content="Locked" IsChecked="{Binding Document.Layouts.SelectedPartLocked}" ToolTip.Tip="Automatic placing leaves a locked part where it is" />
               </StackPanel>
-              <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,0" IsVisible="{Binding !Document.Layouts.HasPartSelection}"
-                         Text="Select a part to choose its footprint. Hover a hole to see what it connects to." />
+              <TextBlock Classes="muted" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,0" IsVisible="{Binding !Document.Layouts.HasPartsSelection}"
+                         Text="Select parts to choose how they are mounted: flat or standing up, on the board or off it. Hover a hole to see what it connects to." />
             </StackPanel>
             <StackPanel Spacing="6" IsVisible="{Binding Document.Layouts.IsSchematic}">
             <!-- The running simulation's input devices and signal sources -->

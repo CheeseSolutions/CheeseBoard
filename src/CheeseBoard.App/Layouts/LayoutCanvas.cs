@@ -26,14 +26,14 @@ public sealed class LayoutCanvas : Control
     private const double MaxZoom = 120;
 
     // The board's physical colours.
-    private static readonly IBrush BoardBrush = FootprintPainter.Brush("#c9a466");
-    private static readonly IBrush BoardEdge = FootprintPainter.Brush("#9c7a42");
+    private static readonly IBrush BoardBrush = FootprintPainter.Brush("#7b5b3a");
+    private static readonly IBrush BoardEdge = FootprintPainter.Brush("#553c24");
     private static readonly IBrush CopperBrush = FootprintPainter.Brush("#c98a4f");
-    private static readonly IBrush HoleBrush = FootprintPainter.Brush("#3b2a17");
+    private static readonly IBrush HoleBrush = FootprintPainter.Brush("#2a1c10");
     private static readonly IBrush WireBrush = FootprintPainter.Brush("#d4d7dc");
     private static readonly IBrush SolderBrush = FootprintPainter.Brush("#b8bcc2");
-    private static readonly IBrush InkBrush = FootprintPainter.Brush("#2a1c0c");
-    private static readonly IBrush OutlineBrush = FootprintPainter.Brush("#994a3415");
+    private static readonly IBrush InkBrush = FootprintPainter.Brush("#f3ead9");
+    private static readonly IBrush OutlineBrush = FootprintPainter.Brush("#b3f3ead9");
     private static readonly IBrush BreadBrush = FootprintPainter.Brush("#eeece4");
     private static readonly IBrush BreadEdge = FootprintPainter.Brush("#c9c6ba");
     private static readonly IBrush GrooveBrush = FootprintPainter.Brush("#d6d3c7");
@@ -45,6 +45,10 @@ public sealed class LayoutCanvas : Control
     private static readonly IBrush FarCopper = FootprintPainter.Brush("#2c6f8e");
     private static readonly IBrush SilkBrush = FootprintPainter.Brush("#99ffffff");
     private static readonly IBrush PadBrush = FootprintPainter.Brush("#e3c16f");
+    private static readonly IBrush MarkOnLight = FootprintPainter.Brush("#0f766e");
+    private static readonly IBrush MarkFillOnLight = FootprintPainter.Brush("#400f766e");
+    private static readonly IBrush MarkOnDark = FootprintPainter.Brush("#5ef2dc");
+    private static readonly IBrush MarkFillOnDark = FootprintPainter.Brush("#505ef2dc");
     private static readonly IBrush PlusBrush = FootprintPainter.Brush("#d8423a");
     private static readonly IBrush MinusBrush = FootprintPainter.Brush("#2f5fb8");
 
@@ -94,7 +98,9 @@ public sealed class LayoutCanvas : Control
     public void ZoomToFit()
     {
         if (Bounds.Width <= 0 || Bounds.Height <= 0 || Editor?.Layout is not { } layout) return;
-        var outline = layout.Board.Outline.Inflate(1.5);
+        // With the shafts that stick out over its edge.
+        var shown = Editor.Analysis?.Placed.Select(p => p.Footprint.Overhang is { } shaft ? p.Placement.Apply(shaft) : (Rect2?)null).OfType<Rect2>() ?? [];
+        var outline = shown.Aggregate(layout.Board.Outline, (a, b) => a.Union(b)).Inflate(1.5);
         Zoom = Math.Clamp(Math.Min(Bounds.Width / outline.Width, Bounds.Height / outline.Height), MinZoom, MaxZoom);
         var centre = outline.Center;
         _offset = new Point(Bounds.Width / 2 - centre.X * Zoom, Bounds.Height / 2 - centre.Y * Zoom);
@@ -334,6 +340,8 @@ public sealed class LayoutCanvas : Control
             DrawJumpers(context, layout, analysis, endsOnly: false);
         }
 
+        // What is marked stands out on the board, which is light or dark whatever the theme.
+        palette = palette with { Selection = bread ? MarkOnLight : MarkOnDark, SelectionFill = bread ? MarkFillOnLight : MarkFillOnDark };
         DrawHoverNet(context, analysis, palette);
         DrawSelection(context, editor, layout, analysis, palette);
         DrawRatsnest(context, analysis, palette);
@@ -538,12 +546,21 @@ public sealed class LayoutCanvas : Control
 
     private void DrawPartOutlines(DrawingContext dc, BoardAnalysis analysis, Palette palette)
     {
-        // On the board's own colour, the same in every theme: dark ink, like a pencil mark on the board (white on a PCB's mask).
+        // On the board's own colour, the same in every theme: light, like a print on the board.
         _ = palette;
         var pcb = Editor?.IsPcb == true;
         var pen = new Pen(pcb ? SilkBrush : OutlineBrush, 1, new DashStyle([3, 3], 0));
         foreach (var part in analysis.Placed)
         {
+            if (part.Footprint.IsWires)
+            {
+                // Whose wire each is, beside its hole.
+                foreach (var pad in part.Pads)
+                {
+                    Text(dc, $"{part.Component.Designator} {FootprintGenerators.WireName(pad.Pad)}", ToScreen(pad.Hole + new Vec2(0, -0.6)), Math.Clamp(Zoom * 0.36, 8, 13), pcb ? Brushes.White : InkBrush);
+                }
+                continue;
+            }
             var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
             dc.DrawRectangle(null, pen, body, Zoom * 0.1, Zoom * 0.1);
             // Between two rows of holes, where nothing covers it.
@@ -591,9 +608,14 @@ public sealed class LayoutCanvas : Control
         foreach (var part in analysis.Placed)
         {
             var locked = layout.Find(part.Component.Id)?.Locked == true;
-            var body = new Rect(ToScreen(part.Body.Min), ToScreen(part.Body.Max)).Normalize();
-            if (editor.SelectedParts.Contains(part.Component.Id)) dc.DrawRectangle(null, pen, body.Inflate(Zoom * 0.12), Zoom * 0.15, Zoom * 0.15);
-            if (locked) Padlock(dc, body.TopRight, Math.Clamp(Zoom * 0.3, 7, 11), palette);
+            var bodies = part.Bodies.Select(b => new Rect(ToScreen(b.Min), ToScreen(b.Max)).Normalize()).ToList();
+            if (editor.SelectedParts.Contains(part.Component.Id))
+            {
+                foreach (var body in bodies) dc.DrawRectangle(null, pen, body.Inflate(Zoom * 0.12), Zoom * 0.15, Zoom * 0.15);
+                // Which wires belong together.
+                for (var i = 1; i < bodies.Count; ++i) dc.DrawLine(new Pen(palette.Selection, 1, new DashStyle([3, 3], 0)), bodies[i - 1].Center, bodies[i].Center);
+            }
+            if (locked) Padlock(dc, bodies[0].TopRight, Math.Clamp(Zoom * 0.3, 7, 11), palette);
         }
         foreach (var wire in layout.Wires.Where(w => editor.SelectedWires.Contains(w.Id)))
         {
@@ -643,7 +665,11 @@ public sealed class LayoutCanvas : Control
             case LayoutTool.Place when editor.Placing is { } id && editor.Project.Schematic.Find(id) is { } c && editor.Layout is { } layout:
                 if (BoardAnalysis.FootprintOf(editor.Project, layout, c) is { } footprint)
                 {
-                    FootprintPainter.Draw(dc, footprint, new BoardPlacement(cursor, editor.PlacingRotation), ToScreen, Zoom, c.Designator, c.Value, opacity: 0.6);
+                    // An off-board part's wires go down one after the other.
+                    var holes = footprint.IsWires ? [.. editor.PlacingHoles, cursor] : (GridPoint[])[cursor];
+                    var at = footprint.IsWires ? BoardPlacement.OfWires(holes) : new BoardPlacement(cursor, editor.PlacingRotation);
+                    var shown = footprint.IsWires ? (footprint with { Pads = [.. footprint.Pads.Take(holes.Length)] }).At(at) : footprint;
+                    FootprintPainter.Draw(dc, shown, at, ToScreen, Zoom, c.Designator, c.Value, opacity: 0.6);
                 }
                 break;
             case LayoutTool.Trace when editor.IsPcb:
