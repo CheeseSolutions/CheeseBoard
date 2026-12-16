@@ -107,7 +107,7 @@ public static class AutoLayout
         options ??= new AutoLayoutOptions();
         var clock = Stopwatch.StartNew();
         var netlist = SchematicNetlist.Compute(project);
-        var start = Autorouter.RipUp(project, PlaceableParts.LayoutOf(project, layout), netlist, null);
+        var start = OffScrews(project, Autorouter.RipUp(project, PlaceableParts.LayoutOf(project, layout), netlist, null));
         var model = new Model(project, start, netlist, options);
         var placed = QuickPlacer.Place(project, start, netlist, model.MovableComponents);
         var initialPlacements = model.Placements(placed);
@@ -187,6 +187,18 @@ public static class AutoLayout
         return new(best.Layout, model.MovedPlacements(best.Placements), best.Wires, best.Score, initial.Score, rounds, clock.Elapsed);
     }
 
+    // Parts in a screw's way go back to the tray, to be placed anew.
+    private static Layout OffScrews(Project project, Layout layout)
+    {
+        var screws = PlaceableParts.Screws(layout);
+        if (screws.Length == 0) return layout;
+        var wired = layout.Wires.Where(w => w is not MountingHole).SelectMany(w => w.Holes).ToHashSet();
+        var off = BoardAnalysis.PlacedParts(project, layout)
+            .Where(p => !p.Locked && !p.Pads.Any(pad => wired.Contains(pad.Hole)) && Array.Exists(screws, s => s.IsUnder(p.Placement.Apply(p.Footprint.Bounds))))
+            .Select(p => p.Component.Id).ToHashSet();
+        return layout with { Parts = [.. layout.Parts.Select(p => off.Contains(p.Component) ? p with { Placement = null } : p)] };
+    }
+
     private sealed record Candidate(BoardPlacement?[] Placements, Layout Layout, ImmutableArray<BoardWire> Wires, LayoutScore Score);
 
     /// <summary>The fixed data of a search: parts, their footprints and nets, and which parts may move.</summary>
@@ -215,8 +227,9 @@ public static class AutoLayout
                 }
             }
             _parts = PlaceableParts.Collect(project, start, netlist);
-            var manualHoles = start.Wires.Where(w => w.Origin == WireOrigin.Manual).SelectMany(w => w.Holes).ToHashSet();
+            var manualHoles = start.Wires.Where(w => w.Origin == WireOrigin.Manual && w is not MountingHole).SelectMany(w => w.Holes).ToHashSet();
             ManualHoles = manualHoles;
+            Screws = PlaceableParts.Screws(start);
             var netIndex = new Dictionary<string, int>(StringComparer.Ordinal);
             Pads = new GridPoint[_parts.Count][];
             PadNets = new int[_parts.Count][];
@@ -259,6 +272,9 @@ public static class AutoLayout
 
         /// <summary>Holes of manual wires: a lead there would join whatever the wire carries.</summary>
         public HashSet<GridPoint> ManualHoles { get; }
+
+        /// <summary>Screw holes: no part goes under a head.</summary>
+        public MountingHole[] Screws { get; }
 
         public GridPoint[][] Pads { get; }
 
@@ -368,13 +384,13 @@ public static class AutoLayout
                 var b = part.Placement.Apply(part.Footprint.Bounds);
                 span = span is { } s ? s.Union(b) : b;
             }
-            // A breadboard's wires lie on top: over a part they are in its way.
-            var over = Columns is null ? 0 : layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => Crosses(j, p.Placement.Apply(p.Footprint.Body))));
+            // Jumpers lie on top: over a part they are in its way.
+            var over = layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => Crosses(j, p.Placement.Apply(p.Footprint.Body))));
             var area = span is { } a ? a.Width * a.Height : 0;
             var inside = span is { } whole ? analysis.Placed.Where(p => IsForEdge(p.Footprint)).Sum(p => DistanceToEdge(p.Placement.Apply(p.Footprint.Bounds), whole)) : 0;
             int? cuts = Strips ? layout.Wires.Count(w => w is TrackCut) : null;
             var wiring = cuts is { } c ? (jumpers * _options.StripPenalties.Link) + (c * _options.StripPenalties.Cut) : jumpers * (Columns is null ? _options.JumperPenalty : _options.StripPenalties.Link);
-            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * Compactness + over * OverPartCost + inside * EdgeCost;
+            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * Compactness + over * (Columns is null ? OverPartCost : OverPartOnBreadboardCost) + inside * EdgeCost;
             return new(unrouted, jumpers, length, area, total) { Cuts = cuts, Vias = _start.Kind == LayoutKind.Pcb ? vias : null };
         }
     }
@@ -382,8 +398,9 @@ public static class AutoLayout
     // What each hole between an off-board part's pads and the edge of the layout costs.
     private const double EdgeCost = 3;
 
-    // What a breadboard wire over a part's body costs.
-    private const double OverPartCost = 4;
+    // What a jumper over a part's body costs; a breadboard's wires arch, and there are many.
+    private const double OverPartCost = 15;
+    private const double OverPartOnBreadboardCost = 4;
 
     private static bool Crosses(Jumper wire, Rect2 body)
     {
@@ -510,6 +527,10 @@ public static class AutoLayout
         {
             var r = _bounds[part];
             if (!model.InsideBoard(r)) return false;
+            foreach (var screw in model.Screws)
+            {
+                if (screw.IsUnder(r)) return false;
+            }
             if (model.ManualHoles.Count > 0 && _current[part] is { } at)
             {
                 foreach (var pad in model.Pads[part])

@@ -20,6 +20,9 @@ public sealed record AutorouteOptions
     /// <summary>The cost per hole of jumper length.</summary>
     public double JumperLengthCost { get; init; } = 0.5;
 
+    /// <summary>The cost per hole of a part's body a jumper runs over: it would lie on the part, or have to go round it.</summary>
+    public double JumperOverPartCost { get; init; } = 12;
+
     /// <summary>The cost of a bend in a trace. Higher means straighter, tidier traces.</summary>
     public double TurnCost { get; init; } = 0.6;
 
@@ -181,6 +184,10 @@ public static class Autorouter
         // Per hole: a lead or a part's body is there, so no jumper may end in it.
         private readonly bool[] _noJumperEnd;
         private readonly bool[] _baseJumperEnd;
+        // Per hole: a part's body lies over it.
+        private readonly bool[] _body;
+        // Per hole: a screw's head lies over it; nothing passes.
+        private readonly bool[] _screw;
         // Per hole: a union-find parent; holes already connected share a root.
         private readonly int[] _baseParent;
         private readonly Dictionary<string, int> _netIndex = new(StringComparer.Ordinal);
@@ -197,6 +204,8 @@ public static class Autorouter
             _baseOwner = new int[n];
             _noJumperEnd = new bool[n];
             _baseJumperEnd = new bool[n];
+            _body = new bool[n];
+            _screw = new bool[n];
             _baseParent = new int[n];
             foreach (var net in netlist.Nets) _netIndex.TryAdd(net.Name, _netIndex.Count);
 
@@ -233,6 +242,11 @@ public static class Autorouter
                     list.Add(i);
                 }
             }
+            foreach (var hole in PlaceableParts.Screws(layout).SelectMany(s => s.Holes).Where(board.Contains))
+            {
+                _screw[Index(hole)] = _noJumperEnd[Index(hole)] = true;
+                _baseOwner[Index(hole)] = Blocked;
+            }
             // A jumper cannot end under a part: the hole is covered.
             foreach (var part in analysis.Placed)
             {
@@ -241,7 +255,7 @@ public static class Autorouter
                 {
                     for (var x = Math.Max(0, (int)Math.Ceiling(body.Min.X)); x <= Math.Min(_cols - 1, (int)Math.Floor(body.Max.X)); ++x)
                     {
-                        if (x > body.Min.X && x < body.Max.X && y > body.Min.Y && y < body.Max.Y) _noJumperEnd[y * _cols + x] = true;
+                        if (x > body.Min.X && x < body.Max.X && y > body.Min.Y && y < body.Max.Y) _body[y * _cols + x] = _noJumperEnd[y * _cols + x] = true;
                     }
                 }
             }
@@ -355,14 +369,18 @@ public static class Autorouter
                 {
                     for (var d = 0; d < 4; ++d)
                     {
-                        for (var len = 2; len <= _options.MaxJumperLength; ++len)
+                        var over = 0;
+                        for (var len = 1; len <= _options.MaxJumperLength; ++len)
                         {
                             var q = new GridPoint(p.X + Directions[d].Dx * len, p.Y + Directions[d].Dy * len);
                             if (q.X < 0 || q.Y < 0 || q.X >= _cols || q.Y >= _rows) break;
                             var qi = Index(q);
+                            if (_screw[qi]) break;
+                            if (_body[qi]) ++over;
+                            if (len < 2) continue;
                             if (_noJumperEnd[qi] || jumperEnd[qi]) continue;
                             if (owner[qi] != Free && owner[qi] != net) continue;
-                            var c = _options.JumperCost + len * _options.JumperLengthCost;
+                            var c = _options.JumperCost + len * _options.JumperLengthCost + over * _options.JumperOverPartCost;
                             Relax(state, qi * 5 + 4, g[state] + c, true, g, cameFrom, viaJumper, closed, open, goals);
                         }
                     }

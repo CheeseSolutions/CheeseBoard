@@ -1,6 +1,9 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Editing;
+using CheeseBoard.Core.Layouts;
 using CheeseBoard.Core.ThreeD;
 
 namespace CheeseBoard.Formats.Tests;
@@ -71,6 +74,16 @@ public sealed partial class StepExporterTests
         var entities = Read(new StepExporter().Export(new([builder.Build()])));
         Assert.Equal(4, CheckSolids(entities));
         Assert.Contains(entities.Values, e => e.StartsWith("MANIFOLD_SOLID_BREP('It''s a \"_\" part 1'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Screw_holes_are_in_the_plain_file_too()
+    {
+        var project = Samples.Load("starter.cheeseboard");
+        static int Cylinders(Project p) => Read(new StepExporter().Export(BoardModel.Build(p, p.Layouts[0]))).Values.Count(e => e.StartsWith("CYLINDRICAL_SURFACE", StringComparison.Ordinal) && e.EndsWith(",1.6)", StringComparison.Ordinal));
+        var holed = LayoutEdits.AddCornerHoles(project.Layouts[0].Id, ScrewSize.M3).Apply(project);
+        Assert.Equal(Cylinders(project) + 4, Cylinders(holed));
+        CheckSolids(Read(new StepExporter().Export(BoardModel.Build(holed, holed.Layouts[0]))));
     }
 
     [Fact]

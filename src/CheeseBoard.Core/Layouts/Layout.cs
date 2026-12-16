@@ -93,6 +93,7 @@ public enum WireOrigin
 [JsonDerivedType(typeof(TrackCut), "cut")]
 [JsonDerivedType(typeof(PcbTrack), "track")]
 [JsonDerivedType(typeof(Via), "via")]
+[JsonDerivedType(typeof(MountingHole), "hole")]
 public abstract record BoardWire(ElementId Id, WireOrigin Origin)
 {
     /// <summary>Every hole the wire is soldered to.</summary>

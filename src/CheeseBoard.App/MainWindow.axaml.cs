@@ -347,6 +347,8 @@ public sealed partial class MainWindow : Window
         // Once the command has run: the new drawing is elsewhere.
         RedrawButton.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.ZoomToFit);
         CropBoardButton.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Board.ZoomToFit);
+        // Holes in the corners can make the board bigger.
+        foreach (var corners in ((MenuFlyout)ScrewHolesButton.Flyout!).Items.OfType<MenuItem>().Where(m => m.CommandParameter is not null)) corners.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Board.ZoomToFit);
         ZoomInButton.Click += (_, _) => Zoom(1.25);
         ZoomOutButton.Click += (_, _) => Zoom(1 / 1.25);
         // A layout tab opens the LAYOUT ribbon, the schematic tab the SCHEMATIC one (unless SIMULATE or VIEW is open).

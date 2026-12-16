@@ -259,6 +259,9 @@ public sealed class LayoutCanvas : Control
             case Key.C when e.KeyModifiers == KeyModifiers.None:
                 editor.SelectTool(LayoutTool.Cut);
                 break;
+            case Key.M when e.KeyModifiers == KeyModifiers.None:
+                editor.SelectTool(LayoutTool.Screw);
+                break;
             case Key.X when e.KeyModifiers == KeyModifiers.None:
                 editor.SwitchLayer();
                 break;
@@ -309,6 +312,7 @@ public sealed class LayoutCanvas : Control
         else if (layout.Kind == LayoutKind.Stripboard) DrawStrips(context, layout, analysis);
         else DrawHoles(context, board, analysis);
         DrawEdgeLabels(context, layout, palette);
+        foreach (var screw in layout.Wires.OfType<MountingHole>()) DrawScrewHole(context, screw, palette, pcb);
 
         // Back to front: the far side faintly, then the near side.
         if (mirrored)
@@ -374,6 +378,7 @@ public sealed class LayoutCanvas : Control
     {
         var edge = (layout.Board.Pitch / 2 - PcbRules.EdgeClearance) / (double)layout.Board.Pitch;
         dc.FillRectangle(brush, new Rect(ToScreen(new Vec2(-edge, -edge)), ToScreen(new Vec2(layout.Board.Columns - 1 + edge, layout.Board.Rows - 1 + edge))).Normalize());
+        foreach (var screw in copper.Screws) DrawCopper(dc, screw, MaskBrush, 0);
         var (gap, thermal) = (Units.ToMm(layout.PcbRules.Clearance), Units.ToMm(PcbRules.ThermalGap));
         for (var i = 0; i < copper.Items.Count; ++i)
         {
@@ -447,6 +452,16 @@ public sealed class LayoutCanvas : Control
             }
         }
         foreach (var cut in layout.Wires.OfType<TrackCut>()) DrawCut(dc, cut.Hole);
+    }
+
+    // The bench shows through the hole; a dashed ring is what the screw's head covers.
+    private void DrawScrewHole(DrawingContext dc, MountingHole screw, Palette palette, bool pcb)
+    {
+        var at = ToScreen(screw.At);
+        var (hole, head) = (screw.Drill / 2 * PerMm, screw.Head / 2 * PerMm);
+        dc.DrawEllipse(palette.Background, new Pen(pcb ? MaskEdge : BoardEdge, Math.Max(1, Zoom * 0.08)), at, hole, hole);
+        dc.DrawEllipse(null, new Pen(pcb ? SilkBrush : OutlineBrush, 1, new DashStyle([3, 3], 0)), at, head, head);
+        if (Zoom >= 14) Text(dc, screw.Name, at, Math.Clamp(Zoom * 0.4, 8, 14), palette.Muted);
     }
 
     private void DrawCut(DrawingContext dc, GridPoint hole)
@@ -582,6 +597,11 @@ public sealed class LayoutCanvas : Control
                 dc.DrawEllipse(palette.SelectionFill, pen, ToScreen(cut.Hole), Zoom * 0.45, Zoom * 0.45);
                 continue;
             }
+            if (wire is MountingHole screw)
+            {
+                dc.DrawEllipse(palette.SelectionFill, pen, ToScreen(screw.At), screw.Drill / 2 * PerMm, screw.Drill / 2 * PerMm);
+                continue;
+            }
             if (wire is Via via)
             {
                 dc.DrawEllipse(palette.SelectionFill, pen, ToScreen(LayoutEditor.InPitches(via.At)), Zoom * 0.28, Zoom * 0.28);
@@ -642,6 +662,9 @@ public sealed class LayoutCanvas : Control
                 break;
             case LayoutTool.Cut:
                 using (dc.PushOpacity(0.6)) DrawCut(dc, cursor);
+                break;
+            case LayoutTool.Screw:
+                using (dc.PushOpacity(0.6)) DrawScrewHole(dc, new(default, cursor, editor.Screw), palette, editor.IsPcb);
                 break;
             case LayoutTool.Jumper when editor.JumperStart is { } start:
                 dc.DrawLine(new Pen(FootprintPainter.Brush(WireColours.At(0)), Zoom * 0.24, lineCap: PenLineCap.Round), ToScreen(start), ToScreen(cursor));

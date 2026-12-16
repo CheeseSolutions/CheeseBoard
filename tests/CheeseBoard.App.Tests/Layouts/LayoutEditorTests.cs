@@ -37,6 +37,31 @@ public sealed class LayoutEditorTests
     }
 
     [Fact]
+    public void Screw_holes_go_in_the_corners_or_where_one_clicks()
+    {
+        _layouts.CornerHolesCommand.Execute(ScrewSize.M4);
+        Assert.Equal(4, Layout.Wires.OfType<MountingHole>().Count());
+        // The tool goes on with the same size; a click anywhere in a hole closes it.
+        _layouts.ScrewToolCommand.Execute(null);
+        Click(15, 10);
+        Assert.Equal(new(15, 10), Assert.IsType<MountingHole>(Layout.Wires[^1]).At);
+        Assert.Equal(ScrewSize.M4, ((MountingHole)Layout.Wires[^1]).Size);
+        Click(15.6, 10.4);
+        Assert.Equal(4, Layout.Wires.Length);
+
+        // Dragged like anything else.
+        Editor.SelectTool(LayoutTool.Select);
+        Editor.PointerPressed(new Vec2(2, 2), EditorModifiers.None);
+        Editor.PointerMoved(new Vec2(5, 4));
+        Editor.PointerReleased(new Vec2(5, 4));
+        Assert.Contains(Layout.Wires.OfType<MountingHole>(), h => h.At == new GridPoint(5, 4));
+        _layouts.RemoveScrewHolesCommand.Execute(null);
+        Assert.Empty(Layout.Wires);
+        _schematic.Undo();
+        Assert.Equal(4, Layout.Wires.Length);
+    }
+
+    [Fact]
     public void A_new_layout_opens_a_tab_with_every_part_in_the_tray()
     {
         Assert.Equal(["Schematic", "Perfboard 1"], _layouts.Views.Select(v => v.Name));

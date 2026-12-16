@@ -141,6 +141,22 @@ public sealed class AutorouterTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void Jumpers_go_round_parts_where_they_can()
+    {
+        // Quick placed and cramped, the vibrato needs jumpers.
+        var (project, layout) = QuickPlaced(SampleProjects.Vibrato(), new BoardSpec(48, 32));
+        int Over(double cost)
+        {
+            var wires = Autorouter.Route(project, layout, new AutorouteOptions { JumperOverPartCost = cost }, TestContext.Current.CancellationToken).Wires;
+            var bodies = BoardAnalysis.PlacedParts(project, project.FindLayout(layout)!).Select(p => p.Body.Inflate(-0.01)).ToList();
+            return wires.OfType<Jumper>().Sum(j => GridPoint.Line(j.A, j.B).Count(h => bodies.Any(b => b.Contains(h))));
+        }
+        var (careless, careful) = (Over(0), Over(new AutorouteOptions().JumperOverPartCost));
+        output.WriteLine($"holes of parts under jumpers: {careless} without the cost, {careful} with it");
+        Assert.True(careful < careless);
+    }
+
+    [Fact]
     public void A_cancelled_token_stops_routing()
     {
         var (project, layout) = QuickPlaced(SampleProjects.Vibrato(), new BoardSpec(48, 32));

@@ -54,6 +54,9 @@ internal static class PlaceableParts
     public static bool InsideBoard(Rect2 r, BoardSpec board) =>
         r.Min.X >= -0.5 - 1e-9 && r.Min.Y >= -0.5 - 1e-9 && r.Max.X <= board.Columns - 0.5 + 1e-9 && r.Max.Y <= board.Rows - 0.5 + 1e-9;
 
+    /// <summary>The screw holes parts have to keep clear of.</summary>
+    public static MountingHole[] Screws(Layout layout) => [.. layout.Wires.OfType<MountingHole>()];
+
     /// <summary>The layout of a project by id.</summary>
     /// <exception cref="ArgumentException">The project has no such layout.</exception>
     public static Layout LayoutOf(Project project, ElementId layout) =>

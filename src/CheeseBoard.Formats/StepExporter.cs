@@ -8,7 +8,7 @@ namespace CheeseBoard.Formats;
 /// <summary>
 /// STEP (AP214, millimetres): the model's exact solids (<see cref="Mesh3.Solids"/>) with planar, cylindrical and conical
 /// faces, named and coloured. The plain form leaves out what an enclosure's design does without (leads, solder, colour
-/// bands, wires and the board's hole grid: CAD kernels take many seconds to draw a face with a thousand holes), so a
+/// bands, wires and the board's hole grid, but not its screw holes: CAD kernels take many seconds to draw a face with a thousand holes), so a
 /// board is a few dozen simple bodies; the detailed one has everything that is a solid.
 /// </summary>
 public sealed class StepExporter(bool detailed = false) : IModelExporter
@@ -26,7 +26,7 @@ public sealed class StepExporter(bool detailed = false) : IModelExporter
         {
             for (var i = 0; i < mesh.Solids.Length; ++i)
             {
-                var solid = mesh.Solids[i] is ExtrudedSolid extruded && !detailed ? extruded with { Holes = [] } : mesh.Solids[i];
+                var solid = mesh.Solids[i] is ExtrudedSolid extruded ? extruded with { Holes = detailed ? extruded.Holes.AddRange(extruded.ScrewHoles) : extruded.ScrewHoles } : mesh.Solids[i];
                 writer.Add(mesh.Solids.Length == 1 ? mesh.Name : $"{mesh.Name} {i + 1}", mesh.Color, solid);
             }
         }

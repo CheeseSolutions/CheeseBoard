@@ -30,7 +30,8 @@ public static class Snippets
         var pins = placed.SelectMany(p => p.Pads).Select(p => p.Hole).ToHashSet();
 
         // Wires that lead out of the piece go, one after the other, until every end is at one of its pins or wires.
-        var wires = layout.Wires.ToList();
+        // Screw holes are the board's, not the circuit's.
+        var wires = layout.Wires.Where(w => w is not MountingHole).ToList();
         while (wires.RemoveAll(w => !Holds(w, w.Ends.A) || !Holds(w, w.Ends.B)) > 0) { }
         bool Holds(BoardWire wire, GridPoint end) => pins.Contains(end) || wires.Any(w => w != wire && w.Holes.Contains(end));
 

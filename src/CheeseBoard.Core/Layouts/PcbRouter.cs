@@ -66,6 +66,7 @@ internal static class PcbRouter
         private readonly PcbCopper _copper;
         private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
         private readonly HashSet<GridPoint> _covered = [];
+        private readonly HashSet<GridPoint> _screws = [];
         private readonly HashSet<string> _hopeless = new(StringComparer.Ordinal);
 
         public Context(Project project, Layout layout, Netlist netlist, bool links)
@@ -89,6 +90,8 @@ internal static class PcbRouter
                 Stamp(_board, _copper.Items[i], nets.Count == 1 ? _index[nets.First()] : Blocked);
                 if (nets.Count > 1) _hopeless.UnionWith(nets);
             }
+            foreach (var screw in _copper.Screws) Stamp(_board, screw with { Radius = screw.Radius - _clearance }, Blocked);
+            _screws = [.. PlaceableParts.Screws(layout).SelectMany(s => s.Holes)];
             foreach (var part in PlaceableParts.Collect(project, layout, netlist).Where(p => p.Placement is not null)) _covered.UnionWith(part.Covered(part.Placement!.Value));
             var poured = _rules.CopperLayers.Select(_rules.Pour).OfType<string>().ToHashSet(StringComparer.Ordinal);
             var length = analysis.Ratsnest.GroupBy(r => r.Net).ToDictionary(g => g.Key, g => g.Sum(r => GridPoint.Distance(r.A, r.B)));
@@ -308,8 +311,9 @@ internal static class PcbRouter
                         {
                             var (nx, ny) = (x + (dx * length * PerPitch), y + (dy * length * PerPitch));
                             if (nx < 1 || ny < 1 || nx >= _columns - 1 || ny >= _rows - 1) break;
+                            if (_screws.Contains(HoleAt((ny * _columns) + nx))) break;
                             if (_covered.Contains(HoleAt((ny * _columns) + nx))) ++over;
-                            if (length > 1 && Open(nx, ny)) Reach((ny * _columns) + nx, node, cost + LinkCost + length + (over * 4));
+                            if (length > 1 && Open(nx, ny)) Reach((ny * _columns) + nx, node, cost + LinkCost + length + (over * 12));
                         }
                     }
                 }

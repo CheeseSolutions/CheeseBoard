@@ -23,7 +23,7 @@ internal static class StripRouter
     private const double StripCost = 0.15;
     private const double LinkCost = 10;
     private const double LinkLengthCost = 0.3;
-    private const double OverBodyCost = 2;
+    private const double OverBodyCost = 4;
     private const double CutCost = 3;
     private const int LongestLink = 24;
 
@@ -44,6 +44,7 @@ internal static class StripRouter
         // A lead or a body is there: no link can be put in.
         private readonly bool[] _taken;
         private readonly bool[] _body;
+        private readonly bool[] _screw;
         // Links there are, by direction: two in line would lie on each other.
         private readonly bool[] _across, _along;
         private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
@@ -56,6 +57,7 @@ internal static class StripRouter
             var n = _cols * _rows;
             (_owner, _parent) = (new int[n], [.. Enumerable.Range(0, n)]);
             (_taken, _body, _across, _along) = (new bool[n], new bool[n], new bool[n], new bool[n]);
+            _screw = new bool[n];
             Array.Fill(_owner, Free);
             foreach (var net in netlist.Nets) _index.TryAdd(net.Name, _index.Count);
             var parts = PlaceableParts.Collect(project, layout, netlist).Where(p => p.Placement is not null).ToList();
@@ -87,6 +89,13 @@ internal static class StripRouter
             foreach (var wire in layout.Wires)
             {
                 var holes = wire.Holes.Where(layout.Board.Contains).Select(Index).ToList();
+                if (wire is MountingHole screw)
+                {
+                    // The strips go on under the head, but not across the hole.
+                    foreach (var h in holes) _taken[h] = _screw[h] = true;
+                    foreach (var h in screw.Drilled.Where(layout.Board.Contains)) _owner[Index(h)] = Cut;
+                    continue;
+                }
                 if (wire is TrackCut)
                 {
                     foreach (var h in holes) _owner[h] = Cut;
@@ -280,7 +289,7 @@ internal static class StripRouter
                         var (qx, qy) = (x + (dx * length), y + (dy * length));
                         if (qx < 0 || qy < 0 || qx >= _cols || qy >= _rows) break;
                         var q = (qy * _cols) + qx;
-                        if (lying[q]) break;
+                        if (lying[q] || _screw[q]) break;
                         if (_body[q]) over += OverBodyCost;
                         if (taken[q] || !MayUse(q)) continue;
                         Reach(q, hole, cost + LinkCost + (length * LinkLengthCost) + over, true);

@@ -26,7 +26,7 @@ internal abstract class BoardLeads
     private sealed class StripLeads(Layout layout) : BoardLeads
     {
         private readonly Dictionary<GridPoint, string?> _nets = [];
-        private readonly HashSet<GridPoint> _cuts = [.. layout.Wires.OfType<TrackCut>().Select(c => c.Hole)];
+        private readonly HashSet<GridPoint> _cuts = BoardConductors.Gaps(layout);
 
         public override void Add(PlaceablePart part, BoardPlacement placement)
         {

@@ -31,7 +31,7 @@ public readonly record struct RatsnestLine(string Net, GridPoint A, GridPoint B)
 
 /// <summary>
 /// What a layout's physical state means: which holes are connected (leads, wires, touching diagonals), each net's
-/// status, the air wires still to route, and the DRC problems (DRC001–DRC016). Derived from the snapshot, never stored.
+/// status, the air wires still to route, and the DRC problems (DRC001–DRC019). Derived from the snapshot, never stored.
 /// </summary>
 public sealed class BoardAnalysis
 {
@@ -195,6 +195,27 @@ public sealed class BoardAnalysis
             }
         }
 
+        void CheckScrew(MountingHole screw, IReadOnlyList<CopperItem>? copperUnder)
+        {
+            var name = $"the {screw.Name} hole at {layout.HoleLabel(screw.At)}";
+            if (screw.Margin(layout.Board) < 1) Add(screw.Margin(layout.Board) < 0 ? Severity.Error : Severity.Warning, "DRC018", $"{char.ToUpperInvariant(name[0])}{name[1..]} is {(screw.Margin(layout.Board) < 0 ? "over" : "very near to")} the edge of the board", [screw.At], wire: screw.Id);
+            var drilled = screw.Drilled.ToHashSet();
+            foreach (var part in placed)
+            {
+                if (part.Pads.Any(pad => drilled.Contains(pad.Hole))) Add(Severity.Error, "DRC017", $"{part.Component.Designator} has a lead where {name} is", [screw.At], part.Component.Id, screw.Id);
+                else if (screw.IsUnder(part.Placement.Apply(part.Footprint.Bounds))) Add(Severity.Warning, "DRC017", $"{part.Component.Designator} is in the way of the screw in {name}", [screw.At], part.Component.Id, screw.Id);
+            }
+            foreach (var wire in layout.Wires)
+            {
+                if (wire is TrackCut || wire == screw || !LayoutEdits.IsInWay(wire, screw)) continue;
+                var gone = wire is PcbTrack or Via ? IsInWayOfDrill(wire) : wire is not MountingHole && wire.Holes.Any(drilled.Contains);
+                Add(gone ? Severity.Error : Severity.Warning, "DRC017", $"{(wire is MountingHole ? "Another screw" : wire is Jumper ? "A jumper" : wire is PcbTrack or Via ? "Copper" : "A wire")} {(gone ? "runs through" : "is in the way of the screw in")} {name}", [screw.At], wire: wire.Id);
+            }
+
+            // Copper has to keep a quarter of a millimetre from the drill.
+            bool IsInWayOfDrill(BoardWire wire) => copperUnder?.Any(i => i.Wire == wire.Id && i.DistanceTo((Vec2)screw.At * Units.ToMm(Units.StandardPitch)) < (screw.Drill / 2) + 0.25) == true;
+        }
+
         // The wires.
         var jumperEnds = new Dictionary<GridPoint, int>();
         var diagonals = new Dictionary<(GridPoint Cell, bool Backslash), GridPoint>();
@@ -210,7 +231,7 @@ public sealed class BoardAnalysis
         }
         foreach (var wire in layout.Wires)
         {
-            if (wire is TrackCut or PcbTrack or Via) continue;
+            if (wire is TrackCut or PcbTrack or Via or MountingHole) continue;
             if (wire is Trace bad && !bad.IsWellFormed())
             {
                 Add(Severity.Error, "DRC004", "A trace has a segment that is neither straight nor 45°", bad.Path, wire: wire.Id);
@@ -307,6 +328,7 @@ public sealed class BoardAnalysis
             }
             foreach (var problem in PcbChecks.Run(copper)) problems.Add(problem);
         }
+        foreach (var screw in layout.Wires.OfType<MountingHole>()) CheckScrew(screw, copper?.Items);
         var rootNets = new Dictionary<GridPoint, HashSet<string>>();
         var rootFloating = new Dictionary<GridPoint, List<PlacedPad>>();
         foreach (var (hole, pads) in padsByHole)
@@ -371,6 +393,15 @@ public sealed class BoardAnalysis
         if (unplaced.Count > 0)
         {
             Add(Severity.Info, "DRC012", $"{unplaced.Count} part(s) not on the board yet: {string.Join(", ", unplaced.Take(12).Select(c => c.Designator))}{(unplaced.Count > 12 ? ", …" : "")}", []);
+        }
+        if (layout.Kind == LayoutKind.Stripboard)
+        {
+            foreach (var screw in layout.Wires.OfType<MountingHole>())
+            {
+                var under = screw.Holes.Except(screw.Drilled).Where(layout.Board.Contains)
+                    .SelectMany(h => conductors.At(h).Where(uf.Contains).Take(1)).SelectMany(h => rootNets.TryGetValue(uf.Find(h), out var names) ? names : []).Distinct().Order(StringComparer.Ordinal).ToList();
+                if (under.Count > 1) Add(Severity.Info, "DRC019", $"The strips round the {screw.Name} hole at {layout.HoleLabel(screw.At)} carry {string.Join(", ", under)}: use a plastic washer or standoff, metal would join them", [screw.At], wire: screw.Id);
+            }
         }
         return new(layout, conductors, uf, rootNets, [.. placed], [.. unplaced.Select(c => c.Id)], padsByHole, padNets, statuses.ToImmutable(), ratsnest.ToImmutable(),
             [.. problems.OrderByDescending(p => p.Severity)])

@@ -217,6 +217,11 @@ its renderer, and its 3D construction.
   strip it needs, nets keep a free hole between them, and each such gap gets a cut; links go straight up, down or
   along. The placers know strips too: `QuickPlacer` refuses places where two nets' leads would be neighbours on a strip,
   `AutoLayout` estimates links and cuts instead of air wires. Snippets bring only their parts to a stripboard.
+- **Screw holes** (`MountingHole`, M2.5 to M4) are among the layout's wires too, centred on a hole of the grid; they need no
+  schematic part. Placers and routers keep clear of what the screw's head covers, strips and fills stop there, and
+  DRC017–DRC019 report what is in the way. Four in the corners (`LayoutEdits.AddCornerHoles`) follow the corners when the
+  board is resized or cropped, and make it grow where something is in a corner. They are in the plain STEP file
+  (`ExtrudedSolid.ScrewHoles`), and unplated holes in a PCB's files.
 - **Breadboard (M9):** `Breadboard` is the fixed grid of 18 rows (rails, a–e, the gap, f–j, rails) over any number of
   columns; `Layout.HasHole` and `HoleLabel` know its gaps and names. Its half columns and rails are `BoardConductors`,
   like strips. `BreadboardRouter` joins columns by wires between free holes, sends ground and the supply

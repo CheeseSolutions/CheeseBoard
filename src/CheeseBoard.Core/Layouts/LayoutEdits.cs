@@ -19,7 +19,97 @@ public static class LayoutEdits
     public static Edit RenameLayout(ElementId layout, string name) => On(layout, $"Rename to {name}", l => l with { Name = name }, $"layout-name:{layout}");
 
     /// <summary>Changes the board's size or pitch; parts and wires stay where they are (DRC flags what falls off).</summary>
-    public static Edit SetBoard(ElementId layout, BoardSpec board) => On(layout, "Resize board", l => l with { Board = l.Kind == LayoutKind.Breadboard ? board with { Rows = Breadboard.Rows } : board }, $"layout-board:{layout}");
+    public static Edit SetBoard(ElementId layout, BoardSpec board) => On(layout, "Resize board", l =>
+    {
+        if (l.Kind == LayoutKind.Breadboard) return l with { Board = board with { Rows = Breadboard.Rows } };
+        // Screw holes in the corners stay in the corners.
+        var corners = MountingHole.InCorners(l);
+        if (corners.IsEmpty) return l with { Board = board };
+        var moved = corners.Zip(MountingHole.Corners(board, corners[0].Size), (hole, at) => hole with { At = at }).ToDictionary(h => h.Id);
+        return l with { Board = board, Wires = [.. l.Wires.Select(w => moved.GetValueOrDefault(w.Id) ?? w)] };
+    }, $"layout-board:{layout}");
+
+    /// <summary>
+    /// Puts a screw hole in each corner (instead of those there already). Where a part or wire is in a corner, the board
+    /// grows by as little as it takes to make room.
+    /// </summary>
+    public static Edit AddCornerHoles(ElementId layout, ScrewSize size) => new($"Add {MountingHole.NameOf(size)} holes", p =>
+        p.FindLayout(layout) is { Kind: not LayoutKind.Breadboard } l ? p.WithLayout(WithCornerHoles(p, WithoutCornerHoles(l), size)) : p);
+
+    /// <summary>Takes every screw hole away.</summary>
+    public static Edit RemoveMountingHoles(ElementId layout) => On(layout, "Remove screw holes", l => l with { Wires = l.Wires.RemoveAll(w => w is MountingHole) });
+
+    private static Layout WithoutCornerHoles(Layout layout)
+    {
+        var corners = MountingHole.InCorners(layout);
+        return corners.IsEmpty ? layout : layout with { Wires = layout.Wires.RemoveAll(w => w is MountingHole h && corners.Contains(h)) };
+    }
+
+    private static Layout WithCornerHoles(Project project, Layout layout, ScrewSize size)
+    {
+        var parts = BoardAnalysis.PlacedParts(project, layout).Select(part => part.Placement.Apply(part.Footprint.Bounds)).ToList();
+        var most = MountingHole.Inset(size) + 3;
+        (int Left, int Top, BoardSpec Board)? best = null;
+        for (var left = 0; left <= most; ++left)
+        {
+            for (var right = 0; right <= most; ++right)
+            {
+                for (var top = 0; top <= most; ++top)
+                {
+                    for (var bottom = 0; bottom <= most; ++bottom)
+                    {
+                        var board = layout.Board with { Columns = layout.Board.Columns + left + right, Rows = layout.Board.Rows + top + bottom };
+                        if (best is { } b && board.Columns * board.Rows >= b.Board.Columns * b.Board.Rows) continue;
+                        if (Fits(board, new(left, top))) best = (left, top, board);
+                    }
+                }
+            }
+        }
+        var (shift, grown) = best is { } found ? (new GridPoint(found.Left, found.Top), found.Board) : (GridPoint.Zero, layout.Board);
+        return Shifted(layout, shift) with
+        {
+            Board = grown,
+            Wires = [.. layout.Wires.Select(w => w.Map(h => h + shift)), .. MountingHole.Corners(grown, size).Select(at => new MountingHole(ElementId.New(), at, size))],
+        };
+
+        bool Fits(BoardSpec board, GridPoint by)
+        {
+            var holes = MountingHole.Corners(board, size).Select(at => new MountingHole(default, at - by, size)).ToList();
+            for (var i = 0; i < holes.Count; ++i)
+            {
+                var hole = holes[i];
+                if (parts.Any(hole.IsUnder) || layout.Wires.Any(w => IsInWay(w, hole))) return false;
+                for (var j = i + 1; j < holes.Count; ++j)
+                {
+                    if (GridPoint.Distance(hole.At, holes[j].At) * Units.StandardPitch / 1e6 < hole.Head) return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    private static Layout Shifted(Layout layout, GridPoint by) => layout with
+    {
+        Parts = [.. layout.Parts.Select(part => part.Placement is { } at ? part with { Placement = at with { Position = at.Position + by } } : part)],
+        Wires = [.. layout.Wires.Select(w => w.Map(h => h + by))],
+    };
+
+    /// <summary>Whether a wire gets under a screw's head.</summary>
+    internal static bool IsInWay(BoardWire wire, MountingHole hole)
+    {
+        static Vec2 Pitches(Point p) => new((double)p.X / Units.StandardPitch, (double)p.Y / Units.StandardPitch);
+        var pitch = Units.StandardPitch / 1e6;
+        var reach = hole.Head / 2;
+        return wire switch
+        {
+            Jumper j => hole.DistanceTo(j.A, j.B) < reach,
+            Trace { Path.Length: > 1 } t => t.Segments.Any(s => hole.DistanceTo(s.A, s.B) < reach),
+            PcbTrack t => t.Segments.Any(s => (CopperItem.ToSegment(hole.At, Pitches(s.A), Pitches(s.B)) * pitch) - (t.Width / 2e6) < reach),
+            Via v => ((Pitches(v.At) - hole.At).Length * pitch) - 0.45 < reach,
+            MountingHole other => GridPoint.Distance(other.At, hole.At) * pitch < reach + (other.Head / 2),
+            _ => wire.Holes.Intersect(hole.Holes).Any(),
+        };
+    }
 
     /// <summary>Changes a PCB's rules. Tracks there keep their width.</summary>
     public static Edit SetRules(ElementId layout, PcbRules rules) => On(layout, "Change board rules", l => l with { Pcb = rules }, $"layout-rules:{layout}");
@@ -55,16 +145,15 @@ public static class LayoutEdits
     public static Edit Crop(ElementId layout, int margin = 0) => new("Crop board", p =>
     {
         // A breadboard comes as it is.
-        if (p.FindLayout(layout) is not { Kind: not LayoutKind.Breadboard } l || ContentBounds(p, l) is not var (min, max)) return p;
+        if (p.FindLayout(layout) is not { Kind: not LayoutKind.Breadboard } whole) return p;
+        // Screw holes in the corners come in with the corners.
+        var (corners, l) = (MountingHole.InCorners(whole), WithoutCornerHoles(whole));
+        if (ContentBounds(p, l) is not var (min, max)) return p;
         // A PCB keeps room for its fill and pads at the edge.
         if (l.Kind == LayoutKind.Pcb) margin = Math.Max(1, margin);
         var delta = new GridPoint(margin - min.X, margin - min.Y);
-        return p.WithLayout(l with
-        {
-            Board = l.Board with { Columns = Math.Max(2, max.X - min.X + 1 + 2 * margin), Rows = Math.Max(2, max.Y - min.Y + 1 + 2 * margin) },
-            Parts = [.. l.Parts.Select(part => part.Placement is { } at ? part with { Placement = at with { Position = at.Position + delta } } : part)],
-            Wires = [.. l.Wires.Select(w => w.Map(h => h + delta))],
-        });
+        var cropped = Shifted(l, delta) with { Board = l.Board with { Columns = Math.Max(2, max.X - min.X + 1 + 2 * margin), Rows = Math.Max(2, max.Y - min.Y + 1 + 2 * margin) } };
+        return p.WithLayout(corners.IsEmpty ? cropped : WithCornerHoles(p, cropped, corners[0].Size));
     });
 
     /// <summary>Puts a component on the board (from the tray) or moves it to a placement, keeping its footprint and lock.</summary>
@@ -116,7 +205,7 @@ public static class LayoutEdits
         return On(layout, locked ? "Lock" : "Unlock", l => l with { Parts = [.. l.Parts.Select(p => set.Contains(p.Component) ? p with { Locked = locked } : p)] });
     }
 
-    public static Edit AddWire(ElementId layout, BoardWire wire) => On(layout, wire switch { Jumper => "Add jumper", TrackCut => "Cut strip", PcbTrack => "Add track", Via => "Add via", _ => "Add trace" }, l => l with { Wires = l.Wires.Add(wire) });
+    public static Edit AddWire(ElementId layout, BoardWire wire) => On(layout, wire switch { Jumper => "Add jumper", TrackCut => "Cut strip", PcbTrack => "Add track", Via => "Add via", MountingHole => "Add screw hole", _ => "Add trace" }, l => l with { Wires = l.Wires.Add(wire) });
 
     public static Edit RemoveWires(ElementId layout, IEnumerable<ElementId> wires)
     {
