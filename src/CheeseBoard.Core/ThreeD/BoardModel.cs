@@ -41,8 +41,8 @@ public static partial class BoardModel
 
         // Underneath, each hole sits in a copper pad (a single-sided perfboard), and a used one is filled with solder
         // around its lead. The pads lie a hair off the face so the depth test keeps them on top.
-        var copper = new MeshBuilder("Copper", CopperColour);
-        var solder = new MeshBuilder("Solder", SolderColour);
+        var copper = new MeshBuilder("Copper", CopperColour) { IsDetail = true };
+        var solder = new MeshBuilder("Solder", SolderColour) { IsDetail = true };
         for (var y = 0; y < board.Rows; ++y)
         {
             for (var x = 0; x < board.Columns; ++x)
@@ -54,7 +54,7 @@ public static partial class BoardModel
         }
 
         // Bare wire under the board; jumpers lie on top, their bare ends bent down through the holes.
-        var wire = new MeshBuilder("Wire", SolderColour);
+        var wire = new MeshBuilder("Wire", SolderColour) { IsDetail = true };
         var jumpers = 0;
         foreach (var w in layout.Wires)
         {
@@ -68,8 +68,8 @@ public static partial class BoardModel
                     }
                     break;
                 case Jumper j:
-                    var insulation = new MeshBuilder($"Jumper {++jumpers}", Rgba.Parse(JumperColours[(jumpers - 1) % JumperColours.Length]));
-                    var bare = new MeshBuilder($"Jumper {jumpers} ends", LeadColour);
+                    var insulation = new MeshBuilder($"Jumper {++jumpers}", Rgba.Parse(JumperColours[(jumpers - 1) % JumperColours.Length])) { IsDetail = true };
+                    var bare = new MeshBuilder($"Jumper {jumpers} ends", LeadColour) { IsDetail = true };
                     const double over = 0.55;
                     var (a, b) = (Hole(j.A, over), Hole(j.B, over));
                     var along = (b - a).Normalized;
@@ -167,6 +167,17 @@ public static partial class BoardModel
                 }
             }
         }
+        var (left, right, upper, lower) = (-h, (board.Columns - 0.5) * p, h, -(board.Rows - 0.5) * p);
+        // Counter-clockwise from the right side: along the edge to a corner, round it by its arc.
+        mesh.Solid(
+            [
+                new(new(right, upper - h, bottom), new Vec3(right - h, upper - h, bottom)), new(new(right - h, upper, bottom)),
+                new(new(left + h, upper, bottom), new Vec3(left + h, upper - h, bottom)), new(new(left, upper - h, bottom)),
+                new(new(left, lower + h, bottom), new Vec3(left + h, lower + h, bottom)), new(new(left + h, lower, bottom)),
+                new(new(right - h, lower, bottom), new Vec3(right - h, lower + h, bottom)), new(new(right, lower + h, bottom)),
+            ],
+            new(0, 0, Thickness),
+            from y in Enumerable.Range(0, board.Rows) from x in Enumerable.Range(0, board.Columns) select (new Vec3(x * p, -y * p, bottom), HoleRadius));
         return mesh.Build();
     }
 
@@ -203,10 +214,10 @@ public static partial class BoardModel
         var over = up + along * (lead.Distance + 2);
         var outside = over + along * (height - level) + new Vec3(0, 0, level - height);
         var end = outside + along * 12;
-        var wire = new MeshBuilder(lead.Name, Rgba.Parse(lead.Colour));
+        var wire = new MeshBuilder(lead.Name, Rgba.Parse(lead.Colour)) { IsDetail = true };
         wire.Cylinder(pad with { Z = 0 }, up, radius, 12).Sphere(up, radius, 12).Cylinder(up, over, radius, 12)
             .Sphere(over, radius, 12).Cylinder(over, outside, radius, 12).Sphere(outside, radius, 12).Cylinder(outside, end, radius, 12);
-        var tip = new MeshBuilder($"{lead.Name} tip", CopperColour);
+        var tip = new MeshBuilder($"{lead.Name} tip", CopperColour) { IsDetail = true };
         tip.Cylinder(end, end + along * 2.5, 0.35, 8);
         return [wire.Build(), tip.Build()];
     }
@@ -251,7 +262,10 @@ public static partial class BoardModel
             var key = colour + what;
             if (!builders.TryGetValue(key, out var b))
             {
-                b = new MeshBuilder($"{part.Component.Designator}{(what.Length > 0 ? " " + what : "")}", Rgba.Parse(colour), Place);
+                b = new MeshBuilder($"{part.Component.Designator}{(what.Length > 0 ? " " + what : "")}", Rgba.Parse(colour), Place)
+                {
+                    IsDetail = what is "leads" or "stripe" or "notch" or "pin 1" or "slot" or "slots" or "track" or "holes" || what.StartsWith("band", StringComparison.Ordinal),
+                };
                 builders[key] = b;
             }
             return b;

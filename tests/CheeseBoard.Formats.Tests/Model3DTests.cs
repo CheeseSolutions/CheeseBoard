@@ -82,5 +82,7 @@ public sealed class Model3DTests
     [InlineData("board.glb", "glb")]
     [InlineData("BOARD.STL", "stl")]
     [InlineData("x.3mf", "3mf")]
+    [InlineData("x.step", "step")]
+    [InlineData("x.STP", "step")]
     public void The_format_comes_from_the_extension(string file, string id) => Assert.Equal(id, ModelExporters.ForFile(file)!.Id);
 }

@@ -28,7 +28,7 @@ const string Usage = """
                                 the design rules check of each layout (or one); exit code 1 on errors
       board <file.cheeseboard> [--layout <name>] [-o <out.svg>]
                                 a layout's printable build sheet: both sides at 1:1 as SVG
-      export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf> [--layout <name>]
+      export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf|out.step> [--layout <name>] [--detailed]
                                 a layout's 3D model: the board and its parts, in millimetres
       --version                 the version
     """;
@@ -108,7 +108,8 @@ switch (args)
     case ["export", var path, .. var options] when Option(options, "--3d") is { } output:
         return Run(path, project =>
         {
-            var exporter = ModelExporters.ForFile(output) ?? throw new ArgumentException($"unknown 3D format {Path.GetExtension(output)}: .glb, .stl or .3mf");
+            var exporter = ModelExporters.ForFile(output) ?? throw new ArgumentException($"unknown 3D format {Path.GetExtension(output)}: .glb, .stl, .3mf or .step");
+            if (exporter is StepExporter && options.Contains("--detailed")) exporter = new StepExporter(detailed: true);
             var layout = Layouts(project, Option(options, "--layout")).FirstOrDefault() ?? throw new ArgumentException("the project has no layout");
             var scene = BoardModel.Build(project, layout);
             File.WriteAllBytes(output, exporter.Export(scene));

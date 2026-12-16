@@ -61,6 +61,12 @@ public readonly record struct Rgba(byte R, byte G, byte B, byte A = 255)
 /// </summary>
 public sealed record Mesh3(string Name, Rgba Color, ImmutableArray<Vec3> Corners)
 {
+    /// <summary>The exact shapes the mesh approximates, for CAD formats; empty if it is only there for the look.</summary>
+    public ImmutableArray<Solid3> Solids { get; init; } = [];
+
+    /// <summary>Whether it is a detail (a lead, a colour band, solder) that an enclosure's design does without.</summary>
+    public bool IsDetail { get; init; }
+
     public int TriangleCount => Corners.Length / 3;
 
     public Vec3 Normal(int triangle)
@@ -96,17 +102,37 @@ public sealed record Scene3(ImmutableArray<Mesh3> Meshes)
 public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? transform = null)
 {
     private readonly List<Vec3> _corners = [];
+    private readonly List<Solid3> _solids = [];
 
     public Func<Vec3, Vec3> Transform { get; } = transform ?? (v => v);
 
     public bool IsEmpty => _corners.Count == 0;
 
-    public Mesh3 Build() => new(name, color, [.. _corners]);
+    /// <summary>Marks the mesh as <see cref="Mesh3.IsDetail"/>.</summary>
+    public bool IsDetail { get; init; }
+
+    public Mesh3 Build() => new(name, color, [.. _corners]) { Solids = [.. _solids], IsDetail = IsDetail };
+
+    /// <summary>Records the exact shape of what is meshed some other way (the board), in the builder's own frame.</summary>
+    public MeshBuilder Solid(IEnumerable<OutlinePoint> outline, Vec3 sweep, IEnumerable<(Vec3 Centre, double Radius)>? holes = null)
+    {
+        var origin = Transform(Vec3.Zero);
+        _solids.Add(new ExtrudedSolid([.. outline.Select(p => new OutlinePoint(Transform(p.At), p.ArcCentre is { } c ? Transform(c) : null))], Transform(sweep) - origin)
+        {
+            Holes = [.. (holes ?? []).Select(h => (Transform(h.Centre), h.Radius))],
+        });
+        return this;
+    }
+
+    private void Revolved(Vec3 from, Vec3 to, IEnumerable<(double At, double Radius)> profile) =>
+        // A point has no rim to build a face on: a flat too small to see stands in for it.
+        _solids.Add(new RevolvedSolid(Transform(from), Transform(to), [.. profile.Select(p => (p.At, Math.Max(p.Radius, 0.01)))]));
 
     /// <summary>A box between two corners.</summary>
     public MeshBuilder Box(Vec3 min, Vec3 max)
     {
         var (a, b) = (Vec3.Min(min, max), Vec3.Max(min, max));
+        Solid([new(a), new(new(b.X, a.Y, a.Z)), new(new(b.X, b.Y, a.Z)), new(new(a.X, b.Y, a.Z))], new(0, 0, b.Z - a.Z));
         Vec3 P(int i) => new((i & 1) == 0 ? a.X : b.X, (i & 2) == 0 ? a.Y : b.Y, (i & 4) == 0 ? a.Z : b.Z);
         int[][] faces = [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]];
         var tris = new List<(Vec3, Vec3, Vec3)>();
@@ -124,6 +150,7 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
     /// <summary>A cone cut flat: radius <paramref name="r0"/> at <paramref name="from"/>, <paramref name="r1"/> at <paramref name="to"/>.</summary>
     public MeshBuilder Frustum(Vec3 from, Vec3 to, double r0, double r1, int segments = 12)
     {
+        Revolved(from, to, [(0, r0), (1, r1)]);
         var axis = (to - from).Normalized;
         var helper = Math.Abs(axis.Z) < 0.9 ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
         var u = Vec3.Cross(axis, helper).Normalized;
@@ -147,6 +174,13 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
 
     /// <summary>A dome (half a sphere) on <paramref name="base"/>, bulging along +Z by <paramref name="height"/>.</summary>
     public MeshBuilder Dome(Vec3 @base, double radius, double height, int segments = 12, int rings = 4)
+    {
+        Revolved(@base, @base + new Vec3(0, 0, height), Enumerable.Range(0, rings + 1)
+            .Select(i => Math.PI / 2 * i / rings).Select(phi => (Math.Sin(phi), radius * Math.Cos(phi))));
+        return DomeMesh(@base, radius, height, segments, rings);
+    }
+
+    private MeshBuilder DomeMesh(Vec3 @base, double radius, double height, int segments, int rings)
     {
         var tris = new List<(Vec3, Vec3, Vec3)>();
         Vec3 P(int ring, int i)
@@ -174,6 +208,12 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
     /// <paramref name="bevelBottom"/>), which the renderer's smoothing turns into a rounded edge.
     /// </summary>
     public MeshBuilder Prism(IReadOnlyList<(double X, double Y)> polygon, double z0, double z1, double bevel = 0, bool bevelBottom = false)
+    {
+        if (polygon.Count >= 3) Solid(polygon.Select(q => new OutlinePoint(new(q.X, q.Y, Math.Min(z0, z1)))), new(0, 0, Math.Abs(z1 - z0)));
+        return PrismMesh(polygon, z0, z1, bevel, bevelBottom);
+    }
+
+    private MeshBuilder PrismMesh(IReadOnlyList<(double X, double Y)> polygon, double z0, double z1, double bevel, bool bevelBottom)
     {
         var n = polygon.Count;
         if (n < 3) return this;
@@ -254,7 +294,16 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
                 outline.Add((centres[corner].X + r * Math.Cos(t), centres[corner].Y + r * Math.Sin(t)));
             }
         }
-        return Prism(outline, a.Z, b.Z, bevel, bevelBottom);
+        // Round corners as arcs, with a straight side between two of them where there is one.
+        var exact = new List<OutlinePoint>();
+        for (var corner = 0; corner < 4; ++corner)
+        {
+            var (first, last) = (outline[corner * (steps + 1)], outline[corner * (steps + 1) + steps]);
+            exact.Add(new(new(first.X, first.Y, a.Z), new Vec3(centres[corner].X, centres[corner].Y, a.Z)));
+            exact.Add(new(new(last.X, last.Y, a.Z)));
+        }
+        Solid(exact, new(0, 0, b.Z - a.Z));
+        return PrismMesh(outline, a.Z, b.Z, bevel, bevelBottom);
     }
 
     /// <summary>A round wire through the points, with a ball at each bend.</summary>
@@ -325,8 +374,12 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
     }
 
     /// <summary>A ball (two domes), for the bends of a wire.</summary>
-    public MeshBuilder Sphere(Vec3 centre, double radius, int segments = 8) =>
-        Dome(centre, radius, radius, segments, Math.Max(2, segments / 4)).Dome(centre, radius, -radius, segments, Math.Max(2, segments / 4));
+    public MeshBuilder Sphere(Vec3 centre, double radius, int segments = 8)
+    {
+        Revolved(centre + new Vec3(0, 0, -radius), centre + new Vec3(0, 0, radius), Enumerable.Range(0, 9)
+            .Select(i => Math.PI * i / 8).Select(a => ((1 - Math.Cos(a)) / 2, radius * Math.Sin(a))));
+        return DomeMesh(centre, radius, radius, segments, Math.Max(2, segments / 4)).DomeMesh(centre, radius, -radius, segments, Math.Max(2, segments / 4));
+    }
 
     /// <summary>
     /// A body of revolution along <paramref name="from"/> → <paramref name="to"/>: <paramref name="profile"/> gives the
@@ -336,6 +389,7 @@ public sealed class MeshBuilder(string name, Rgba color, Func<Vec3, Vec3>? trans
     public MeshBuilder Lathe(Vec3 from, Vec3 to, IReadOnlyList<(double At, double Radius)> profile, int segments = 16)
     {
         if (profile.Count < 2) return this;
+        Revolved(from, to, profile);
         var length = to - from;
         var axis = length.Normalized;
         var helper = Math.Abs(axis.Z) < 0.9 ? new Vec3(0, 0, 1) : new Vec3(1, 0, 0);
