@@ -1,5 +1,7 @@
 using CheeseBoard.Core.Documents;
+using CheeseBoard.Core.Geometry;
 using CheeseBoard.Core.Layouts;
+using CheeseBoard.Core.Library;
 using CheeseBoard.Core.Persistence;
 using CheeseBoard.Core.ThreeD;
 
@@ -162,5 +164,37 @@ public sealed class BoardModelTests
         Assert.True(leads.Max.Z > body.Min.Z + 0.3, $"{leads.Max.Z} {body.Min.Z}");
         Assert.True(leads.Min.X >= body.Min.X - 1 && leads.Max.X <= body.Max.X + 1);
         Assert.True(leads.Min.Z < -BoardModel.Thickness);
+    }
+
+    /// <summary>Two parts whose footprints do not overlap must not touch in 3D either, so no body may leave its footprint.</summary>
+    [Fact]
+    public void No_body_is_bigger_than_its_footprint()
+    {
+        foreach (var footprint in Footprints.Presets.Concat(((string[])["dip-28-w6", "crystal-hc49", "sil-5", "header-2x5", "socket-1x8"]).Select(id => Footprints.Find(id)!)))
+        {
+            if (footprint.Id.StartsWith("wires-", StringComparison.Ordinal)) continue;
+            var pins = footprint.Pads.Select(p => p.Name).Distinct().Select(n => new BuiltInParts.BoxPin(n, n, BuiltInParts.Side.Left));
+            var part = BuiltInParts.IcBox("test:" + footprint.Id, "x", "X", "v", [.. pins]);
+            var component = new SchematicComponent(ComponentId.New(), part.Id, "X1", "10k", Transform.Identity);
+            var project = Project.Empty.WithPart(part);
+            project = project with { Schematic = project.Schematic with { Components = [component] } };
+            var at = new BoardPlacement(new(20, 20));
+            var layout = Layout.Create("Board", new(40, 40)).WithPart(new(component.Id, footprint.Id, at));
+            var (min, max) = new Scene3([.. BoardModel.Build(project.WithLayout(layout), layout).Meshes.Where(m => m.Name.StartsWith("X1", StringComparison.Ordinal))]).Bounds;
+            var space = at.Apply(footprint.Bounds);
+            const double slack = 0.35;
+            Assert.True(min.X >= space.Min.X * 2.54 - slack && max.X <= space.Max.X * 2.54 + slack && -max.Y >= space.Min.Y * 2.54 - slack && -min.Y <= space.Max.Y * 2.54 + slack,
+                $"{footprint.Id}: x {min.X:0.0} to {max.X:0.0} in {space.Min.X * 2.54:0.0} to {space.Max.X * 2.54:0.0}, y {-max.Y:0.0} to {-min.Y:0.0} in {space.Min.Y * 2.54:0.0} to {space.Max.Y * 2.54:0.0}");
+        }
+    }
+
+    [Fact]
+    public void An_LED_has_its_own_colour()
+    {
+        var project = Load("starter.cheeseboard");
+        var led = project.Schematic.Components.Single(c => c.Designator == "D1");
+        var lens = BoardModel.Build(project, project.Layouts[0]).Meshes.First(m => m.Name.StartsWith("D1 lens", StringComparison.Ordinal)).Color;
+        Assert.Equal(Rgba.Parse(BoardModel.LedHex(led.Value)), lens with { A = 255 });
+        Assert.InRange(lens.A, 1, 254);
     }
 }

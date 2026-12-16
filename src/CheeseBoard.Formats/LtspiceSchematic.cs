@@ -175,7 +175,7 @@ internal static partial class LtspiceSchematic
                     missing.Add($"{s.Designator} ({s.Name})");
                     continue;
                 }
-                var part = LtspiceParts.Scaled(found.Part, _scale);
+                var part = LtspiceParts.Scaled(LtspiceParts.WithLeads(found.Part, found.Value), _scale);
                 // Models make parts of one symbol different.
                 for (var n = 2; project.FindPart(part.Id) is { } other && !Equals(other.Spice?.Model, part.Spice?.Model); ++n) part = part with { Id = $"{part.Id.Split('~')[0]}~{n}" };
                 project = project.WithPart(project.FindPart(part.Id) ?? part);

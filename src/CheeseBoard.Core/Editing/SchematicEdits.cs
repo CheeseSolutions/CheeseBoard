@@ -161,8 +161,23 @@ public static class SchematicEdits
         return p;
     });
 
-    /// <summary>Sets a component's value.</summary>
-    public static Edit SetValue(ComponentId id, string value) => UpdateComponent(id, "Set value", c => c with { Value = value.Trim() });
+    /// <summary>Sets a component's value. A transistor whose lead order is known by its number (BC547B) gets that order.</summary>
+    public static Edit SetValue(ComponentId id, string value) => new("Set value", p =>
+    {
+        value = value.Trim();
+        if (p.Schematic.Find(id) is not { } c) return p;
+        p = UpdateComponent(id, "Set value", x => x with { Value = value }).Apply(p);
+        return p.FindPart(c.PartId) is { Spice: { } spice } part && Pinouts.HasPinout(part) && Pinouts.Find(spice.Kind, value) is { } leads
+            ? SetPinout(id, leads).Apply(p) : p;
+    });
+
+    /// <summary>Puts a built-in transistor's leads in another order (CBE); its symbol and wires stay as they are.</summary>
+    public static Edit SetPinout(ComponentId id, string pinout) => new($"Set leads to {pinout}", p =>
+    {
+        if (p.Schematic.Find(id) is not { } c || p.FindPart(c.PartId) is not { } part || Pinouts.PinoutOf(part) is not { } now || now == pinout) return p;
+        var other = Pinouts.With(part, pinout);
+        return UpdateComponent(id, "Set leads", x => x with { PartId = other.Id }).Apply(p.WithPart(other));
+    });
 
     /// <summary>Sets a component's designator.</summary>
     public static Edit SetDesignator(ComponentId id, string designator) => UpdateComponent(id, "Rename", c => c with { Designator = designator.Trim() });

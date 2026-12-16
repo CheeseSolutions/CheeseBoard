@@ -111,6 +111,17 @@ internal static partial class LtspiceParts
         };
     }
 
+    /// <summary>A transistor with its pins numbered as the leads of its part number are, if that is known (BC547C → C 1, B 2, E 3).</summary>
+    public static Part WithLeads(Part part, string value)
+    {
+        if (part.Symbol.Pins.Length != 3 || part.Spice is not { } spice || Pinouts.Find(spice.Kind, value) is not { } leads) return part;
+        return part with
+        {
+            Id = $"{part.Id}:{leads}",
+            Symbol = part.Symbol with { Pins = [.. part.Symbol.Pins.Select(p => p with { Number = (leads.IndexOf(p.Name, StringComparison.Ordinal) + 1).ToString(CultureInfo.InvariantCulture) })] },
+        };
+    }
+
     // The simulator's body is its source's; the pin is there for the drawing's wires.
     private static Part WithBulk(Part part)
     {

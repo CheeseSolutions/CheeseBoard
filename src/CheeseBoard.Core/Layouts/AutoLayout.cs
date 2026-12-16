@@ -16,8 +16,8 @@ public sealed record AutoLayoutOptions
     /// <summary>The most place-and-route rounds (mainly for tests).</summary>
     public int MaxRounds { get; init; } = int.MaxValue;
 
-    /// <summary>Placement moves tried per round before the result is routed.</summary>
-    public int MovesPerRound { get; init; } = 4000;
+    /// <summary>Placement moves tried in each round before routing; 0 scales them with the number of parts.</summary>
+    public int MovesPerRound { get; init; }
 
     /// <summary>Parallel workers; 0 picks one per core (at most 8).</summary>
     public int Workers { get; init; }
@@ -124,6 +124,8 @@ public static class AutoLayout
             var unrouted = model.Apply(initialPlacements, []);
             initial = new(initialPlacements, unrouted, [], model.Score(unrouted));
         }
+        // Big circuits need long rounds to settle: routing a half-settled placement only costs time.
+        var moves = options.MovesPerRound > 0 ? options.MovesPerRound : Math.Clamp(model.MovableCount * 1000, 4000, 50000);
         var best = initial;
         var gate = new object();
         var rounds = 0;
@@ -149,7 +151,7 @@ public static class AutoLayout
                     < 0.92 => 4,
                     _ => 12,
                 };
-                var placements = annealer.Anneal(from.Placements, temperature, options.MovesPerRound, cancellationToken);
+                var placements = annealer.Anneal(from.Placements, temperature, moves, cancellationToken);
                 if (cancellationToken.IsCancellationRequested) break;
                 Candidate candidate;
                 try
@@ -221,6 +223,7 @@ public static class AutoLayout
             Covered = [.. _parts.Select(p => p.Covered(default).ToArray())];
             Bounds = new Rect2[_parts.Count];
             Movable = new bool[_parts.Count];
+            AtEdge = [.. _parts.Select(p => IsForEdge(p.Footprint))];
             var movable = new HashSet<ComponentId>();
             for (var i = 0; i < _parts.Count; ++i)
             {
@@ -265,9 +268,16 @@ public static class AutoLayout
 
         public bool[] Movable { get; }
 
+        /// <summary>Parts that leads or cables go off the board from: they belong at its edge.</summary>
+        public bool[] AtEdge { get; }
+
+        private static bool IsForEdge(Footprint footprint) =>
+            footprint.Id.StartsWith("wires-", StringComparison.Ordinal) || footprint.Id.StartsWith("terminal-", StringComparison.Ordinal);
+
         public int NetCount { get; }
 
-        public double Compactness => _options.Compactness;
+        // A breadboard is there anyway, and easier to build on with room round the parts.
+        public double Compactness => Columns is null ? _options.Compactness : _options.Compactness / 5;
 
         public IReadOnlySet<ComponentId> MovableComponents { get; }
 
@@ -358,13 +368,38 @@ public static class AutoLayout
                 var b = part.Placement.Apply(part.Footprint.Bounds);
                 span = span is { } s ? s.Union(b) : b;
             }
+            // A breadboard's wires lie on top: over a part they are in its way.
+            var over = Columns is null ? 0 : layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => Crosses(j, p.Placement.Apply(p.Footprint.Body))));
             var area = span is { } a ? a.Width * a.Height : 0;
+            var inside = span is { } whole ? analysis.Placed.Where(p => IsForEdge(p.Footprint)).Sum(p => DistanceToEdge(p.Placement.Apply(p.Footprint.Bounds), whole)) : 0;
             int? cuts = Strips ? layout.Wires.Count(w => w is TrackCut) : null;
             var wiring = cuts is { } c ? (jumpers * _options.StripPenalties.Link) + (c * _options.StripPenalties.Cut) : jumpers * (Columns is null ? _options.JumperPenalty : _options.StripPenalties.Link);
-            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * _options.Compactness;
+            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * Compactness + over * OverPartCost + inside * EdgeCost;
             return new(unrouted, jumpers, length, area, total) { Cuts = cuts, Vias = _start.Kind == LayoutKind.Pcb ? vias : null };
         }
     }
+
+    // What each hole between an off-board part's pads and the edge of the layout costs.
+    private const double EdgeCost = 3;
+
+    // What a breadboard wire over a part's body costs.
+    private const double OverPartCost = 4;
+
+    private static bool Crosses(Jumper wire, Rect2 body)
+    {
+        var inner = body.Inflate(-0.2);
+        var steps = (int)Math.Ceiling(wire.Length * 4);
+        for (var i = 1; i < steps; ++i)
+        {
+            var t = (double)i / steps;
+            var (x, y) = (wire.A.X + (wire.B.X - wire.A.X) * t, wire.A.Y + (wire.B.Y - wire.A.Y) * t);
+            if (x > inner.Min.X && x < inner.Max.X && y > inner.Min.Y && y < inner.Max.Y) return true;
+        }
+        return false;
+    }
+
+    private static double DistanceToEdge(Rect2 r, Rect2 whole) =>
+        Math.Min(Math.Min(r.Min.X - whole.Min.X, whole.Max.X - r.Max.X), Math.Min(r.Min.Y - whole.Min.Y, whole.Max.Y - r.Max.Y));
 
     /// <summary>Simulated annealing on a fast placement estimate. Not thread-safe: one per worker.</summary>
     private sealed class Annealer(Model model, Random rng)
@@ -530,22 +565,30 @@ public static class AutoLayout
                 }
             }
             cost += crossings * CrossingCost;
+            var reach = model.Columns is null ? 0.5 : 1;
 
             for (var i = 0; i < _current.Length; ++i)
             {
                 if (_current[i] is null) continue;
-                var a = _bounds[i].Inflate(0.5);
+                var a = _bounds[i].Inflate(reach);
                 for (var j = i + 1; j < _current.Length; ++j)
                 {
                     if (_current[j] is null) continue;
-                    var b = _bounds[j].Inflate(0.5);
+                    var b = _bounds[j].Inflate(reach);
                     var w = Math.Min(a.Max.X, b.Max.X) - Math.Max(a.Min.X, b.Min.X);
                     var h = Math.Min(a.Max.Y, b.Max.Y) - Math.Max(a.Min.Y, b.Min.Y);
                     if (w > 1e-6 && h > 1e-6) cost += CrowdingCost * Math.Max(w, h);
                 }
             }
 
-            if (span is { } area) cost += area.Width * area.Height * model.Compactness;
+            if (span is { } area)
+            {
+                cost += area.Width * area.Height * model.Compactness;
+                for (var i = 0; i < _current.Length; ++i)
+                {
+                    if (model.AtEdge[i] && _current[i] is not null) cost += DistanceToEdge(_bounds[i], area) * EdgeCost;
+                }
+            }
             return cost;
         }
 

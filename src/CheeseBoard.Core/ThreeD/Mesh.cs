@@ -52,6 +52,7 @@ public readonly record struct Rgba(byte R, byte G, byte B, byte A = 255)
 
     private static bool IsHex(string s) => s.All(Uri.IsHexDigit);
 
+    /// <summary><c>#RRGGBB</c>, or <c>#RRGGBBAA</c> with transparency, as 3MF has it (<see cref="Parse"/> takes the alpha first).</summary>
     public string Hex => A == 255 ? $"#{R:X2}{G:X2}{B:X2}" : $"#{R:X2}{G:X2}{B:X2}{A:X2}";
 }
 

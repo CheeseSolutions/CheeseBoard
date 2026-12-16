@@ -33,7 +33,7 @@ dotnet cheese changes add --type added --summary "…" # a changelog fragment (o
 - `CHEESEBOARD_SNAPSHOTS=<dir>`: the headless render tests (`*RenderTests`) write PNGs there: the way to look at the
   canvases, the board and the 3D view without a display.
 - `CHEESEBOARD_WRITE_SAMPLES=1`: rewrites `samples/` (each with a "Perfboard" layout made by `AutoLayout`, one
-  worker, 4 rounds); run the sample tests once more without it to check the result.
+  worker, 24 rounds); run the sample tests once more without it to check the result.
 - `CHEESEBOARD_WRITE_REFERENCES=1`: rewrites the simulation reference waveforms (`tests/CheeseBoard.Simulation.Tests/References`).
 - `CHEESEBOARD_PCB_OUT=<dir>`: `PcbExportTests` writes Gerber and `.dsn` files there, and checks a routed `.ses` of the same name.
 - Headless UI tests: never block on a task with `GetResult()` on the UI thread (it deadlocks); pump

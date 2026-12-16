@@ -571,17 +571,17 @@ public static partial class BoardModel
                         break;
                     }
                 default:
-                    B(ArtColors.FilmBody, "body").RoundedBox(new(bx0, by0, 0.6), new(bx1, by1, 0.6 + Math.Max(w * 0.8, 6)), 0.5, 0.45);
+                    B(ArtColors.FilmBody, "body").RoundedBox(new(bx0, by0, 0.6), new(bx1, by1, 0.6 + Math.Max(Math.Max(w * 0.8, d * 1.7), 6)), 0.5, 0.45);
                     foreach (var pad in pads) Lead(pad, 1);
                     break;
             }
         }
         else if (id.StartsWith("led-", StringComparison.Ordinal) && pads.Count == 2)
         {
-            var r = (bx1 - bx0) / 2;
+            // The footprint reserves the flange; the dome stands half a millimetre inside it.
+            var r = (bx1 - bx0) / 2 - 0.5;
             var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
-            var colour = Rgba.Parse(LedHex(value));
-            var lens = B((colour with { A = 215 }).Hex, "lens");
+            var lens = B("#d7" + LedHex(value)[1..], "lens");
             lens.Cylinder(c with { Z = 1.5 }, c with { Z = 2.5 }, r + 0.5, 24);
             lens.Cylinder(c with { Z = 2.5 }, c with { Z = 2.5 + r * 1.6 }, r, 24);
             lens.Dome(c with { Z = 2.5 + r * 1.6 }, r, r, 24, 6);
@@ -620,6 +620,17 @@ public static partial class BoardModel
                 B(ArtColors.Lead, "leads").Box(new(pad.X - 0.65, pad.Y - 0.25, 2.2), new(pad.X + 0.65, pad.Y + 0.25, 4.2));
             }
         }
+        else if (id == "to126")
+        {
+            B(ArtColors.TransistorBody, "body").RoundedBox(new(bx0, by0 + 0.1, 4), new(bx1, by1, 15), 0.3, 0.3);
+            B(ArtColors.MetalTab, "tab").Box(new(bx0 + 1.2, by0, 4.6), new(bx1 - 1.2, by0 + 0.15, 10.5));
+            foreach (var pad in pads) Strip(pad, 4.1, 0.4, 0.25);
+        }
+        else if (id.StartsWith("bridge-", StringComparison.Ordinal))
+        {
+            B(ArtColors.IcBody, "body").RoundedBox(new(bx0, by0, 3), new(bx1, by1, footprint.Height), 0.4, 0.4);
+            foreach (var pad in pads) Lead(pad, 3.2, 0.45);
+        }
         else if (id.StartsWith("dip-", StringComparison.Ordinal))
         {
             // The body stands on the shoulders of its legs: each leg comes out of the side, bends down and narrows.
@@ -638,13 +649,12 @@ public static partial class BoardModel
         }
         else if (id.StartsWith("trimpot", StringComparison.Ordinal))
         {
-            // A square trimmer, adjusted from above: the wiper's disc with its cross slot.
-            B(ArtColors.PotBody, "body").RoundedBox(new(bx0, by0, 0.5), new(bx1, by1, 5), 0.5, 0.35);
-            var c = new Vec3(pads[1].X, (by0 + by1) / 2, 5);
-            var knob = Math.Min(bx1 - bx0, by1 - by0) * 0.33;
-            B(ArtColors.PotKnob, "knob").Lathe(c with { Z = 4.9 }, c with { Z = 5.7 }, [(0, knob), (0.75, knob), (1, knob * 0.9)], 20);
-            B("#6b6655", "slot").Box(c + new Vec3(-knob * 0.8, -0.22, 0.65), c + new Vec3(knob * 0.8, 0.22, 0.73))
-                .Box(c + new Vec3(-0.22, -knob * 0.8, 0.65), c + new Vec3(0.22, knob * 0.8, 0.73));
+            // A multiturn trimmer: a tall box with a small brass screw at pin 1's end.
+            var top = footprint.Height;
+            B(ArtColors.PotBody, "body").RoundedBox(new(bx0, by0, 0.4), new(bx1, by1, top), 0.3, 0.3);
+            var c = new Vec3(bx0 + 1.35, by0 + 1.4, top);
+            B("#d6b14a", "screw").Cylinder(c with { Z = top - 0.1 }, c with { Z = top + 0.5 }, 1.1, 16);
+            B("#5f5226", "slot").Box(c + new Vec3(-1, -0.2, 0.42), c + new Vec3(1, 0.2, 0.52));
             foreach (var pad in pads) Lead(pad, 0.6);
         }
         else if (HeaderId().Match(id) is { Success: true } header)
@@ -746,8 +756,9 @@ public static partial class BoardModel
         {
             var r = (bx1 - bx0) / 2;
             var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
-            B("#2a2a2a", "socket").Lathe(c, c with { Z = 6 }, [(0, r * 0.96), (0.06, r), (0.9, r), (1, r * 0.94)], 28);
-            var glass = r * 0.85;
+            B("#2a2a2a", "socket").Lathe(c, c with { Z = 6 }, [(0, r * 0.9), (0.06, r * 0.94), (0.9, r * 0.94), (1, r * 0.88)], 28);
+            // The tube is as wide as the space the footprint keeps.
+            var glass = r * 0.99;
             var top = 6 + footprint.Height;
             B("#d6dde4", "base").Cylinder(c with { Z = 6 }, c with { Z = 7 }, glass, 28);
             B("#555a60", "plate").RoundedBox(c + new Vec3(-glass * 0.45, -glass * 0.25, 10), c + new Vec3(glass * 0.45, glass * 0.25, top - glass - 4), glass * 0.2);
@@ -757,8 +768,8 @@ public static partial class BoardModel
         else if (footprint.Category == "Transformers")
         {
             var w = bx1 - bx0;
-            B("#4a4d52", "core").RoundedBox(new(bx0, by0, 0.5), new(bx1, by1, footprint.Height), 0.4, 0.4);
-            B("#b5642c", "winding").RoundedBox(new(bx0 + w * 0.22, by0 - 0.6, footprint.Height * 0.15), new(bx1 - w * 0.22, by1 + 0.6, footprint.Height * 0.85), 1.2, 1.2, bevelBottom: true);
+            B("#4a4d52", "core").RoundedBox(new(bx0 + 0.5, by0 + 0.6, 0.5), new(bx1 - 0.5, by1 - 0.6, footprint.Height), 0.4, 0.4);
+            B("#b5642c", "winding").RoundedBox(new(bx0 + w * 0.22, by0, footprint.Height * 0.15), new(bx1 - w * 0.22, by1, footprint.Height * 0.85), 1.2, 1.2, bevelBottom: true);
             foreach (var pad in pads) Lead(pad, 0.5, 0.4);
         }
         else if (id.StartsWith("wires-", StringComparison.Ordinal))
@@ -847,6 +858,6 @@ public static partial class BoardModel
     [GeneratedRegex(@"^(header|socket)-\d+x\d+$")]
     private static partial Regex HeaderId();
 
-    [GeneratedRegex(@"^radial-(cp|c|film)-(\d+)-[dw]([\d.]+)$")]
+    [GeneratedRegex(@"^radial-(cp|c|film)-(\d+)-[dw]([\d.]+)(?:x[\d.]+)?$")]
     private static partial Regex RadialId();
 }

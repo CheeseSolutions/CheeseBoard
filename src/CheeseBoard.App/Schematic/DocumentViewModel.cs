@@ -71,6 +71,8 @@ public sealed partial class DocumentViewModel : ObservableObject
         Layouts.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(CheeseBoard.App.Layouts.LayoutsViewModel.AutoStatus) && Layouts.AutoStatus.Length > 0) Message = Layouts.AutoStatus;
+            // What was said of one board does not go for the next.
+            if (e.PropertyName == nameof(CheeseBoard.App.Layouts.LayoutsViewModel.Selected)) Message = null;
             if (e.PropertyName is nameof(CheeseBoard.App.Layouts.LayoutsViewModel.Selected) or nameof(CheeseBoard.App.Layouts.LayoutsViewModel.EditorHint))
             {
                 NotifyProblems();
@@ -91,6 +93,9 @@ public sealed partial class DocumentViewModel : ObservableObject
                 OnPropertyChanged(nameof(SelectedValue));
                 OnPropertyChanged(nameof(SelectedPartName));
                 OnPropertyChanged(nameof(IsSignalSelected));
+                OnPropertyChanged(nameof(IsTransistorSelected));
+                OnPropertyChanged(nameof(LeadOrders));
+                OnPropertyChanged(nameof(SelectedLeads));
                 OnPropertyChanged(nameof(IsPotSelected));
                 OnPropertyChanged(nameof(SelectedTaper));
                 OnPropertyChanged(nameof(SignalWaveform));
@@ -225,6 +230,13 @@ public sealed partial class DocumentViewModel : ObservableObject
             return;
         }
         Open(path);
+    }
+
+    /// <summary>Opens a file that was dropped on the window, after asking about unsaved changes.</summary>
+    [RelayCommand]
+    private async Task OpenFileAsync(string path)
+    {
+        if (await ConfirmDiscardAsync()) Open(path);
     }
 
     /// <summary>Asks for a file to open; null if cancelled.</summary>
@@ -599,6 +611,24 @@ public sealed partial class DocumentViewModel : ObservableObject
             }
         }
     }
+
+    /// <summary>Whether the selection is a transistor whose lead order can be chosen.</summary>
+    public bool IsTransistorSelected => SelectedPart is { } part && Pinouts.HasPinout(part);
+
+    /// <summary>The lead orders the selected transistor can have.</summary>
+    public IReadOnlyList<string> LeadOrders => SelectedPart is { } part ? Pinouts.Choices(part) : [];
+
+    /// <summary>The selected transistor's leads in pad order, like CBE.</summary>
+    public string? SelectedLeads
+    {
+        get => SelectedPart is { } part ? Pinouts.PinoutOf(part) : null;
+        set
+        {
+            if (value is not null && value != SelectedLeads && Editor.SelectedComponent is { } c) Editor.Do(SchematicEdits.SetPinout(c.Id, value));
+        }
+    }
+
+    private Part? SelectedPart => Editor.SelectedComponent is { } c ? Editor.Project.FindPart(c.PartId) : null;
 
     /// <summary>Whether the selection is a signal source: the panel then shows its generator settings.</summary>
     public bool IsSignalSelected => Editor.SelectedComponent is { } c

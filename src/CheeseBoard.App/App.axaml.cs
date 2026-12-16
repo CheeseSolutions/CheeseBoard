@@ -11,6 +11,9 @@ public sealed partial class App : Application
     /// <summary>The app's composition (<see cref="Program.Main"/>); null in the previewer and in tests.</summary>
     internal static AppMain? Services { get; set; }
 
+    /// <summary>The file the app was started with, or null.</summary>
+    internal static string? FileToOpen { get; set; }
+
     /// <summary>The suite theme: palette resources, the Dark / Light / High contrast switch, the app's accent.</summary>
     public CheeseTheme Themes { get; private set; } = null!;
 

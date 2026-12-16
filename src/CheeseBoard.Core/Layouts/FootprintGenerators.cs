@@ -69,7 +69,9 @@ public static class FootprintGenerators
         for (var i = 0; i < half; ++i) pads.Add(Pad((half + i + 1).ToString(CultureInfo.InvariantCulture), rowSpacing, half - 1 - i));
 
         var bodyInset = rowSpacing <= 3 ? 0.27 : 0.45;
-        var body = new Rect2(new(bodyInset, -0.45), new(rowSpacing - bodyInset, half - 0.55));
+        // Packages are a little longer than their pins, 14 pins by the most (19.3 mm).
+        var over = pins == 14 ? 0.8 : pins >= 24 ? 0.6 : 0.5;
+        var body = new Rect2(new(bodyInset, -over + 0.05), new(rowSpacing - bodyInset, half - 1 + over - 0.05));
         var art = ImmutableArray.CreateBuilder<Artwork>();
         for (var i = 0; i < half; ++i)
         {
@@ -87,7 +89,7 @@ public static class FootprintGenerators
             $"DIP-{pins} ({rowSpacing * 100} mil)",
             "ICs",
             pads.MoveToImmutable(),
-            new Rect2(new(-0.4, -0.5), new(rowSpacing + 0.4, half - 0.5)),
+            new Rect2(new(-0.4, -over), new(rowSpacing + 0.4, half - 1 + over)),
             art.ToImmutable(),
             $"Dual in-line package, {pins} pins, {rowSpacing * 2.54:0.##} mm row spacing");
     }
@@ -166,8 +168,9 @@ public static class FootprintGenerators
                 art.Add(new RectArt(body.Min, body.Max, ArtColors.ResistorBody, CornerRadius: dia * 0.4));
                 art.Add(new BandsArt(new(body.Min.X + length * 0.18, 0), new(body.Max.X - length * 0.12, 0), dia));
                 pads = [Pad("1", 0, 0), Pad("2", span, 0)];
-                id = $"axial-r-{span}";
-                name = $"Resistor, axial, {span * 100} mil";
+                var quarter = (bodyLengthMm, bodyDiameterMm) == (6.3, 2.5);
+                id = quarter ? $"axial-r-{span}" : $"axial-r-{span}-{F(bodyLengthMm)}x{F(bodyDiameterMm)}";
+                name = $"Resistor, axial, {(quarter ? "" : $"{bodyLengthMm:0.#} mm, ")}{span * 100} mil";
                 category = "Resistors";
                 break;
             default:
@@ -266,12 +269,13 @@ public static class FootprintGenerators
                 {
                     var w = Math.Max(MmToGrid(diameterMm), pitch + 0.6);
                     var h = Math.Max(MmToGrid(thicknessMm > 0 ? thicknessMm : 3.5), 0.7);
+                    var thick = thicknessMm > 0 ? $"x{F(thicknessMm)}" : "";
                     body = Rect2.FromCenter(c, w, h);
                     art.Add(new RectArt(body.Min, body.Max, ArtColors.FilmBody, "#7d1f20", 0.04, 0.12));
                     art.Add(new TextArt(c, Math.Min(0.45, h * 0.55), "{value}", ArtColors.LightText, MaxLength: w - 0.2));
                     pads = [Pad("1", 0, 0), Pad("2", pitch, 0)];
-                    id = $"radial-film-{pitch}-w{F(diameterMm)}";
-                    name = $"Film capacitor, {diameterMm:0.#} mm, {pitch * 100} mil";
+                    id = $"radial-film-{pitch}-w{F(diameterMm)}{thick}";
+                    name = $"Film capacitor, {diameterMm:0.#}{(thicknessMm > 0 ? $" × {thicknessMm:0.#}" : "")} mm, {pitch * 100} mil";
                     break;
                 }
         }
@@ -294,7 +298,8 @@ public static class FootprintGenerators
         art.Add(new CircleArt(new(c.X + r * 0.25, -r * 0.3), r * 0.25, "#55ffffff"));
         return new($"led-{F(diameterMm)}", $"LED Ø{diameterMm:0.#} mm", "LEDs",
             [Pad("1", 0, 0, square: true, "K"), Pad("2", 1, 0, false, "A")],
-            Rect2.FromCenter(c, 2 * r, 2 * r), art.ToImmutable());
+            // The flange stands out half a millimetre.
+            Rect2.FromCenter(c, 2 * r + MmToGrid(1), 2 * r + MmToGrid(1)), art.ToImmutable());
     }
 
     /// <summary>
@@ -314,7 +319,7 @@ public static class FootprintGenerators
         art.Add(new TextArt(new(1, -0.05), 0.32, "{value}", ArtColors.IcMarking, MaxLength: 1.6));
         return new("to92", "TO-92", "Transistors",
             [Pad("1", 0, 0, square: true), Pad("2", 1, 0), Pad("3", 2, 0)],
-            new Rect2(new(-0.3, -0.75), new(2.3, 0.4)), art.ToImmutable(), "TO-92, inline leads bent to 2.54 mm");
+            new Rect2(new(-0.3, -1), new(2.3, 0.5)), art.ToImmutable(), "TO-92, inline leads bent to 2.54 mm");
     }
 
     /// <summary>
@@ -323,12 +328,40 @@ public static class FootprintGenerators
     public static Footprint To220()
     {
         var art = ImmutableArray.CreateBuilder<Artwork>();
-        art.Add(new RectArt(new(-1, -0.9), new(3, -0.45), ArtColors.MetalTab, "#8a8d93", 0.04));
-        art.Add(new RectArt(new(-1, -0.45), new(3, 0.35), ArtColors.TransistorBody, "#000000", 0.04, 0.05));
-        art.Add(new TextArt(new(1, -0.05), 0.4, "{value}", ArtColors.IcMarking, MaxLength: 3.6));
+        art.Add(new RectArt(new(-1, -0.9), new(3, -0.4), ArtColors.MetalTab, "#8a8d93", 0.04));
+        art.Add(new RectArt(new(-1, -0.4), new(3, 0.67), ArtColors.TransistorBody, "#000000", 0.04, 0.05));
+        art.Add(new TextArt(new(1, 0.1), 0.4, "{value}", ArtColors.IcMarking, MaxLength: 3.6));
         return new("to220", "TO-220 vertical", "Transistors",
             [Pad("1", 0, 0, square: true), Pad("2", 1, 0), Pad("3", 2, 0)],
-            new Rect2(new(-1, -0.9), new(3, 0.4)), art.ToImmutable(), "TO-220, upright");
+            new Rect2(new(-1, -0.92), new(3, 0.67)), art.ToImmutable(), "TO-220, upright");
+    }
+
+    /// <summary>A TO-126 package (BD139) standing upright, its metal back towards -Y; pads 1-2-3 from the front.</summary>
+    public static Footprint To126()
+    {
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        art.Add(new RectArt(new(-0.55, -0.55), new(2.55, 0.55), ArtColors.TransistorBody, "#000000", 0.04, 0.05));
+        art.Add(new RectArt(new(-0.1, -0.55), new(2.1, -0.42), ArtColors.MetalTab));
+        art.Add(new TextArt(new(1, 0.1), 0.36, "{value}", ArtColors.IcMarking, MaxLength: 2.8));
+        return new("to126", "TO-126 vertical", "Transistors",
+            [Pad("1", 0, 0, square: true), Pad("2", 1, 0), Pad("3", 2, 0)],
+            new Rect2(new(-0.55, -0.55), new(2.55, 0.55)), art.ToImmutable(), "TO-126, upright");
+    }
+
+    /// <summary>
+    /// A bridge rectifier in line (KBP, 2KBP, GBU style): +, two alternating leads and −, two holes apart.
+    /// </summary>
+    public static Footprint Bridge()
+    {
+        var art = ImmutableArray.CreateBuilder<Artwork>();
+        var body = new Rect2(new(-0.1, -0.7), new(6.1, 0.7));
+        art.Add(new RectArt(body.Min, body.Max, ArtColors.IcBody, "#000000", 0.04, 0.08));
+        foreach (var (x, text) in new[] { (0.3, "+"), (2, "~"), (4, "~"), (5.7, "−") }) art.Add(new TextArt(new(x, 0.35), 0.5, text, ArtColors.IcMarking));
+        art.Add(new TextArt(new(3, -0.25), 0.42, "{value}", ArtColors.IcMarking, MaxLength: 5));
+        return new("bridge-kbp", "Bridge rectifier, in line", "Diodes",
+            [Pad("1", 0, 0, square: true, "+"), Pad("2", 2, 0), Pad("3", 4, 0), Pad("4", 6, 0, false, "-")],
+            body, art.ToImmutable(), "KBP style, 15.7 × 3.5 mm, + at the square pad; bend the leads to the 5.08 mm holes")
+        { Height = 14 };
     }
 
     /// <summary>
@@ -338,7 +371,7 @@ public static class FootprintGenerators
     {
         var pads = ImmutableArray.CreateBuilder<Pad>(positions);
         var art = ImmutableArray.CreateBuilder<Artwork>();
-        var body = new Rect2(new(-pitch / 2.0, -1.2), new((positions - 0.5) * pitch, 1.2));
+        var body = new Rect2(new(-pitch / 2.0, -1.5), new((positions - 0.5) * pitch, 1.5));
         art.Add(new RectArt(body.Min, body.Max, ArtColors.TerminalBody, "#1c4f39", 0.05, 0.1));
         for (var i = 0; i < positions; ++i)
         {
@@ -351,17 +384,21 @@ public static class FootprintGenerators
     }
 
     /// <summary>
-    /// A trimmer potentiometer with three inline leads at 2.54 mm (like Bourns 3296W / 3362P).
+    /// A trimmer potentiometer with three inline leads at 2.54 mm, adjusted from above (Bourns 3296W, 9.5 × 4.8 mm).
     /// </summary>
     public static Footprint Potentiometer()
     {
         var art = ImmutableArray.CreateBuilder<Artwork>();
-        art.Add(new RectArt(new(-0.45, -1.6), new(2.45, 0.45), ArtColors.PotBody, "#22457a", 0.05, 0.12));
-        art.Add(new CircleArt(new(1, -0.65), 0.6, ArtColors.PotKnob, "#9c9682", 0.05));
-        art.Add(new LineArt(new(1, -1.15), new(1, -0.15), 0.12, "#6b6655"));
+        var body = Rect2.FromCenter(new(1, 0), MmToGrid(9.53), MmToGrid(4.83));
+        art.Add(new RectArt(body.Min, body.Max, ArtColors.PotBody, "#22457a", 0.05, 0.08));
+        // The screw is at pin 1's end.
+        art.Add(new CircleArt(new(-0.35, -0.4), 0.42, "#d6b14a", "#8a7a40", 0.04));
+        art.Add(new LineArt(new(-0.65, -0.4), new(-0.05, -0.4), 0.1, "#5f5226"));
+        art.Add(new TextArt(new(1.35, -0.5), 0.4, "{value}", ArtColors.LightText, MaxLength: 2.4));
         return new("trimpot-inline", "Trimmer potentiometer, inline", "Potentiometers",
             [Pad("1", 0, 0, square: true), Pad("2", 1, 0, false, "W"), Pad("3", 2, 0)],
-            new Rect2(new(-0.45, -1.6), new(2.45, 0.45)), art.ToImmutable());
+            body, art.ToImmutable())
+        { Height = 10 };
     }
 
     /// <summary>
@@ -414,7 +451,9 @@ public static class FootprintGenerators
     {
         var pads = ImmutableArray.CreateBuilder<Pad>(3 * poles);
         var art = ImmutableArray.CreateBuilder<Artwork>();
-        var body = new Rect2(new(-1.2, -1.2), new(2 * poles - 0.8, 5.2));
+        // A DPDT is as wide as 12 mm, so a little more than its lugs.
+        var side = poles == 2 ? 1.4 : 1.2;
+        var body = new Rect2(new(-side, -1.2), new(2 * poles - 2 + side, 5.2));
         art.Add(new RectArt(body.Min, body.Max, "#2b5fa8", "#1d4378", 0.05, 0.2));
         for (var pole = 0; pole < poles; ++pole)
         {
@@ -481,11 +520,12 @@ public static class FootprintGenerators
     public static Footprint CrystalHc49()
     {
         var art = ImmutableArray.CreateBuilder<Artwork>();
-        art.Add(new RectArt(new(-0.75, -0.9), new(2.75, 0.9), ArtColors.CrystalBody, "#8e9197", 0.05, 0.9));
+        var body = Rect2.FromCenter(new(1, 0), MmToGrid(11.05), MmToGrid(4.65));
+        art.Add(new RectArt(body.Min, body.Max, ArtColors.CrystalBody, "#8e9197", 0.05, 0.9));
         art.Add(new TextArt(new(1, 0), 0.42, "{value}", ArtColors.DarkText, MaxLength: 2.6));
         return new("crystal-hc49", "Crystal HC-49", "Crystals",
             [Pad("1", 0, 0), Pad("2", 2, 0)],
-            new Rect2(new(-0.75, -0.9), new(2.75, 0.9)), art.ToImmutable());
+            body, art.ToImmutable());
     }
 
     /// <summary>
@@ -505,15 +545,15 @@ public static class FootprintGenerators
 
     /// <summary>
     /// A tube socket: <paramref name="pins"/> pins evenly round a circle (9 of 10 positions for a noval, 8 for an octal),
-    /// pin 1 after the gap, clockwise from the top view, rounded to the nearest holes. Real sockets do not fit a 2.54 mm
+    /// pin 1 after the gap. Tube pins count clockwise seen from below, so counter-clockwise on the component side. They are rounded to the nearest holes. Real sockets do not fit a 2.54 mm
     /// grid: drill the holes out, or mount the socket on the chassis and run flying leads from these holes. The origin is
     /// the centre.
     /// </summary>
     public static Footprint TubeSocket(TubeBase kind)
     {
         var (pins, positions, radius, diameterMm, id, name) = kind == TubeBase.Octal
-            ? (8, 8, 3.5, 29.0, "tube-octal", "Octal tube socket")
-            : (9, 10, 2.5, 21.0, "tube-noval", "Noval (B9A) tube socket");
+            ? (8, 8, 3.5, 33.0, "tube-octal", "Octal tube socket")
+            : (9, 10, 2.5, 22.4, "tube-noval", "Noval (B9A) tube socket");
         var pads = ImmutableArray.CreateBuilder<Pad>(pins);
         var art = ImmutableArray.CreateBuilder<Artwork>();
         var r = MmToGrid(diameterMm) / 2;
@@ -521,8 +561,8 @@ public static class FootprintGenerators
         art.Add(new CircleArt(new(0, 0), r * 0.42, "#2c2c30"));
         for (var i = 0; i < pins; ++i)
         {
-            // The gap (noval) or the key (octal) is at the bottom; pins run clockwise from it.
-            var angle = Math.PI / 2 + 2 * Math.PI * (i + (positions - pins + 1) / 2.0) / positions;
+            // The gap (noval) or the key (octal) is at the bottom; pin 1 is right of it and the others follow up that side.
+            var angle = Math.PI / 2 - 2 * Math.PI * (i + (positions - pins + 1) / 2.0) / positions;
             var hole = new Vec2(radius * Math.Cos(angle), radius * Math.Sin(angle)).Round();
             pads.Add(Pad((i + 1).ToString(CultureInfo.InvariantCulture), hole.X, hole.Y, i == 0));
             art.Add(new CircleArt(hole, 0.22, "#c9a845"));
@@ -547,7 +587,7 @@ public static class FootprintGenerators
         art.Add(new TextArt(body.Center, 0.55, "{value}", ArtColors.LightText, MaxLength: width - 2));
         return new($"transformer-ei-{width}x{height}", $"Transformer, EI core, {width}×{height} holes", "Transformers",
             [Pad("1", 0, 0, square: true), Pad("2", 0, height - 1), Pad("3", width, 0), Pad("4", width, height - 1)],
-            body.Union(new Rect2(new(-0.3, -0.3), new(width + 0.3, height - 0.7))), art.ToImmutable(), "Primary 1–2, secondary 3–4")
+            body.Union(new Rect2(new(-0.3, -1.05), new(width + 0.3, height + 0.05))), art.ToImmutable(), "Primary 1–2, secondary 3–4")
         { Height = 25 };
     }
 

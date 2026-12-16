@@ -75,6 +75,9 @@ Project
 - A **part** = metadata (name, category, keywords), parameters (value with E-series and tolerance, power rating,
   pinout variant), a **symbol**, **footprints** keyed by layout kind, **artwork** for each footprint, a **3D model**
   and a **simulation model** (ideal, or a SPICE model/subcircuit).
+- **Lead order:** `Pinouts` knows the lead order of common transistors and regulators by part number. Setting such a
+  value picks the part's variant (`cb:npn:CBE`), as do imports; the user can override it, and ERC016 reports a mismatch.
+- **Wires** drawn in the editor go round parts and foreign pins (`WirePaths`); Space asks for the plain corner.
 - Most symbols, footprints, artwork and 3D models come from **parametric generators** in code. They are ported and
   extended from PerfCad: axial standing/flat at different spans, radial, DIP-n, TO-92 with pinout variants, TO-220,
   pots, jacks, tube sockets (noval/octal), transformers, headers and terminals. Data parts are JSON that names a
