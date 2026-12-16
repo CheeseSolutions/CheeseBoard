@@ -13,6 +13,7 @@ internal static class Program
 
         using var services = AppMain.Start(AppPaths.For(CheeseApp.Name));
         App.Services = services;
+        App.FileToOpen = args.FirstOrDefault(a => !a.StartsWith('-') && File.Exists(a)) is { } file ? Path.GetFullPath(file) : null;
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

@@ -31,6 +31,9 @@ contents:
     dst: /usr/share/metainfo/io.github.CheeseSolutions.CheeseBoard.metainfo.xml
   - src: ./share/icons/hicolor/512x512/apps/io.github.CheeseSolutions.CheeseBoard.png
     dst: /usr/share/icons/hicolor/512x512/apps/io.github.CheeseSolutions.CheeseBoard.png
+  # The .cheeseboard file type.
+  - src: ./share/mime/packages/io.github.CheeseSolutions.CheeseBoard.xml
+    dst: /usr/share/mime/packages/io.github.CheeseSolutions.CheeseBoard.xml
   # rpm marks it %license; Debian keeps it as the package's copyright file.
   - src: ./share/licenses/cheeseboard/LICENSE
     dst: /usr/share/licenses/cheeseboard/LICENSE

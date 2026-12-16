@@ -56,6 +56,33 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Typing_a_part_number_sets_the_leads_in_the_panel()
+    {
+        using var app = AppMain.Start(Paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, CurrentApp.Themes);
+        var window = new MainWindow(app, viewModel);
+        window.Show();
+        var editor = viewModel.Document.Editor;
+        var npn = CheeseBoard.Core.Library.BuiltInParts.Bjt(pnp: false);
+        var id = CheeseBoard.Core.Documents.ComponentId.New();
+        editor.Do(CheeseBoard.Core.Editing.SchematicEdits.AddComponent(npn, default, id));
+        editor.KeyPressed("A", CheeseBoard.App.Schematic.EditorModifiers.Control);
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var leads = window.FindControl<ComboBox>("LeadsBox")!;
+        Assert.Equal("EBC", leads.SelectedItem);
+
+        window.FindControl<TextBox>("ValueBox")!.Text = "BC547B";
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal("CBE", leads.SelectedItem);
+        Assert.Equal("cb:npn:CBE", editor.Project.Schematic.Find(id)!.PartId);
+
+        leads.SelectedItem = "BEC";
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        Assert.Equal("cb:npn:BEC", editor.Project.Schematic.Find(id)!.PartId);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Keeps_the_theme_and_the_window_placement()
     {
         using (var app = AppMain.Start(Paths, new NoUpdateService()))

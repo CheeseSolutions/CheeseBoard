@@ -63,7 +63,7 @@ public static partial class BuiltInParts
     public static Part Timer555() => IcBox(Prefix + "555", "555 timer", "U", "NE555",
     [
         new("7", "DIS", Side.Left), new("6", "THR", Side.Left, PinType.Input), new("2", "TRIG", Side.Left, PinType.Input),
-        new("3", "OUT", Side.Right, PinType.Output), new("4", "RESET", Side.Right, PinType.Input), new("5", "CTRL", Side.Right),
+        new("3", "OUT", Side.Right, PinType.Output), new("4", "RESET", Side.Right, PinType.Input), new("5", "CTRL", Side.Right, PinType.Bidirectional),
         new("8", "VCC", Side.Top, PinType.PowerIn), new("1", "GND", Side.Bottom, PinType.PowerIn),
     ]) with
     {
@@ -103,8 +103,8 @@ public static partial class BuiltInParts
     /// <summary>The LM386 power amplifier: a gain of 20, or up to 200 with a capacitor from pin 1 to 8.</summary>
     public static Part Lm386() => IcBox(Prefix + "lm386", "LM386 audio amplifier", "U", "LM386",
     [
-        new("3", "IN+", Side.Left, PinType.Input), new("2", "IN-", Side.Left, PinType.Input), new("7", "BYP", Side.Left),
-        new("1", "GAIN1", Side.Right), new("5", "OUT", Side.Right, PinType.Output), new("8", "GAIN8", Side.Right),
+        new("3", "IN+", Side.Left, PinType.Input), new("2", "IN-", Side.Left, PinType.Input), new("7", "BYP", Side.Left, PinType.Bidirectional),
+        new("1", "GAIN1", Side.Right, PinType.Bidirectional), new("5", "OUT", Side.Right, PinType.Output), new("8", "GAIN8", Side.Right, PinType.Bidirectional),
         new("6", "VS", Side.Top, PinType.PowerIn), new("4", "GND", Side.Bottom, PinType.PowerIn),
     ]) with
     {

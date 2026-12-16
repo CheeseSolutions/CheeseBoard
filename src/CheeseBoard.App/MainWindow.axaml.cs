@@ -108,6 +108,20 @@ public sealed partial class MainWindow : Window
                 forwarding = false;
             }
         };
+        // A project or another program's circuit dropped on the window opens.
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            if (DroppedFile(e) is null) return;
+            e.DragEffects = DragDropEffects.Copy;
+            e.Handled = true;
+        });
+        AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            if (DroppedFile(e) is not { } path) return;
+            e.Handled = true;
+            viewModel.Document.OpenFileCommand.Execute(path);
+        });
         Closed += (_, _) =>
         {
             simulation.Stop();
@@ -120,12 +134,18 @@ public sealed partial class MainWindow : Window
         Opened += async (_, _) =>
         {
             Canvas.Focus();
+            // A file the app was started with (a double click in the file manager) opens first; unsaved work of a crash is
+            // offered after it, and replaces it only when asked for.
+            if (App.FileToOpen is { } file) viewModel.Document.Open(file);
             await OfferRecoveryAsync(viewModel.Document, MainViewModel.AutosaveFolder(app.Paths));
             viewModel.Updates.ShowWhatsNewIfUpdated();
             viewModel.CheckMenuEntry();
             await viewModel.Updates.CheckOnStartAsync();
         };
     }
+
+    private static string? DroppedFile(DragEventArgs e) =>
+        e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).FirstOrDefault(p => p is not null && (p.EndsWith(".cheeseboard", StringComparison.OrdinalIgnoreCase) || Formats.SchematicImports.Handles(p)));
 
     // The drawing in front: the schematic, the open board, or its 3D view.
     private Control ActiveView(DocumentViewModel document) =>
@@ -326,6 +346,7 @@ public sealed partial class MainWindow : Window
         };
         // Once the command has run: the new drawing is elsewhere.
         RedrawButton.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Canvas.ZoomToFit);
+        CropBoardButton.Click += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(Board.ZoomToFit);
         ZoomInButton.Click += (_, _) => Zoom(1.25);
         ZoomOutButton.Click += (_, _) => Zoom(1 / 1.25);
         // A layout tab opens the LAYOUT ribbon, the schematic tab the SCHEMATIC one (unless SIMULATE or VIEW is open).

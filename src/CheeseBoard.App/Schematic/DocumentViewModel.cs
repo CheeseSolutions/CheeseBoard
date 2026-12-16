@@ -71,6 +71,8 @@ public sealed partial class DocumentViewModel : ObservableObject
         Layouts.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(CheeseBoard.App.Layouts.LayoutsViewModel.AutoStatus) && Layouts.AutoStatus.Length > 0) Message = Layouts.AutoStatus;
+            // What was said of one board does not go for the next.
+            if (e.PropertyName == nameof(CheeseBoard.App.Layouts.LayoutsViewModel.Selected)) Message = null;
             if (e.PropertyName is nameof(CheeseBoard.App.Layouts.LayoutsViewModel.Selected) or nameof(CheeseBoard.App.Layouts.LayoutsViewModel.EditorHint))
             {
                 NotifyProblems();
@@ -228,6 +230,13 @@ public sealed partial class DocumentViewModel : ObservableObject
             return;
         }
         Open(path);
+    }
+
+    /// <summary>Opens a file that was dropped on the window, after asking about unsaved changes.</summary>
+    [RelayCommand]
+    private async Task OpenFileAsync(string path)
+    {
+        if (await ConfirmDiscardAsync()) Open(path);
     }
 
     /// <summary>Asks for a file to open; null if cancelled.</summary>

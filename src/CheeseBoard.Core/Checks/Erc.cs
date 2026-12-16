@@ -94,7 +94,8 @@ public sealed class Erc : ICheck
     {
         foreach (var pin in c.Netlist.Unconnected)
         {
-            if (c.Pin(pin) is not { } p || p.Pin.Type == PinType.NotConnected) continue;
+            // A two-way pin (a 555's control, a microcontroller's port) is fine left open.
+            if (c.Pin(pin) is not { } p || p.Pin.Type is PinType.NotConnected or PinType.Bidirectional) continue;
             yield return p.Pin.Type == PinType.PowerIn
                 ? At(Severity.Error, "ERC001", $"{c.Describe(pin)} is a power pin and is not connected", p.At, pin.Component)
                 : At(Severity.Warning, "ERC001", $"{c.Describe(pin)} is not connected", p.At, pin.Component);

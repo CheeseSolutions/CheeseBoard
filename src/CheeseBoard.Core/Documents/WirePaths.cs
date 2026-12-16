@@ -12,6 +12,7 @@ public static class WirePaths
 {
     private const double JoinCost = 100;
     private const double BodyCost = 20;
+    private const double NearCost = 3;
     private const double BendCost = 2;
 
     // How far outside the two ends a detour may go, in grid steps.
@@ -27,17 +28,17 @@ public static class WirePaths
     /// </summary>
     public static ImmutableArray<Point> Find(Project project, Point start, Point end, bool horizontalFirst, long grid = Units.SchematicGrid)
     {
-        var obstacles = new Obstacles(project, start, end);
+        var obstacles = new Obstacles(project, start, end, grid);
         var best = Corner(start, end, horizontalFirst);
         var blocked = obstacles.Cost(best);
         if (blocked == 0) return best;
-        var bestCost = blocked + Shape(best, grid);
+        var bestCost = blocked + obstacles.Near(best) + Shape(best, grid);
 
         void Try(ImmutableArray<Point> path)
         {
             var shape = Shape(path, grid);
             if (shape >= bestCost) return;
-            var cost = shape + obstacles.Cost(path);
+            var cost = shape + obstacles.Cost(path) + obstacles.Near(path);
             if (cost < bestCost - 1e-9) (best, bestCost) = (path, cost);
         }
 
@@ -77,9 +78,10 @@ public static class WirePaths
     {
         private readonly List<Point> _joins = [];
         private readonly List<Rect> _bodies = [];
+        private readonly List<Rect> _rooms = [];
         private readonly ImmutableArray<Wire> _wires;
 
-        public Obstacles(Project project, Point start, Point end)
+        public Obstacles(Project project, Point start, Point end, long grid)
         {
             var s = project.Schematic;
             _wires = s.Wires;
@@ -97,7 +99,12 @@ public static class WirePaths
                 _joins.Add(w.B);
             }
             _joins.RemoveAll(p => p == start || p == end);
+            _rooms.AddRange(_bodies.Select(b => b.Inflate(grid)).Where(b => !b.Contains(start) && !b.Contains(end)));
         }
+
+        /// <summary>What running right beside a part costs: only a detour keeps clear of it.</summary>
+        public double Near(ImmutableArray<Point> path) =>
+            _rooms.Count(r => Enumerable.Range(1, path.Length - 1).Any(i => Crosses(r, path[i - 1], path[i]))) * NearCost;
 
         public double Cost(ImmutableArray<Point> path)
         {

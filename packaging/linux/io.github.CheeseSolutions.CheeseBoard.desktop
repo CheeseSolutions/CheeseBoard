@@ -3,5 +3,6 @@ Type=Application
 GenericName=Electronics designer
 Exec=cheeseboard %F
 Icon=io.github.CheeseSolutions.CheeseBoard
+MimeType=application/x-cheeseboard;
 Terminal=false
 StartupWMClass=io.github.CheeseSolutions.CheeseBoard

@@ -581,8 +581,7 @@ public static partial class BoardModel
             // The footprint reserves the flange; the dome stands half a millimetre inside it.
             var r = (bx1 - bx0) / 2 - 0.5;
             var c = new Vec3((bx0 + bx1) / 2, (by0 + by1) / 2, 0);
-            var colour = Rgba.Parse(LedHex(value));
-            var lens = B((colour with { A = 215 }).Hex, "lens");
+            var lens = B("#d7" + LedHex(value)[1..], "lens");
             lens.Cylinder(c with { Z = 1.5 }, c with { Z = 2.5 }, r + 0.5, 24);
             lens.Cylinder(c with { Z = 2.5 }, c with { Z = 2.5 + r * 1.6 }, r, 24);
             lens.Dome(c with { Z = 2.5 + r * 1.6 }, r, r, 24, 6);

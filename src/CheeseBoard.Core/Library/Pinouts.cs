@@ -1,4 +1,3 @@
-using System.Collections.Immutable;
 using System.Text.RegularExpressions;
 
 namespace CheeseBoard.Core.Library;
@@ -65,12 +64,17 @@ public static partial class Pinouts
             && part.Id.LastIndexOf(':') is var at && at >= BuiltInParts.Prefix.Length ? part.Id[(at + 1)..] : null;
 
     /// <summary>The lead orders a built-in transistor can have.</summary>
-    public static ImmutableArray<string> Choices(Part part) => PinoutOf(part) is null ? [] : part.Spice!.Kind switch
+    public static IReadOnlyList<string> Choices(Part part) => PinoutOf(part) is null ? [] : part.Spice!.Kind switch
     {
-        SpiceKind.Subcircuit => ["IGO", "OGI", "GIO"],
-        SpiceKind.Bjt => ["EBC", "CBE", "ECB", "BCE", "BEC", "CEB"],
-        _ => ["DSG", "DGS", "SGD", "GSD", "GDS", "SDG"],
+        SpiceKind.Subcircuit => RegulatorOrders,
+        SpiceKind.Bjt => BjtOrders,
+        _ => FetOrders,
     };
+
+    // The same lists each time: a list box given a new one writes its old choice back.
+    private static readonly string[] RegulatorOrders = ["IGO", "OGI", "GIO"];
+    private static readonly string[] BjtOrders = ["EBC", "CBE", "ECB", "BCE", "BEC", "CEB"];
+    private static readonly string[] FetOrders = ["DSG", "DGS", "SGD", "GSD", "GDS", "SDG"];
 
     /// <summary>The same built-in transistor with its leads in another order; its symbol looks the same.</summary>
     public static Part With(Part part, string pinout) => PinoutOf(part) is null ? part : part.Spice!.Kind switch
