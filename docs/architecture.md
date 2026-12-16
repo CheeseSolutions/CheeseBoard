@@ -214,8 +214,15 @@ its renderer, and its 3D construction.
   strip it needs, nets keep a free hole between them, and each such gap gets a cut; links go straight up, down or
   along. The placers know strips too: `QuickPlacer` refuses places where two nets' leads would be neighbours on a strip,
   `AutoLayout` estimates links and cuts instead of air wires. Snippets bring only their parts to a stripboard.
-- **Breadboard (M9)**, **PCB (M11):** each brings its own connection model and router. Breadboard: 5-hole rows and rails, ICs straddling the gap,
-  jumper wires. PCB: layers, pads, tracks, vias, zones, clearance DRC; Freerouting through Specctra DSN/SES optional.
+- **Breadboard (M9):** `Breadboard` is the fixed grid of 18 rows (rails, a–e, the gap, f–j, rails) over any number of
+  columns; `Layout.HasHole` and `HoleLabel` know its gaps and names. Its half columns and rails are `BoardConductors`,
+  like strips. `BreadboardRouter` joins columns by wires between free holes, sends ground and the supply
+  (`Breadboard.RailNets`) by the rails, and goes on in an empty column when one is full. `WireColours` gives every net's
+  wires one colour (black ground, red supply). Parts that fit no breadboard (`Breadboard.Fits`: tube sockets) get wires
+  as their default footprint there. The quick placer's knowledge of each kind is a `BoardLeads`; `RouteOrders` is the
+  search over net orders that the strip and breadboard routers share.
+- **PCB (M11):** brings its own connection model and router. Layers, pads, tracks, vias,
+  zones, clearance DRC; Freerouting through Specctra DSN/SES optional.
 
 ## Rendering and UI
 - The **shell** is the suite template's `MainWindow` with documents as tabs (Schematic, "Perfboard 1", "3D", ...)

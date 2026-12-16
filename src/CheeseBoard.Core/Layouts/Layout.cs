@@ -17,6 +17,9 @@ public enum LayoutKind
     /// Copper strips along the rows, joining their holes; cut where they must not (<see cref="TrackCut"/>), joined by wire links.
     /// </summary>
     Stripboard,
+
+    /// <summary>A solderless breadboard (<see cref="Layouts.Breadboard"/>): half columns and rails joined inside, and jumper wires.</summary>
+    Breadboard,
 }
 
 /// <summary>A grid board: holes at (0..Columns−1, 0..Rows−1), <see cref="Pitch"/> apart.</summary>
@@ -27,6 +30,9 @@ public sealed record BoardSpec(int Columns, int Rows, long Pitch = Units.Standar
 
     /// <summary>A common stripboard (about 94 × 61 mm).</summary>
     public static BoardSpec Strips { get; } = new(37, 24);
+
+    /// <summary>A full-size breadboard (63 columns, 830 holes).</summary>
+    public static BoardSpec Bread { get; } = new(63, Breadboard.Rows);
 
     public bool Contains(GridPoint p) => p.X >= 0 && p.Y >= 0 && p.X < Columns && p.Y < Rows;
 
@@ -195,7 +201,16 @@ public sealed record TrackCut(ElementId Id, GridPoint Hole, WireOrigin Origin = 
 public sealed record Layout(ElementId Id, string Name, LayoutKind Kind, BoardSpec Board, ImmutableArray<LayoutPart> Parts, ImmutableArray<BoardWire> Wires)
 {
     public static Layout Create(string name, BoardSpec? board = null, LayoutKind kind = LayoutKind.Perfboard) =>
-        new(ElementId.New(), name, kind, board ?? (kind == LayoutKind.Stripboard ? BoardSpec.Strips : BoardSpec.Default), [], []);
+        new(ElementId.New(), name, kind, board ?? kind switch { LayoutKind.Stripboard => BoardSpec.Strips, LayoutKind.Breadboard => BoardSpec.Bread, _ => BoardSpec.Default }, [], []);
+
+    /// <summary>Whether the board has a hole there (a breadboard has none in its gaps).</summary>
+    public bool HasHole(GridPoint hole) => Board.Contains(hole) && (Kind != LayoutKind.Breadboard || Breadboard.HasHole(Board.Columns, hole));
+
+    /// <summary>A row's name on this kind of board.</summary>
+    public string RowLabel(int row) => Kind == LayoutKind.Breadboard ? Breadboard.RowLabel(row) : BoardSpec.RowLabel(row);
+
+    /// <summary>A hole's name on this kind of board: row, then column (C12, or e12 on a breadboard).</summary>
+    public string HoleLabel(GridPoint hole) => RowLabel(hole.Y) + (hole.X + 1).ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The layout's record of a component, or null if it has none (unplaced, default footprint).</summary>
     public LayoutPart? Find(ComponentId component)

@@ -3,8 +3,8 @@ using CheeseBoard.Core.Geometry;
 namespace CheeseBoard.Core.Layouts;
 
 /// <summary>
-/// The connections a board has before anything is put on it: a stripboard's copper strips, in the pieces its cuts leave.
-/// A perfboard has none.
+/// The connections a board has before anything is put on it: a stripboard's copper strips, in the pieces its cuts leave, and
+/// a breadboard's half columns and rails. A perfboard has none.
 /// </summary>
 public sealed class BoardConductors
 {
@@ -24,6 +24,7 @@ public sealed class BoardConductors
     /// <summary>The conductors of a layout's board, with its track cuts made.</summary>
     public static BoardConductors Of(Layout layout)
     {
+        if (layout.Kind == LayoutKind.Breadboard) return Bread(layout.Board.Columns);
         if (layout.Kind != LayoutKind.Stripboard) return None;
         var cuts = layout.Wires.OfType<TrackCut>().Select(c => c.Hole).ToHashSet();
         var (index, pieces) = (new Dictionary<GridPoint, int>(), new List<IReadOnlyList<GridPoint>>());
@@ -43,6 +44,26 @@ public sealed class BoardConductors
                 pieces.Add(piece);
                 piece = [];
             }
+        }
+        return new(index, pieces);
+    }
+
+    private static BoardConductors Bread(int columns)
+    {
+        var pieces = new List<IReadOnlyList<GridPoint>>();
+        foreach (var top in (int[])[Breadboard.UpperRow, Breadboard.LowerRow])
+        {
+            for (var x = 0; x < columns; ++x) pieces.Add([.. Enumerable.Range(top, Breadboard.HalfRows).Select(y => new GridPoint(x, y))]);
+        }
+        foreach (var y in Breadboard.RailRows)
+        {
+            List<GridPoint> rail = [.. Enumerable.Range(0, columns).Select(x => new GridPoint(x, y)).Where(h => Breadboard.HasHole(columns, h))];
+            if (rail.Count > 0) pieces.Add(rail);
+        }
+        var index = new Dictionary<GridPoint, int>();
+        for (var i = 0; i < pieces.Count; ++i)
+        {
+            foreach (var hole in pieces[i]) index[hole] = i;
         }
         return new(index, pieces);
     }

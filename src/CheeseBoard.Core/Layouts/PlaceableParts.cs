@@ -11,6 +11,16 @@ internal sealed record PlaceablePart(ComponentId Component, string Designator, F
 {
     /// <summary>The body and pads at a placement, in board holes.</summary>
     public Rect2 BoundsAt(BoardPlacement placement) => placement.Apply(Footprint.Bounds);
+
+    /// <summary>The holes under the body at a placement (not just at its edge): nothing else goes in them.</summary>
+    public IEnumerable<GridPoint> Covered(BoardPlacement placement)
+    {
+        var body = placement.Apply(Footprint.Body);
+        for (var y = (int)Math.Floor(body.Min.Y) + 1; y < body.Max.Y; ++y)
+        {
+            for (var x = (int)Math.Floor(body.Min.X) + 1; x < body.Max.X; ++x) yield return new(x, y);
+        }
+    }
 }
 
 /// <summary>The data the placers share: which components can be placed and how their pads map to nets.</summary>

@@ -287,6 +287,10 @@ public sealed class MacroScript
     public void AddStripboard(string name, int columns = 37, int rows = 24) =>
         Apply(LayoutEdits.AddLayout(Layout.Create(name, new(columns, rows), LayoutKind.Stripboard)));
 
+    /// <summary>Adds an empty breadboard: 63 columns is a full-size one, 30 a half.</summary>
+    public void AddBreadboard(string name, int columns = 63) =>
+        Apply(LayoutEdits.AddLayout(Layout.Create(name, new(columns, Breadboard.Rows), LayoutKind.Breadboard)));
+
     /// <summary>Puts a part on a board: the hole of its first lead, counted from 1 at the top left, and quarter turns.</summary>
     public void Place(string board, string part, int column, int row, int turns = 0) =>
         Apply(LayoutEdits.Place(Board(board).Id, Find(part).Id, new(new(column - 1, row - 1), (Rotation)(((turns % 4) + 4) % 4))));

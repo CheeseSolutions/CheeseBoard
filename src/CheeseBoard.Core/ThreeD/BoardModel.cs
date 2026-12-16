@@ -25,7 +25,6 @@ public static partial class BoardModel
     private static readonly Rgba StripColour = Rgba.Parse("#d9813f");
     private static readonly Rgba SolderColour = Rgba.Parse("#c4c8ce");
     private static readonly Rgba LeadColour = Rgba.Parse(ArtColors.Lead);
-    private static readonly string[] JumperColours = ["#d8423a", "#2f6fd6", "#2e9e4f", "#e0a12a", "#8a49c9", "#222222"];
 
     private const double HoleRadius = 0.5;
     private const int HoleSegments = 12;
@@ -38,14 +37,16 @@ public static partial class BoardModel
         var meshes = new List<Mesh3>();
         Vec3 Hole(GridPoint h, double z = 0) => new(h.X * p, -h.Y * p, z);
 
-        meshes.Add(Substrate(board, p));
+        var bread = layout.Kind == LayoutKind.Breadboard;
+        if (bread) meshes.AddRange(Plastic(layout, p));
+        else meshes.Add(Substrate(board, p));
 
         // Underneath, each hole sits in a copper pad (a single-sided perfboard), and a used one is filled with solder
         // around its lead. The pads lie a hair off the face so the depth test keeps them on top.
         var copper = new MeshBuilder("Copper", layout.Kind == LayoutKind.Stripboard ? StripColour : CopperColour) { IsDetail = true };
         var solder = new MeshBuilder("Solder", SolderColour) { IsDetail = true };
         var cuts = layout.Wires.OfType<TrackCut>().Select(c => c.Hole).ToHashSet();
-        for (var y = 0; y < board.Rows; ++y)
+        for (var y = 0; y < board.Rows && !bread; ++y)
         {
             for (var x = 0; x < board.Columns; ++x)
             {
@@ -59,6 +60,7 @@ public static partial class BoardModel
         // Bare wire under the board; jumpers lie on top, their bare ends bent down through the holes.
         var wire = new MeshBuilder("Wire", SolderColour) { IsDetail = true };
         var jumpers = 0;
+        var colours = WireColours.Of(layout, analysis);
         foreach (var w in layout.Wires)
         {
             switch (w)
@@ -70,8 +72,11 @@ public static partial class BoardModel
                         if (i + 1 < t.Path.Length && !Collinear(t.Path[i - 1], t.Path[i], t.Path[i + 1])) wire.Sphere(Hole(t.Path[i], -Thickness - 0.35), 0.3, 8);
                     }
                     break;
+                case Jumper j when bread:
+                    meshes.AddRange(Arch(j, $"Wire {++jumpers}", Rgba.Parse(colours[j.Id]), Hole));
+                    break;
                 case Jumper j:
-                    var insulation = new MeshBuilder($"Jumper {++jumpers}", Rgba.Parse(JumperColours[(jumpers - 1) % JumperColours.Length])) { IsDetail = true };
+                    var insulation = new MeshBuilder($"Jumper {++jumpers}", Rgba.Parse(colours[j.Id])) { IsDetail = true };
                     var bare = new MeshBuilder($"Jumper {jumpers} ends", LeadColour) { IsDetail = true };
                     const double over = 0.55;
                     var (a, b) = (Hole(j.A, over), Hole(j.B, over));
@@ -97,6 +102,46 @@ public static partial class BoardModel
         var obstacles = parts.SelectMany(x => x.Meshes.Select(m => (x.Designator, Bounds: new Scene3([m]).Bounds))).ToList();
         foreach (var group in flying.GroupBy(l => l.Designator)) meshes.AddRange(Flying([.. group], obstacles));
         return new([.. meshes]);
+    }
+
+    private const double BreadThickness = 8.5;
+
+    // A breadboard's body: two halves and the floor of the groove between them, the rails' lines, and the holes as dark
+    // squares (they do not go through).
+    private static IEnumerable<Mesh3> Plastic(Layout layout, double p)
+    {
+        var (left, right) = (-p / 2, (layout.Board.Columns - 0.5) * p);
+        double Y(double row) => -row * p;
+        var (upper, lower) = (Breadboard.UpperRow + Breadboard.HalfRows - 0.25, Breadboard.LowerRow - 0.75);
+        yield return new MeshBuilder("Breadboard", Rgba.Parse("#eeece4"))
+            .Box(new(left, Y(upper), -BreadThickness), new(right, Y(-0.5), 0))
+            .Box(new(left, Y(Breadboard.Rows - 0.5), -BreadThickness), new(right, Y(lower), 0)).Build();
+        yield return new MeshBuilder("Groove", Rgba.Parse("#d6d3c7")).Box(new(left, Y(lower), -BreadThickness), new(right, Y(upper), -3)).Build();
+        foreach (var plus in (bool[])[true, false])
+        {
+            var lines = new MeshBuilder(plus ? "Plus lines" : "Minus lines", Rgba.Parse(plus ? "#d8423a" : "#2f5fb8")) { IsDetail = true };
+            foreach (var row in Breadboard.RailRows.Where(r => Breadboard.IsPlus(r) == plus))
+            {
+                var y = Y(row + (plus ? -0.4 : 0.4));
+                lines.Box(new(0, y - 0.1, 0), new((layout.Board.Columns - 1) * p, y + 0.1, 0.03));
+            }
+            yield return lines.Build();
+        }
+        var holes = new MeshBuilder("Holes", Rgba.Parse("#3f3f42")) { IsDetail = true };
+        foreach (var hole in BoardConductors.Of(layout).Pieces.SelectMany(h => h)) holes.Square(new(hole.X * p, -hole.Y * p, 0.03), 0.9, new(0, 0, 1));
+        yield return holes.Build();
+    }
+
+    // A breadboard wire: up from a hole, over in an arch that is higher the longer it is, and down.
+    private static IEnumerable<Mesh3> Arch(Jumper jumper, string name, Rgba colour, Func<GridPoint, double, Vec3> hole)
+    {
+        var (a, b) = (hole(jumper.A, 0), hole(jumper.B, 0));
+        var height = 3 + Math.Min(9, (b - a).Length * 0.22);
+        var path = Enumerable.Range(0, 17).Select(i => i / 16.0)
+            .Select(t => a + ((b - a) * (t - (Math.Sin(2 * Math.PI * t) / (2 * Math.PI) * 0.8))) + new Vec3(0, 0, 1 + (height * Math.Pow(Math.Sin(Math.PI * t), 0.7)))).ToList();
+        yield return new MeshBuilder(name, colour) { IsDetail = true }.Tube(path, 0.6, 10).Build();
+        yield return new MeshBuilder($"{name} ends", LeadColour) { IsDetail = true }
+            .Cylinder(a - new Vec3(0, 0, 3), a + new Vec3(0, 0, 1.1), 0.32, 8).Cylinder(b - new Vec3(0, 0, 3), b + new Vec3(0, 0, 1.1), 0.32, 8).Build();
     }
 
     // A strip's copper round one hole, facing down: the band between the hole and the tile's outline.
@@ -676,7 +721,7 @@ public static partial class BoardModel
     {
         "+" or "T" => "#d8423a",
         "-" or "S" => "#222222",
-        _ => JumperColours[(index + 1) % JumperColours.Length],
+        _ => WireColours.At(index + 1),
     };
 
     [GeneratedRegex(@"^axial-(r|d|dg)-\d+(?:-([\d.]+)x([\d.]+))?$")]
