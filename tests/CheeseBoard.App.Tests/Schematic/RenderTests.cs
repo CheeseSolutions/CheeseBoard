@@ -80,6 +80,52 @@ public sealed class RenderTests : IDisposable
         window.Close();
     }
 
+    /// <summary>Snippets: the panel, one saved from an example and put into a new project with a board.</summary>
+    [AvaloniaTheory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public async Task Using_snippets(string theme)
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        var document = viewModel.Document;
+        var snippets = document.Snippets;
+        Assert.False(snippets.SaveSelectionCommand.CanExecute(null));
+        Assert.True(document.Open(Path.Combine(Repo(), "samples", "class-a-transistor.cheeseboard")), document.Message);
+        document.Editor.KeyPressed("A", EditorModifiers.Control);
+        snippets.AskName = suggestion =>
+        {
+            var dialog = new NameDialog("Save the selection as a snippet", "Its name, such as Input buffer", "Class-A stage", "Save");
+            dialog.Show();
+            Keep(dialog, $"snippet-name-{theme.ToLowerInvariant()}");
+            dialog.Close();
+            return Task.FromResult<string?>("Class-A stage");
+        };
+        await snippets.SaveSelectionCommand.ExecuteAsync(null);
+        Assert.Equal("Class-A stage", snippets.Items[0].Name);
+        Assert.Contains("board layout", snippets.Items[0].Description, StringComparison.Ordinal);
+
+        document.Editor.Load(Core.Documents.Project.Empty.WithLayout(Core.Layouts.Layout.Create("Perfboard", new(60, 40))));
+        snippets.Tab = 1;
+        window.UpdateLayout();
+        var list = window.FindControl<ListBox>("SnippetList")!;
+        foreach (var _ in (int[])[1, 2]) list.SelectedIndex = 0;
+        list.SelectedItem = snippets.Items.Single(i => i.Name == "Op-amp, non-inverting");
+        Keep(window, $"snippets-{theme.ToLowerInvariant()}");
+        document.Layouts.Selected = document.Layouts.Views[1];
+        Keep(window, $"snippets-board-{theme.ToLowerInvariant()}");
+        var layout = document.Editor.Project.Layouts[0];
+        Assert.Equal(2 * snippets.Items[0].Snippet.Layouts[0].Parts.Length, layout.Parts.Count(p => p.Placement is not null));
+
+        snippets.Confirm = (_, _, _) => Task.FromResult(true);
+        await snippets.DeleteCommand.ExecuteAsync(snippets.Items[0]);
+        Assert.DoesNotContain(snippets.Items, i => i.File is not null);
+        window.Close();
+    }
+
     /// <summary>Another program's circuit opened as a project, and an example drawn anew.</summary>
     [AvaloniaTheory]
     [InlineData("Dark")]

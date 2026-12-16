@@ -96,6 +96,11 @@ Project
 - **`SchematicDrafter`** (Core) draws a schematic for a netlist, for KiCad imports and Redraw: two-pin parts are hung
   onto the pins of transistors and ICs, up to three at a pin (supplies up, ground down, signals sideways) and in
   chains; everything further away is joined by labels and ports. Tests check that it draws exactly the nets it was given.
+- **Snippets** (`Core/Editing/Snippets`) are project files in `snippets/` of the data folder (`SnippetFolder`), so any
+  project is one and they are shared like one. `Take` keeps the selected items and, from each layout, their parts with
+  the wires that run between them. `Insert` is one undo step: new ids and designators, labels the project already has
+  get names of their own (supplies and grounds join), and on every layout with room the piece goes down as a block;
+  nothing there is moved. The built-in ones are netlists drawn by `SchematicDrafter`; a test measures their gains.
 - The **user library** is `library.json` in the data folder (`UserLibraryFile`): read again before every change, so two
   windows do not undo each other's; a damaged one is set aside, never overwritten.
 - **Real-world parts** carry a SPICE model (2N3904, BC549, J201, 2N5457, TL072, 12AX7, EL84, ...). **Ideal parts**

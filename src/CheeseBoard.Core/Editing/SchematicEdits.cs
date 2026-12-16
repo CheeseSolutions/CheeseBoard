@@ -26,7 +26,8 @@ public static class SchematicEdits
         };
     });
 
-    private static bool SamePins(Part a, Part b) =>
+    /// <summary>Whether two copies of a part have the same pins in the same places: wires fit both.</summary>
+    internal static bool SamePins(Part a, Part b) =>
         a.Symbol.Pins.Select(p => (p.Number, p.Position)).ToHashSet().SetEquals(b.Symbol.Pins.Select(p => (p.Number, p.Position)));
 
     /// <summary>Adds a wire segment; a zero-length wire changes nothing.</summary>

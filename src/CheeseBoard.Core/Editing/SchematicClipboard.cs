@@ -20,14 +20,7 @@ public static class SchematicClipboard
     public static string? Copy(Project project, Selection selection)
     {
         if (selection.IsEmpty) return null;
-        var s = project.Schematic;
-        var components = s.Components.Where(c => selection.Contains(c.Id)).ToImmutableArray();
-        var fragment = new Schematic(
-            components,
-            [.. s.Wires.Where(w => selection.Contains(w.Id))],
-            [.. s.Labels.Where(l => selection.Contains(l.Id))],
-            [.. s.Ports.Where(p => selection.Contains(p.Id))]);
-        var library = components.Select(c => c.PartId).Distinct().Select(project.FindPart).OfType<Part>().ToImmutableArray();
+        var (library, fragment) = Take(project, selection);
         return JsonSerializer.Serialize(new ClipboardData(FormatName, ProjectFile.CurrentVersion, library, fragment), ProjectJsonContext.Default.ClipboardData);
     }
 
@@ -62,20 +55,57 @@ public static class SchematicClipboard
     {
         pasted = Selection.Empty;
         if (!TryRead(text, out var library, out var fragment)) return null;
-        var bounds = Bounds(fragment);
-        var offset = (at - bounds.Center).Snap(grid);
-        var components = fragment.Components.Select(c => c with { Id = ComponentId.New(), Placement = c.Placement with { Offset = c.Placement.Offset + offset } }).ToImmutableArray();
-        var wires = fragment.Wires.Select(w => w with { Id = ElementId.New(), A = w.A + offset, B = w.B + offset }).ToImmutableArray();
-        var labels = fragment.Labels.Select(l => l with { Id = ElementId.New(), Position = l.Position + offset }).ToImmutableArray();
-        var ports = fragment.Ports.Select(p => p with { Id = ElementId.New(), Position = p.Position + offset }).ToImmutableArray();
-        pasted = new([.. components.Select(c => c.Id)], [.. wires.Select(w => w.Id), .. labels.Select(l => l.Id), .. ports.Select(p => p.Id)]);
-        var count = components.Length + wires.Length + labels.Length + ports.Length;
-        return new($"Paste {(count == 1 ? "1 item" : $"{count} items")}", p =>
+        var insertion = new Insertion(library, fragment, (at - Bounds(fragment).Center).Snap(grid));
+        pasted = insertion.Added;
+        var count = pasted.Components.Count + pasted.Elements.Count;
+        return new($"Paste {(count == 1 ? "1 item" : $"{count} items")}", insertion.Apply);
+    }
+
+    /// <summary>A fragment going into a project: its items with new ids, moved by an offset.</summary>
+    internal sealed class Insertion
+    {
+        private readonly ImmutableArray<Part> _library;
+        private readonly Schematic _items;
+
+        public Insertion(ImmutableArray<Part> library, Schematic fragment, Point offset)
         {
-            foreach (var part in library.Where(part => p.FindPart(part.Id) is null)) p = p.WithPart(part);
-            var taken = p.Schematic.Components.Select(c => c.Designator).ToHashSet();
-            var renamed = components.Select(c =>
+            _library = library;
+            NewIds = fragment.Components.ToImmutableDictionary(c => c.Id, _ => ComponentId.New());
+            _items = new(
+                [.. fragment.Components.Select(c => c with { Id = NewIds[c.Id], Placement = c.Placement with { Offset = c.Placement.Offset + offset } })],
+                [.. fragment.Wires.Select(w => w with { Id = ElementId.New(), A = w.A + offset, B = w.B + offset })],
+                [.. fragment.Labels.Select(l => l with { Id = ElementId.New(), Position = l.Position + offset })],
+                [.. fragment.Ports.Select(p => p with { Id = ElementId.New(), Position = p.Position + offset })]);
+            Added = new([.. NewIds.Values], [.. _items.Wires.Select(w => w.Id), .. _items.Labels.Select(l => l.Id), .. _items.Ports.Select(p => p.Id)]);
+        }
+
+        /// <summary>The new id of each component of the fragment.</summary>
+        public ImmutableDictionary<ComponentId, ComponentId> NewIds { get; }
+
+        public Selection Added { get; }
+
+        /// <summary>
+        /// Adds the items. A designator in use becomes the lowest free number of its prefix; the project's own copy of
+        /// a part is used, unless its pins are elsewhere.
+        /// </summary>
+        public Project Apply(Project p) => Apply(p, name => name);
+
+        /// <param name="p">The project.</param>
+        /// <param name="rename">The name each label gets.</param>
+        public Project Apply(Project p, Func<string, string> rename)
+        {
+            var ids = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var part in _library)
             {
+                var joined = part;
+                for (var n = 2; p.FindPart(joined.Id) is { } present && !SchematicEdits.SamePins(present, joined); ++n) joined = part with { Id = $"{part.Id}~{n}" };
+                if (p.FindPart(joined.Id) is null) p = p.WithPart(joined);
+                ids[part.Id] = joined.Id;
+            }
+            var taken = p.Schematic.Components.Select(c => c.Designator).ToHashSet();
+            var components = _items.Components.Select(c =>
+            {
+                c = c with { PartId = ids.GetValueOrDefault(c.PartId, c.PartId) };
                 if (!c.Designator.EndsWith('?') && taken.Add(c.Designator)) return c;
                 var prefix = p.FindPart(c.PartId)?.ReferencePrefix ?? c.Designator.TrimEnd('?', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
                 var n = 1;
@@ -87,13 +117,26 @@ public static class SchematicClipboard
             {
                 Schematic = s with
                 {
-                    Components = s.Components.AddRange(renamed),
-                    Wires = s.Wires.AddRange(wires),
-                    Labels = s.Labels.AddRange(labels),
-                    Ports = s.Ports.AddRange(ports),
+                    Components = s.Components.AddRange(components),
+                    Wires = s.Wires.AddRange(_items.Wires),
+                    Labels = s.Labels.AddRange(_items.Labels.Select(l => l with { Name = rename(l.Name) })),
+                    Ports = s.Ports.AddRange(_items.Ports),
                 },
             };
-        });
+        }
+    }
+
+    /// <summary>The selected items as a schematic of their own, and the parts they use.</summary>
+    internal static (ImmutableArray<Part> Library, Schematic Fragment) Take(Project project, Selection selection)
+    {
+        var s = project.Schematic;
+        var components = s.Components.Where(c => selection.Contains(c.Id)).ToImmutableArray();
+        var fragment = new Schematic(
+            components,
+            [.. s.Wires.Where(w => selection.Contains(w.Id))],
+            [.. s.Labels.Where(l => selection.Contains(l.Id))],
+            [.. s.Ports.Where(p => selection.Contains(p.Id))]);
+        return ([.. components.Select(c => c.PartId).Distinct().Select(project.FindPart).OfType<Part>()], fragment);
     }
 
     // The box around the fragment's anchor points (component origins, wire ends, labels, ports).

@@ -146,7 +146,8 @@ Known limits a tester may hit:
 - Known limits: LTspice's switches, behavioural and current-controlled sources and transmission lines are left out with
   a note; parts whose value is a formula of a voltage get 10k; uneven pulses become even ones; of `VDMOS` models the
   capacitances are lost. Tried on 61 schematics from GitHub (not in the repo): all open
-- [ ] Snippets
+- [x] Snippets (Parts panel, Snippets tab): the selection with its piece of board, six built-in stages; Ctrl+A
+- Left: editing an imported part (name, footprint, default value) in the app; a ghost of the snippet under the cursor
 
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,

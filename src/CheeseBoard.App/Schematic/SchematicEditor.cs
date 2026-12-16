@@ -346,6 +346,17 @@ public sealed partial class SchematicEditor : ObservableObject
         return true;
     }
 
+    /// <summary>Puts a snippet near a point, where the drawing has room, and selects it.</summary>
+    public bool Insert(Project snippet, Point near)
+    {
+        var edit = Snippets.Insert(Project, snippet, near, out var added);
+        if (Tool != SchematicTool.Select) SelectTool(SchematicTool.Select);
+        if (!History.Do(edit)) return false;
+        Selection = added;
+        Invalidate();
+        return true;
+    }
+
     /// <summary>A key press; returns true if the editor used it.</summary>
     public bool KeyPressed(string key, EditorModifiers modifiers)
     {
@@ -357,6 +368,9 @@ public sealed partial class SchematicEditor : ObservableObject
                 return true;
             case "Delete" or "Back" when !Selection.IsEmpty:
                 DeleteSelection();
+                return true;
+            case "A" when control:
+                SelectAll();
                 return true;
             case "R" when !control:
                 RotateOrMirror(mirror: false);
@@ -435,6 +449,13 @@ public sealed partial class SchematicEditor : ObservableObject
         if (Selection.IsEmpty) return;
         Do(SchematicEdits.Delete(Selection));
         Selection = Selection.Empty;
+    }
+
+    public void SelectAll()
+    {
+        if (Tool != SchematicTool.Select) SelectTool(SchematicTool.Select);
+        var s = Project.Schematic;
+        Selection = new([.. s.Components.Select(c => c.Id)], [.. s.Wires.Select(w => w.Id), .. s.Labels.Select(l => l.Id), .. s.Ports.Select(p => p.Id)]);
     }
 
     /// <summary>Draws the whole schematic anew from its nets (one undo step).</summary>
