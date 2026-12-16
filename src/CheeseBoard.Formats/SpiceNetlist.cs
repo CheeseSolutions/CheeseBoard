@@ -51,6 +51,7 @@ public sealed class SpiceNetlistExporter : IExporter
         private readonly StringBuilder _elements = new();
         private readonly List<string> _models = [];
         private readonly HashSet<string> _modelNames = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _embedded = new(StringComparer.OrdinalIgnoreCase);
         private readonly ImmutableArray<string>.Builder _warnings = ImmutableArray.CreateBuilder<string>();
         private readonly Dictionary<PinRef, string> _nodes = [];
         private readonly Netlist _netlist = SchematicNetlist.Compute(project);
@@ -131,18 +132,18 @@ public sealed class SpiceNetlistExporter : IExporter
                     Two('L', Number(c, part, Unit.Henry));
                     break;
                 case SpiceKind.Diode:
-                    Two('D', DiodeModel(c, part));
+                    Two('D', spice.Model is { } own ? Embedded(c, own) : DiodeModel(c, part));
                     break;
                 case SpiceKind.Bjt:
-                    Line(Prefixed('Q', name), n, DeviceModel(c, spice.Polarity));
+                    Line(Prefixed('Q', name), n, DeviceModel(c, spice.Polarity, spice.Model));
                     Pinned(Prefixed('Q', name), CurrentKind.Bjt, pins);
                     break;
                 case SpiceKind.Jfet:
-                    Line(Prefixed('J', name), n, DeviceModel(c, spice.Polarity));
+                    Line(Prefixed('J', name), n, DeviceModel(c, spice.Polarity, spice.Model));
                     Pinned(Prefixed('J', name), CurrentKind.Jfet, pins);
                     break;
                 case SpiceKind.Mosfet:
-                    Line(Prefixed('M', name), [.. n, n[2]], DeviceModel(c, spice.Polarity));
+                    Line(Prefixed('M', name), [.. n, n[2]], DeviceModel(c, spice.Polarity, spice.Model));
                     Pinned(Prefixed('M', name), CurrentKind.Mosfet, pins);
                     break;
                 case SpiceKind.VoltageSource:
@@ -162,7 +163,7 @@ public sealed class SpiceNetlistExporter : IExporter
                 case SpiceKind.Subcircuit:
                     // The simulator cannot tell the currents inside a subcircuit (a tube): its pins take what is left.
                     foreach (var pin in Pins(spice.Pins.Concat(spice.MoreUnits.SelectMany(u => u)))) _opaque.Add(pin);
-                    var model = Subcircuit(c, spice.Pins.Length);
+                    var model = spice.Model is { } body ? Embedded(c, body) : Subcircuit(c, spice.Pins.Length);
                     if (spice.MoreUnits.IsEmpty)
                     {
                         Line(Prefixed('X', name), n, model);
@@ -234,8 +235,30 @@ public sealed class SpiceNetlistExporter : IExporter
             return ValueText.FormatSpice(fallback);
         }
 
-        private string DeviceModel(SchematicComponent c, string type)
+        // A model the part brings along. Two parts may bring different ones of the same name: the first one wins.
+        private string Embedded(SchematicComponent c, EmbeddedModel model)
         {
+            // The simulator's JFET conducts nothing with a resistance at its drain or source (see SpiceModels).
+            var text = tieIslands ? SpiceLibrary.WithoutJfetResistance(model.Text) : model.Text;
+            text = SpiceLibrary.WithLetters(text, out var names);
+            foreach (var (name, definition) in SpiceLibrary.Split(text))
+            {
+                if (_modelNames.Add(name))
+                {
+                    _models.Add(definition);
+                    _embedded[name] = definition;
+                }
+                else if (_embedded.GetValueOrDefault(name) != definition)
+                {
+                    _warnings.Add($"{c.Designator}: there is already a different model called {name}; that one is used");
+                }
+            }
+            return names.GetValueOrDefault(model.Name, model.Name);
+        }
+
+        private string DeviceModel(SchematicComponent c, string type, EmbeddedModel? own = null)
+        {
+            if (own is not null) return Embedded(c, own);
             var part = ModelName(c.Value, type);
             // A model name may not start with a digit everywhere (2N3904 reads as 2 nano): Q2N3904, D1N4148, as
             // vendor libraries write them.

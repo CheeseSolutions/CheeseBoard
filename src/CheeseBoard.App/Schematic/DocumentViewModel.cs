@@ -19,11 +19,18 @@ public sealed partial class DocumentViewModel : ObservableObject
 {
     private readonly string _appVersion;
 
-    public DocumentViewModel(string appVersion)
+    /// <param name="appVersion">The app's version, for the files it writes.</param>
+    /// <param name="library">Where the user's own parts are kept; null for nowhere (tests).</param>
+    public DocumentViewModel(string appVersion, UserLibraryFile? library = null)
     {
         _appVersion = appVersion;
         Editor = new SchematicEditor(Project.Empty);
-        Library = new PartLibraryViewModel(BuiltInParts.All);
+        Library = new PartLibraryViewModel(BuiltInParts.All, library, () => Editor.Project);
+        Library.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(PartLibraryViewModel.Message) && Library.Message is { } message) Message = message;
+        };
+        Message = Library.Message;
         Simulation = new SimulationViewModel(Editor);
         Listen = new ListenViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
         Analysis = new AnalysisViewModel(Editor, () => Simulation.Positions, () => Simulation.SignalSettings);
@@ -32,6 +39,7 @@ public sealed partial class DocumentViewModel : ObservableObject
             if (e.PropertyName == nameof(ListenViewModel.Message) && Listen.Message is { } message) Message = message;
         };
         Layouts = new CheeseBoard.App.Layouts.LayoutsViewModel(Editor);
+        Layouts.MyFootprints = () => Library.Mine.Footprints;
         Layouts.DocumentName = () => FilePath is null ? DisplayName(Editor.Project) : Path.GetFileNameWithoutExtension(FilePath);
         // What the board's automatic steps and exports did, and why a simulation stopped, go to the status bar.
         Simulation.PropertyChanged += (_, e) =>
@@ -70,7 +78,11 @@ public sealed partial class DocumentViewModel : ObservableObject
                 OnPropertyChanged(nameof(SignalOffset));
                 OnPropertyChanged(nameof(IsPeriodicSignal));
                 OnPropertyChanged(nameof(Hint));
-                if (e.PropertyName == nameof(SchematicEditor.Project)) NotifyProblems();
+                if (e.PropertyName == nameof(SchematicEditor.Project))
+                {
+                    NotifyProblems();
+                    Library.ProjectChanged();
+                }
                 UndoCommand.NotifyCanExecuteChanged();
                 RedoCommand.NotifyCanExecuteChanged();
             }

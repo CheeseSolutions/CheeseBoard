@@ -34,6 +34,7 @@ const string Usage = """
                                 a layout's printable build sheet: both sides at 1:1 as SVG
       export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf|out.step> [--layout <name>] [--detailed]
                                 a layout's 3D model: the board and its parts, in millimetres
+      parts <library file>...   the parts and footprints a KiCad (.kicad_sym, .kicad_mod) or SPICE (.lib) library holds
       --version                 the version
     """;
 
@@ -129,6 +130,20 @@ switch (args)
             File.WriteAllBytes(output, exporter.Export(scene));
             Console.Error.WriteLine($"{layout.Name}: {scene.Meshes.Length} meshes, {scene.TriangleCount} triangles");
         });
+    case ["parts", .. { Length: > 0 } files]:
+        try
+        {
+            var import = PartImport.Read(files);
+            foreach (var part in import.Parts) Console.WriteLine($"{part.ReferencePrefix,-4} {part.Name,-24} {part.Symbol.Pins.Length,3} pins  {(part.Spice is { } s ? s.Model is null ? s.Kind.ToString() : $"{s.Kind}, with its model" : "not simulated")}");
+            foreach (var id in import.Footprints) Console.WriteLine($"     {Footprints.Find(id)?.Name}: footprint, {Footprints.Find(id)?.Pads.Length} leads");
+            foreach (var note in import.Notes) Console.Error.WriteLine($"note: {note}");
+            return import.Parts.IsEmpty && import.Footprints.IsEmpty ? 1 : 0;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine(e.Message);
+            return 1;
+        }
     default:
         Console.Error.WriteLine(Usage);
         return 2;

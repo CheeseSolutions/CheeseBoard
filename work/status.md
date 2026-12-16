@@ -137,6 +137,14 @@ Known limits a tester may hit:
 - [x] Decided: no ngspice engine, our results match it (to be confirmed by the user)
 - [ ] LTspice `.asc` import: comes with M6, next to the other imports and the schematic drafter they share
 
+## M6: library and snippets
+- [x] Import of KiCad symbols and footprints and SPICE models, the user's own parts for every project (Parts panel: Import…,
+      My parts; right click keeps or removes one); CLI `parts`
+- Known limits: an imported KiCad symbol of an op-amp or IC has no simulation model (its SPICE file is a part of its
+  own); imported footprints have a plain box as their 3D body, 5 mm high; KiCad's own 3D models are not read
+- [ ] Schematics drawn from KiCad netlists and LTspice files; tidy
+- [ ] Snippets
+
 ## UI pass (after the first human test, 2026-12-13)
 - [x] Ribbon with icons (as CheeseCAD), quick access in the title bar, ground and supply buttons with presets,
       net renaming in properties, DC voltage source part, sample circuits in `samples/` and the Examples menu

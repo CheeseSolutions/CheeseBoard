@@ -1,0 +1,43 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sch="using:CheeseBoard.App.Schematic"
+        x:Class="CheeseBoard.App.ImportDialog" x:DataType="sch:ImportViewModel"
+        Title="Import parts" Width="560" Height="600" MinWidth="420" MinHeight="360"
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource Surface}">
+  <DockPanel Margin="16">
+    <TextBlock DockPanel.Dock="Top" Classes="heading" Text="{Binding Title}" />
+    <TextBlock DockPanel.Dock="Top" Classes="muted" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,10"
+               Text="The parts you tick join your own, for every project. Where they come with a SPICE model, or it is plain what they are, they can be simulated." />
+    <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+        <Button Name="CancelButton" Content="Cancel" IsCancel="True" />
+        <Button Name="AddButton" Classes="accent" Content="{Binding AddText}" IsDefault="True" IsEnabled="{Binding CanAdd}" />
+      </StackPanel>
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <Button Content="Tick all shown" Command="{Binding TickShownCommand}" CommandParameter="{x:True}" />
+        <Button Content="Untick all shown" Command="{Binding TickShownCommand}" CommandParameter="{x:False}" />
+      </StackPanel>
+    </DockPanel>
+    <Border DockPanel.Dock="Bottom" IsVisible="{Binding HasNotes}" Margin="0,10,0,0" Padding="8,6" CornerRadius="4" BorderThickness="1" BorderBrush="{DynamicResource Border}">
+      <ScrollViewer MaxHeight="80">
+        <TextBlock Name="Notes" Classes="muted" FontSize="12" TextWrapping="Wrap" Text="{Binding Notes}" />
+      </ScrollViewer>
+    </Border>
+    <TextBox DockPanel.Dock="Top" Name="ImportSearch" Text="{Binding Search}" PlaceholderText="Search" Margin="0,0,0,6" />
+    <ListBox Name="ImportList" ItemsSource="{Binding Shown}" Background="Transparent">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="sch:ImportItem">
+          <Grid ColumnDefinitions="32,52,*,Auto" Background="Transparent" ToolTip.Tip="{Binding Part.Description}">
+            <CheckBox IsChecked="{Binding IsTicked}" MinWidth="0" />
+            <sch:SymbolPreview Grid.Column="1" Part="{Binding Part}" Width="44" Height="34" />
+            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="8,0">
+              <TextBlock Text="{Binding Part.Name}" />
+              <TextBlock Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis" Text="{Binding Detail}" />
+            </StackPanel>
+            <TextBlock Grid.Column="3" Classes="muted" FontSize="11" VerticalAlignment="Center" Text="{Binding Simulated}" />
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</Window>

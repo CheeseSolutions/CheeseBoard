@@ -80,7 +80,15 @@ Project
   pots, jacks, tube sockets (noval/octal), transformers, headers and terminals. Data parts are JSON that names a
   generator plus parameters, or gives explicit geometry.
 - Three sources: built in, user library (`AppPaths` data folder), and embedded in the project. The project copy
-  always wins, so a file opens identically everywhere.
+  wins, so a file opens identically everywhere. Placing a part again takes over a newer copy from the user library,
+  unless its pins moved: then the newer one joins beside it (`id~2`), so no wire comes off.
+- **Imports** (`Formats/PartImport`): KiCad symbols (`KiCadLibrary`: units side by side, derived symbols, what it is
+  electrically told from designator and pin names), KiCad footprints, and SPICE models (`SpiceLibrary`: a part per
+  `.model` and `.subckt`, carrying its text in `SpiceModel.Model`; op-amps told by their nodes, anything else a box).
+  An imported footprint is an id that holds all of it (`CustomFootprint`), so it needs no store of its own: leads that
+  miss the 2.54 mm grid go to the nearest free holes, a row closer than the grid is spread to a hole each.
+- The **user library** is `library.json` in the data folder (`UserLibraryFile`): read again before every change, so two
+  windows do not undo each other's; a damaged one is set aside, never overwritten.
 - **Real-world parts** carry a SPICE model (2N3904, BC549, J201, 2N5457, TL072, 12AX7, EL84, ...). **Ideal parts**
   carry an ideal model. One symbol can offer both ("ideal op-amp" or "TL072").
 

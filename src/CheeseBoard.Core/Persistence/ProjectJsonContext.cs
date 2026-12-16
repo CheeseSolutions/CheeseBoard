@@ -25,6 +25,7 @@ internal sealed record Manifest(string Format, int Version, string App, string N
     RespectRequiredConstructorParameters = true,
     Converters = [typeof(PointConverter), typeof(RectConverter), typeof(ComponentIdConverter), typeof(ElementIdConverter)])]
 [JsonSerializable(typeof(Manifest))]
+[JsonSerializable(typeof(UserLibrary))]
 [JsonSerializable(typeof(Editing.ClipboardData))]
 [JsonSerializable(typeof(Schematic))]
 [JsonSerializable(typeof(ImmutableArray<Part>))]

@@ -1,0 +1,26 @@
+* Models for the tests, written for them
+.MODEL MYNPN NPN(IS=10f BF=250  ; a comment
++ VAF=80 CJC=4p)
+.model 2NTEST PNP (IS=10f BF=150)
+.model JT NJF(VTO=-1.5 BETA=1.2m RD=10 RS=12 LAMBDA=2m)
+.model DX D(IS=1f)
+.model SW1 SW(RON=1)
+.SUBCKT AMPA 1 2 3 4 5 PARAMS: GAIN=100k
+E1 6 0 1 2 100k
+R1 6 5 100
+D1 5 3 DX
+D2 4 5 DX
+R2 3 4 10k
+.ENDS AMPA
+.subckt AMPB IN+ IN- VCC VEE OUT
+E1 6 0 IN+ IN- 100k
+R1 6 OUT 100
+D1 OUT VCC DX
+D2 VEE OUT DX
+R2 VCC VEE 10k
+.ends
+.subckt BOX in out com extra
+R1 in out 1k
+R2 out com 1k
+R3 extra com 1k
+.ends BOX

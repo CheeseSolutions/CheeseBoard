@@ -17,6 +17,80 @@ public sealed class RenderTests : IDisposable
 
     public void Dispose() => Directory.Delete(_home, recursive: true);
 
+    private static string LibraryFile(string name) => Path.Combine(Repo(), "tests", "CheeseBoard.Formats.Tests", "Libraries", name);
+
+    private static string Repo()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!Directory.Exists(Path.Combine(dir.FullName, "samples"))) dir = dir.Parent ?? throw new DirectoryNotFoundException("samples/ not found above the test folder");
+        return dir.FullName;
+    }
+
+    /// <summary>Importing: the choice of parts, then the imported ones in the panel and on the drawing.</summary>
+    [AvaloniaTheory]
+    [InlineData("Dark")]
+    [InlineData("Light")]
+    public async Task Importing_parts(string theme)
+    {
+        var paths = new AppPaths(Path.Combine(_home, "config"), Path.Combine(_home, "data"), Path.Combine(_home, "cache"), Path.Combine(_home, "logs"));
+        using var app = AppMain.Start(paths, new NoUpdateService());
+        var viewModel = new MainViewModel(app, ((App)Application.Current!).Themes) { SelectedTheme = theme };
+        // Real libraries for a look, if there are any: CHEESEBOARD_IMPORT is a folder with them.
+        IReadOnlyList<string> files = Environment.GetEnvironmentVariable("CHEESEBOARD_IMPORT") is { Length: > 0 } folder
+            ? Directory.GetFiles(folder) : [LibraryFile("Test.kicad_sym"), LibraryFile("TO-TEST.kicad_mod"), LibraryFile("models.lib")];
+        var library = viewModel.Document.Library;
+        var window = new MainWindow(app, viewModel) { Width = 1280, Height = 800 };
+        window.Show();
+        library.PickImportPaths = () => Task.FromResult(files);
+        library.ChooseParts = import =>
+        {
+            var choice = new ImportViewModel(import);
+            var dialog = new ImportDialog(choice);
+            dialog.Show();
+            if (choice.Ticked.Count == 0)
+            {
+                foreach (var item in choice.Shown.Where((_, i) => i % 97 == 0)) item.IsTicked = true;
+            }
+            Keep(dialog, $"import-dialog-{theme.ToLowerInvariant()}");
+            dialog.Close();
+            return Task.FromResult<IReadOnlyList<CheeseBoard.Core.Library.Part>?>(choice.Ticked);
+        };
+        await library.ImportCommand.ExecuteAsync(null);
+        Assert.NotEmpty(library.Mine.Parts);
+        Assert.Equal("My parts", library.Source);
+        Assert.Equal(library.Mine.Parts, library.Parts);
+
+        viewModel.LibraryOpen = true;
+        var (x, y) = (0L, 0L);
+        foreach (var part in library.Mine.Parts.Take(12))
+        {
+            viewModel.Document.Editor.BeginPlace(part);
+            viewModel.Document.Editor.PointerPressed(new(x * 40 * Core.Geometry.Units.SchematicGrid, y * 26 * Core.Geometry.Units.SchematicGrid), 1000, EditorModifiers.None);
+            if (++x == 4) (x, y) = (0, y + 1);
+        }
+        viewModel.Document.Editor.SelectTool(SchematicTool.Select);
+        window.FindControl<SchematicCanvas>("Canvas")!.ZoomToFit();
+        Keep(window, $"import-placed-{theme.ToLowerInvariant()}");
+
+        // Another start finds them again.
+        using var again = AppMain.Start(paths, new NoUpdateService());
+        Assert.Equal(library.Mine.Parts.Select(p => p.Id), new MainViewModel(again, ((App)Application.Current!).Themes).Document.Library.Mine.Parts.Select(p => p.Id));
+        library.RemoveCommand.Execute(library.Mine.Parts[0]);
+        Assert.Equal(library.Mine.Parts.Length, library.Parts.Count);
+        window.Close();
+    }
+
+    private static void Keep(Window window, string name)
+    {
+        Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+        var frame = window.CaptureRenderedFrame();
+        Assert.NotNull(frame);
+        if (Environment.GetEnvironmentVariable("CHEESEBOARD_SNAPSHOTS") is not { Length: > 0 } dir) return;
+        Directory.CreateDirectory(dir);
+        using var png = File.Create(Path.Combine(dir, name + ".png"));
+        frame.Save(png, new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+    }
+
     [AvaloniaTheory]
     [InlineData("class-a", "Dark")]
     [InlineData("class-a", "Light")]

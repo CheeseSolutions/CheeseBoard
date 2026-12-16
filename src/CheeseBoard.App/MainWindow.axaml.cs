@@ -206,6 +206,17 @@ public sealed partial class MainWindow : Window
             });
             return file?.TryGetLocalPath();
         };
+        document.Library.PickImportPaths = async () =>
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Import parts",
+                AllowMultiple = true,
+                FileTypeFilter = [new FilePickerFileType("KiCad and SPICE libraries") { Patterns = [.. Formats.PartImport.Patterns, .. Formats.PartImport.Patterns.Select(p => p.ToUpperInvariant())] }, FilePickerFileTypes.All],
+            });
+            return [.. files.Select(f => f.TryGetLocalPath()).OfType<string>()];
+        };
+        document.Library.ChooseParts = import => ImportDialog.AskAsync(this, import);
         document.Listen.PickInputPath = async () =>
         {
             var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -258,6 +269,7 @@ public sealed partial class MainWindow : Window
         {
             if (e.PropertyName == nameof(document.Message)) viewModel.Notify(document.Message ?? "");
         };
+        if (document.Message is { } early) viewModel.Notify(early);
         LabelMore.Flyout = NameFlyout("Label name", document.LabelPresets, document.NetLabelCommand, "Other name");
         SupplyMore.Flyout = NameFlyout("Supply net (its voltage)", document.SupplyPresets, document.SupplyCommand, "Other, e.g. +15V");
         var examples = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };

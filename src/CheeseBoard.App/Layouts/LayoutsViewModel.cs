@@ -370,6 +370,9 @@ public sealed partial class LayoutsViewModel : ObservableObject
 
     public string SelectedPartTitle => Editor?.SelectedPart is { } p ? $"{p.Component.Designator}  {p.Component.Value}  ({p.Part.Name})" : "";
 
+    /// <summary>The footprints the user imported (ids).</summary>
+    internal Func<IEnumerable<string>> MyFootprints { get; set; } = () => [];
+
     /// <summary>The footprints the selected part can have: those with a pad for every pin, the default first.</summary>
     public IReadOnlyList<FootprintChoice> FootprintChoices
     {
@@ -378,7 +381,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
             if (Editor?.SelectedPart is not { } selected) return [];
             var fallback = Footprints.Find(Footprints.DefaultFor(selected.Part, selected.Component));
             var choices = new List<FootprintChoice> { new(null, $"Default: {fallback?.Name ?? "none"}") };
-            foreach (var f in Footprints.Presets.Where(f => selected.Part.Symbol.Pins.All(pin => f.PadsFor(pin.Number, pin.Name).Count > 0)))
+            foreach (var f in MyFootprints().Select(Footprints.Find).OfType<Footprint>().Concat(Footprints.Presets).Where(f => selected.Part.Symbol.Pins.All(pin => f.PadsFor(pin.Number, pin.Name).Count > 0)))
             {
                 choices.Add(new(f.Id, f.Name));
             }
