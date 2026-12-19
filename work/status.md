@@ -1,19 +1,15 @@
 # Status
 
-Where development stands; the plan is in `docs/milestones.md`, the design in `docs/architecture.md`.
+Where development stands; the plan CheeseBoard was built to is in [milestones.md](milestones.md), the design in
+`docs/architecture.md`.
 
-## Pick up here (2026-12-16)
-**All milestones, M0 to M11 (with M4.5), are built.** The user asked (2026-12-15) for all the remaining milestones to be worked through
-without them, app features first (no releases or infrastructure), as stacked pull requests with screenshots; they test
-afterwards. Order taken: M4.5, simplified STEP (M7), audio in and analyses (M10), M6, M5, M8, M9, M11. All of it is merged (#36 to #49).
-For the user to decide: the licence of the scripting API (architecture, Scripting); no ngspice engine (M10). Open:
-1. **User testing feedback.** Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab (layout,
-   Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D model); SIMULATE > Run (F5) on the schematic.
-   Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
-   leads; deleting a layout (ribbon and tab menu, confirmed); board size spinners and LAYOUT > Crop; the polish
-   pass (below).
-2. **First preview release:** dispatch `release.yml` (it opens a "Release vX.Y.Z" PR from `changes/unreleased`);
-   both the dispatch and the merge need the user's approval.
+## Pick up here (2026-12-19)
+**All milestones, M0 to M11 (with M4.5), are built and merged.** Now: the first release, v0.1.0. Its checklist is
+`work/migrations/cheeseboard.md` in CheeseHub.
+1. **User testing** of a nightly build. Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab
+   (Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D model); SIMULATE > Run (F5) on the schematic.
+2. **For the user to decide:** the licence of the scripting API (architecture, Scripting); that there is no ngspice engine
+   (M10); where the transistor, JFET and diode parameters in `SpiceModels.cs` come from ("manufacturer-style").
 3. **Leftovers** (open boxes below): the canvas speed spike; OpenGL 3D, only if the software view gets too slow.
 
 **Hobbyist test pass (2026-12-16, branch `hobbyist-testing`):** circuits drawn, simulated and laid out in the running app;

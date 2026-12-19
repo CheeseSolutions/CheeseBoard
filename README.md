@@ -17,36 +17,30 @@ CheeseBoard takes a home electronics project from idea to finished board: draw t
 interactive simulation, then lay it out on a breadboard, perfboard, stripboard or PCB, and export a 3D model for the
 enclosure. It aims to be visual and approachable, and to use standard open formats.
 
-Early development, before the first release. Built so far:
-
 ## Features
-- **Your own parts**: import KiCad symbols and footprints and SPICE models; they work in every project.
-- **Circuits from elsewhere**: open an LTspice schematic (`.asc`) as it was drawn, or a KiCad netlist (`.net`), which
-  gets a schematic drawn for it. Redraw does the same to your own.
-- **Snippets**: keep a piece of a circuit, with its piece of finished board, and put it into the next one. A few common
-  stages are there from the start.
-- **Scripts** in C#: macros over the open circuit, and parts described by code, down to what they do while simulating
-  (an LFO, a delay line); see `docs/scripting.md`
-- **Schematic editor**: parts library (passives, diodes, BJTs, JFETs, MOSFETs, op-amps, triodes and pentodes,
-  sources, switches, jacks), wires, net labels, supply rails, copy and paste, undo, autosave and recovery
-- **Live simulation** (SpiceSharp): voltage colours and moving current dots on the wires, readouts on hover, pots and
-  switches you operate on the drawing, a signal generator, and a scope with a lane per probed net; listen to any net or save it as a WAV,
-  with a recording of yours through the circuit
+- **Schematic editor**: passives, diodes, transistors, op-amps, tubes, regulators, pots, switches, jacks and more; wires,
+  labels and supplies; copy and paste, undo, autosave and recovery
+- **Live simulation**: voltage colours and moving current dots on the wires, pots and switches you operate on the
+  drawing, a signal generator, and a scope with a lane per probed net
+- **Listen** to any net or save it as a WAV, with a recording of yours played through the circuit
 - **Analyses**: frequency response with families of curves, DC sweeps, and the voltages, currents and heat at rest
-- **Checks**: an electrical rules check on the schematic and a design rules check on each board, marked on the
-  drawing
-- **Perfboard layouts** (several per schematic): a tray of parts, drag and rotate, bare wire and jumpers, a mirrored
-  solder-side view, realistic footprints with colour bands, and Quick place, Autoroute and Auto layout
-- **Stripboard layouts**: copper strips with track cuts and wire links, placed and routed automatically too
-- **Breadboard layouts**: rails, ICs over the gap and wires coloured by net, with a printable list of the wires
-- **PCB layouts**: tracks and vias on one or two copper layers, a ground fill, clearance checks, an autorouter, and
-  Gerber and drill files for a board house
-- **Output**: SPICE and KiCad netlists, a bill of materials, a printable build sheet (both sides at actual size), and
-  the board in 3D, viewed in the app or exported as glTF, STL, 3MF or STEP (for enclosure design in CheeseCAD)
-- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, response, rest, listen, board, export --3d, gerber, dsn, ses, import, parts, script, part. It comes with every package
-  ([where to find it](docs/command-line.md))
-- Sample circuits: a starter, class-A transistor and tube stages, and a JFET/BJT vibrato, each with a finished board
-
+- **Boards**, several per schematic: perfboard, stripboard with track cuts, breadboard, and PCB with one or two copper
+  layers. Quick place, Autoroute and Auto layout work on all of them, or place and wire by hand
+- **Checks**: electrical rules on the schematic and design rules on each board, marked on the drawing
+- **3D view** of the board, with export as STEP (for designing an enclosure in CheeseCAD), glTF, STL and 3MF
+- **Output**: a printable build sheet with both sides at actual size, a bill of materials, Gerber and drill files for a
+  board house, and SPICE and KiCad netlists
+- **Circuits from elsewhere**: open an LTspice schematic (`.asc`) as it was drawn, or a KiCad netlist (`.net`), which
+  gets a schematic drawn for it
+- **Your own parts**: import KiCad symbols and footprints and SPICE models; they work in every project
+- **Snippets**: keep a piece of a circuit with its finished piece of board, and put it into the next project. Six common
+  stages are there from the start
+- **Scripts** in C#: macros over the open circuit, and parts described by code, down to what they do while simulating
+  ([docs/scripting.md](docs/scripting.md))
+- **Command line**: `cheeseboard-cli` checks, simulates and exports projects without the app, and comes with every
+  package ([docs/command-line.md](docs/command-line.md))
+- **Examples** to start from: a first circuit, transistor and tube amplifier stages, a vibrato and a tremolo, each with a
+  finished board
 
 ## Screenshots
 | Dark | Light |
@@ -68,17 +62,16 @@ through the package manager. Nightly builds: install one from the releases page;
 "Nightly builds" setting).
 
 ## Development
-Prerequisites: the .NET 11 SDK (`global.json`: 11.0.100 or a later feature band) on Linux, Windows or macOS.
-Packaging on Linux also needs `squashfs-tools` (AppImage) and nfpm or podman/docker (.deb, .rpm).
+You need the .NET 11 SDK on Linux, Windows or macOS.
 
 ```sh
 dotnet build
 dotnet test
 dotnet run --project src/CheeseBoard.App
-dotnet tool restore                                # once: the cheese tool and vpk
-dotnet cheese publish -r linux-x64                 # self-contained publish + the size budget in cheese.json
-dotnet cheese package -r linux-x64 --version 0.1.0 # every package format of the RID, on its own OS
 ```
+
+[docs/development.md](docs/development.md) has the prerequisites per OS, packaging and the environment variables,
+[docs/testing.md](docs/testing.md) the test suites, and [docs/architecture.md](docs/architecture.md) the design.
 
 ## Contributing
 PRs welcome. Sign off commits (`git commit -s`, DCO) and add a changelog fragment (`changes/unreleased/`). See

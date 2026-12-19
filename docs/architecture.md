@@ -1,9 +1,9 @@
 # Architecture
 
 CheeseBoard is a hobbyist electronics CAD: one schematic, several physical layouts (perfboard, stripboard, breadboard,
-PCB), live simulation, checks and a 3D view. This page is the agreed design (2026-12-13); milestones are in
-[milestones.md](milestones.md), file formats in [formats.md](formats.md). Progress is tracked in `work/status.md`;
-update this page when the code diverges from it.
+PCB), live simulation, checks and a 3D view. This page is the design and the reasons behind it; file formats are in
+[formats.md](formats.md), what is still open in `work/status.md`. Update it together with the code. M0 to M11 are the
+milestones CheeseBoard was built in (`work/milestones.md`).
 
 ## Principles
 - **Domain first.** Everything except drawing lives in headless projects that the CLI and tests drive.
@@ -24,11 +24,11 @@ CheeseBoard.Cli ───┤──► CheeseBoard.Formats ─────► Che
 | Project | Contents | Dependencies |
 |---|---|---|
 | `CheeseBoard.Core` | Document model, edits and history, library and part definitions, connectivity and netlist derivation, schematic ↔ layout sync, checks (ERC/DRC), layout kinds, placers and routers, 3D model generation (meshes), the native file format | none beyond the BCL |
-| `CheeseBoard.Formats` | Importers and exporters behind `IImporter`/`IExporter`: SPICE netlist, KiCad netlist, glTF/STL/3MF/STEP, BOM, printable layout (SVG/PDF); later Gerber, KiCad libraries, LTspice, DIYLC, Falstad | Core |
+| `CheeseBoard.Formats` | Importers and exporters: SPICE, KiCad netlists and libraries, LTspice schematics, glTF/STL/3MF/STEP, BOM, printable layout (SVG), Gerber and Excellon, Specctra | Core |
 | `CheeseBoard.Simulation` | The simulator: the schematic compiled through the SPICE export into SpiceSharp (`CircuitSimulation`), the live simulation loop, probes and scopes | Core, Formats (its SPICE netlist and models), SpiceSharp, SpiceSharpBehavioral and SpiceSharp-Parser (all MIT) |
 | `CheeseBoard.Scripting` | The Roslyn host and what scripts see: macros, parts made and programmed by scripts; trust; examples | Core, Formats, Simulation, Roslyn |
 | `CheeseBoard.App` | Avalonia UI: shell, canvas framework, schematic and layout editors, simulation overlays, 3D view | everything above |
-| `CheeseBoard.Cli` | `cheeseboard-cli check / netlist / export / simulate` over the same API (also the end-to-end test of the goal); published and packaged with the app ([command-line.md](command-line.md)) | Core, Formats, Simulation |
+| `CheeseBoard.Cli` | `cheeseboard-cli`: the same API without a window; published and packaged with the app ([command-line.md](command-line.md)) | Core, Formats, Simulation, Scripting |
 
 Each project with logic gets a test project (`tests/`). Dependencies point inward; the Core never knows about the
 UI or a file format other than its own.
@@ -44,18 +44,16 @@ UI or a file format other than its own.
 ```
 Project
 ├── Library            embedded copies of every part used (self-contained file)
-├── Schematic          single sheet now; hierarchical sheets later
-│   ├── Components     Id (GUID), PartRef, Designator, Values, Position, Rotation, Mirror
-│   ├── Wires, Junctions, NetLabels, PowerSymbols, Texts
+├── Schematic          one sheet
+│   ├── Components     Id (GUID), part, designator, value, placement (position, rotation, mirror), properties
+│   ├── Wires, Labels, Ports (supplies and ground)
 │   └── (Nets)         derived, never stored
-├── Layouts[]          Id, Name, Kind (Perfboard | Stripboard | Breadboard | Pcb), BoardSpec
-│   ├── Placements     ComponentId → footprint variant, position, rotation, side, locked
-│   ├── Connections    kind-specific: traces, solder bridges, jumpers, track cuts, wire links, pcb tracks/vias
-│   └── Annotations    texts, dimensions
-└── SimulationSetup    probes, scopes, interactive controls (switch states, pot positions), sources
+└── Layouts[]          Id, Name, Kind (Perfboard | Stripboard | Breadboard | Pcb), BoardSpec, PCB rules
+    ├── Parts          ComponentId → footprint, placement or tray, locked
+    └── Wires          traces, jumpers and links, track cuts, PCB tracks and vias, screw holes
 ```
 - **Immutable records** with immutable collections (structural sharing), as in PerfCad. An edit is a pure function
-  `Project → Project`, described by an `IEdit` with a name for the undo menu. `History` keeps the snapshots and merges
+  `Project → Project`, an `Edit` with a name for the undo menu. `History` keeps the snapshots and merges
   drags into one step.
 - **Stable IDs everywhere.** Layouts and simulation refer to `ComponentId` and `PinRef(ComponentId, PinNumber)`,
   never to designators. Designators are annotation, and renaming R3 breaks nothing.
@@ -63,13 +61,11 @@ Project
   immutable, the cache key is the snapshot reference.
 
 ## Schematic ↔ layout sync
-- After every schematic edit, each layout computes a `SchematicDiff`: components added, removed, part or footprint
-  changed, and pins re-netted.
-- Rules: added parts go to the layout's "unplaced" tray. Removed parts leave the board, and their now-dangling wires
-  are flagged, not deleted. Re-netted pins make the affected connections show up as errors in the layout's DRC
-  and ratsnest.
-- Layouts never change the schematic. Pin and gate swaps and back-annotation (designator renumbering by board
-  position) are explicit commands.
+- Nothing is copied over and nothing is synchronised: `BoardAnalysis` compares each layout with the schematic's
+  components and nets after every edit.
+- A component the layout has no place for is in its tray. A removed part leaves the board; its wires stay, to be reused
+  or deleted. Pins on other nets than before show up as errors in the checks and in the ratsnest.
+- Layouts never change the schematic.
 
 ## Library and parts
 - A **part** = metadata (name, category, keywords), parameters (value with E-series and tolerance, power rating,
@@ -123,8 +119,8 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   footprints for a layout kind come with layouts (M3).
 - **Layout DRC (M3):** unrouted nets, shorts, hole conflicts, overlapping parts, off-board parts, lead-span
   violations, and the layout's netlist differing from the schematic.
-- **Simulation sanity (M2):** nodes with no DC path to ground, a voltage-source loop, overdriven parts (power
-  dissipation against the rating, shown live).
+- Not made: simulation checks (no DC path to ground, a loop of voltage sources, a part over its power rating). The
+  analysis at rest lists each part's heat.
 
 ## Simulation
 - `CircuitSimulation` compiles a project through the **SPICE export** (`SpiceNetlistExporter.Write` with an endless
@@ -181,13 +177,13 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
   signal's range (2.4 %, 26 µV, on a net that hardly moves), responses within 0.001 dB. So there is no ngspice engine: it
   would be a native library for the same answers. Stored waveforms (`tests/CheeseBoard.Simulation.Tests/References`)
   guard against regressions.
-- **Risk:** SpiceSharp's transient analysis expects a fixed stop time, so an endless, interruptible, parameter-changing
-  loop has to be proven first (spike in M0). The fallback is our own stepping loop over SpiceSharp's device
-  behaviours.
+- **Endless runs:** SpiceSharp's transient analysis is made for a fixed stop time. Ours is far away, and the loop pulls the
+  analysis' steps one by one: not pulling is a pause, and parameters change between two steps. If it ever proves too slow
+  for larger circuits, the fallback is a stepping loop of our own over SpiceSharp's device behaviours.
 
 ## Layout kinds
-`ILayoutKind` defines a board's spec (grid or free), connection types, rules (DRC), the placer and router it offers,
-its renderer, and its 3D construction.
+A board's `LayoutKind` decides its grid, what it joins by itself, the wires it takes, and the router it gets. The placers,
+the checks, the canvas, the 3D model and the build sheet are shared.
 - **Model (`Core/Layouts`):** `Project.Layouts` holds any number of `Layout`s (id, name, kind, `BoardSpec`), each with
   `LayoutPart`s (component id, footprint id or null for the default, placement or null for the tray, locked) and
   `BoardWire`s (`Trace`: bare wire along straight/45° segments, soldered at every hole; `Jumper`: insulated, connects
@@ -333,8 +329,8 @@ Compiled bindings and source-generated JSON stay the rule.
 - **PerfCad** (the author's earlier perfboard CAD) is the source of the ported domain pieces (geometry, connectivity,
   footprint generators, netlist I/O, router, auto layout); its UI is not reused.
 
-## Defaults agreed with the plan
-- A single schematic sheet until after the maturity goal; hierarchical sheets later.
-- Documents as tabs with dockable panels (a docking library such as Dock.Avalonia is evaluated in M1).
-- Built-in parts are generated in code; no KiCad libraries ship (until M6 import, which avoids CC-BY-SA notices).
-- Sample projects for the three goal circuits live in `samples/` and double as end-to-end tests.
+## Defaults
+- A single schematic sheet; hierarchical sheets may come later.
+- Documents as tabs, with panels in fixed places: no docking library.
+- Built-in parts are generated in code; no KiCad libraries ship, users import their own (no CC-BY-SA notices needed).
+- The sample projects in `samples/` double as end-to-end tests.

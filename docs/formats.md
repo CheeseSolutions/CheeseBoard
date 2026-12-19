@@ -1,8 +1,9 @@
 # Formats
 
-What CheeseBoard reads and writes, and when. I = import, E = export. Status: *planned* until the milestone lands.
+What CheeseBoard reads and writes, and what was considered. I = import, E = export. "Done" in the last column: it is built
+(M0 to M11 are the milestones it came with).
 
-| Format | I/E | Why | When |
+| Format | I/E | Why | State |
 |---|---|---|---|
 | Native `.cheeseboard` (zip+JSON) | I/E | The project file | M0 (done) |
 | **SPICE netlist** (`.cir`/`.net`) | E (I later) | "Standard netlist" #1: simulators, verification | M1 (E done) |
@@ -21,7 +22,7 @@ What CheeseBoard reads and writes, and when. I = import, E = export. Status: *pl
 | Falstad circuit text | I/E | Share with and import from CircuitJS; it's small and fun | Later (optional) |
 | LTspice `.asc` (and `.asy` beside it) | I | Forum circuits for pedals and amps | done (M6) |
 | DIYLC `.diy` | I | Community perfboard/stripboard layouts | Later (optional) |
-| VRML `.wrl` / glTF component models | I | 3D models for parts (KiCad ships WRL+STEP; reading STEP needs a kernel, so meshes only) | M6 |
+| VRML `.wrl` / glTF component models | I | 3D models for parts (KiCad ships WRL+STEP; reading STEP needs a kernel, so meshes only) | not made: imported parts are plain boxes in 3D |
 | EDIF, Protel netlist, IPC-2581, ODB++ | — | Later or never; Protel is cheap, since PerfCad has it | — |
 
 **For the maturity goal (M0–M4):** native, SPICE netlist E, KiCad netlist I/E, BOM, printable layout, glTF/STL/3MF
@@ -37,7 +38,7 @@ CheeseCAD is done too (M7). KiCad schematic and PCB files are not planned (user 
   zeners from their value (`5V1`), Koren tubes (12AX7/AT7/AU7, EL84, 6V6) and a generic op-amp. Model names that
   start with a digit get the device letter (`Q2N3904`), as vendor libraries do. Unknown parts get a generic model
   and a warning.
-- Tests run every sample's netlist in SpiceSharp (SpiceSharp-Parser, test-only) and check the operating points.
+- Tests run every sample's netlist in SpiceSharp (SpiceSharp-Parser) and check the operating points.
   Expressions avoid dividing by a voltage (SpiceSharpBehavioral 3.2's derivative bug).
 
 ## Licensing of third-party parts
