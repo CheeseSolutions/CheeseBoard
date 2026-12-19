@@ -14,7 +14,8 @@ public sealed class LayoutEditorTests
 
     public LayoutEditorTests()
     {
-        _layouts = new LayoutsViewModel(_schematic);
+        // A search only ends when a test stops it: next to the script tests, a test may get no thread for many seconds.
+        _layouts = new LayoutsViewModel(_schematic) { AutoLayoutTime = TimeSpan.FromHours(1) };
         _layouts.AddLayout();
     }
 
@@ -67,7 +68,7 @@ public sealed class LayoutEditorTests
     {
         var running = _layouts.AutoLayoutAsync();
         _layouts.BoardColumns = 41;
-        await running.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
+        await running.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
         Assert.Contains("the project changed", _layouts.AutoStatus, StringComparison.Ordinal);
         Assert.Empty(Layout.Wires);
         Assert.Equal(41, Layout.Board.Columns);
