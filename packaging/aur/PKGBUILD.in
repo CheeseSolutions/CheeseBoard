@@ -22,5 +22,6 @@ package() {
   install -d "$pkgdir/usr/lib/cheeseboard" "$pkgdir/usr/bin"
   cp -a lib/. "$pkgdir/usr/lib/cheeseboard/"
   ln -s /usr/lib/cheeseboard/CheeseBoard "$pkgdir/usr/bin/cheeseboard"
+  ln -s /usr/lib/cheeseboard/cheeseboard-cli "$pkgdir/usr/bin/cheeseboard-cli"
   cp -a share/. "$pkgdir/usr/share/"
 }

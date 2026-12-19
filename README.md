@@ -43,7 +43,8 @@ Early development, before the first release. Built so far:
   Gerber and drill files for a board house
 - **Output**: SPICE and KiCad netlists, a bill of materials, a printable build sheet (both sides at actual size), and
   the board in 3D, viewed in the app or exported as glTF, STL, 3MF or STEP (for enclosure design in CheeseCAD)
-- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, response, rest, listen, board, export --3d, gerber, dsn, ses, import, parts, script, part
+- **Command line** (`cheeseboard-cli`): info, nets, check, drc, netlist, bom, simulate, response, rest, listen, board, export --3d, gerber, dsn, ses, import, parts, script, part. It comes with every package
+  ([where to find it](docs/command-line.md))
 - Sample circuits: a starter, class-A transistor and tube stages, and a JFET/BJT vibrato, each with a finished board
 
 

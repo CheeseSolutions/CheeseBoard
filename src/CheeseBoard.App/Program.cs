@@ -13,6 +13,8 @@ internal static class Program
         // VelopackApp.Build().Run() and refuses a JIT build without it (AOT apps are not checked).
         Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
 
+        if (CliLauncher.IsCall(args)) return CliLauncher.Run(args, AppContext.BaseDirectory);
+
         using var services = AppMain.Start(AppPaths.For(CheeseApp.Name));
         App.Services = services;
         App.FileToOpen = args.FirstOrDefault(a => !a.StartsWith('-') && File.Exists(a)) is { } file ? Path.GetFullPath(file) : null;

@@ -24,6 +24,7 @@ modules:
       - mkdir -p /app/lib/cheeseboard /app/bin
       - cp -a lib/. /app/lib/cheeseboard/
       - ln -s /app/lib/cheeseboard/CheeseBoard /app/bin/cheeseboard
+      - ln -s /app/lib/cheeseboard/cheeseboard-cli /app/bin/cheeseboard-cli
       - cp -a share/. /app/share/
     sources:
       - type: archive
