@@ -185,9 +185,10 @@ public static class AutoLayout
         void WorkAside(int worker)
         {
             var thread = Thread.CurrentThread;
-            thread.Priority = ThreadPriority.BelowNormal;
-            // Told to stop, it has to run to notice: on a busy Windows a low priority waits seconds for its turn.
+            // Told to stop, it has to run to notice: on a busy Windows a low priority waits about 4 s for its turn. Set up
+            // before it slows down, for the same reason.
             using var hurry = cancellationToken.Register(() => thread.Priority = ThreadPriority.Normal);
+            if (!cancellationToken.IsCancellationRequested) thread.Priority = ThreadPriority.BelowNormal;
             Work(worker);
         }
 
