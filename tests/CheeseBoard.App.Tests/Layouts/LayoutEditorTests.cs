@@ -65,10 +65,13 @@ public sealed class LayoutEditorTests
     [Fact]
     public async Task Auto_layout_stops_when_the_project_changes()
     {
-        var running = _layouts.AutoLayoutAsync();
-        _layouts.BoardColumns = 41;
-        await running.WaitAsync(TimeSpan.FromSeconds(8), TestContext.Current.CancellationToken);
-        Assert.Contains("the project changed", _layouts.AutoStatus, StringComparison.Ordinal);
+        // It would search for an hour. The wait is long too: next to the script tests this one may get no thread for seconds.
+        var layouts = new LayoutsViewModel(_schematic) { AutoLayoutTime = TimeSpan.FromHours(1) };
+        layouts.Selected = layouts.Views[^1];
+        var running = layouts.AutoLayoutAsync();
+        layouts.BoardColumns = 41;
+        await running.WaitAsync(TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
+        Assert.Contains("the project changed", layouts.AutoStatus, StringComparison.Ordinal);
         Assert.Empty(Layout.Wires);
         Assert.Equal(41, Layout.Board.Columns);
     }
