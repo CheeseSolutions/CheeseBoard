@@ -23,5 +23,8 @@ jobs:
       # One test project of tests/ per line, with the fewest tests it may run (app-ci.yml): raise the minimums as the
       # suites grow.
       test-suites: |
-        CheeseBoard.Core.Tests 1
-        CheeseBoard.App.Tests 1
+        CheeseBoard.Core.Tests 570
+        CheeseBoard.App.Tests 135
+        CheeseBoard.Formats.Tests 95
+        CheeseBoard.Scripting.Tests 42
+        CheeseBoard.Simulation.Tests 70
