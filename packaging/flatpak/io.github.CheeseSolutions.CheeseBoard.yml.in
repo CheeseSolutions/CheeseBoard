@@ -15,6 +15,11 @@ finish-args:
   # instead (CheeseHub packaging-distribution.md).
   - --socket=x11
   - --device=dri
+  # Listen plays through the runtime's paplay.
+  - --socket=pulseaudio
+  # Projects, exports and imports live wherever the user keeps them. The file dialog alone would hand over single files:
+  # LTspice schematics need the symbol files beside them, and recent files must open again later.
+  - --filesystem=home
   # The update notice reads the latest release from GitHub.
   - --share=network
 modules:
