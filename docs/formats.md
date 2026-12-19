@@ -37,7 +37,7 @@ CheeseCAD is done too (M7). KiCad schematic and PCB files are not planned (user 
 - Models ship in `CheeseBoard.Formats` (`SpiceModels`): common BJTs, JFETs, MOSFETs and diodes, LEDs by colour,
   zeners from their value (`5V1`), Koren tubes (12AX7/AT7/AU7, EL84, 6V6) and a generic op-amp. Model names that
   start with a digit get the device letter (`Q2N3904`), as vendor libraries do. Unknown parts get a generic model
-  and a warning.
+  and a warning. What each model is fitted to: [models.md](models.md).
 - Tests run every sample's netlist in SpiceSharp (SpiceSharp-Parser) and check the operating points.
   Expressions avoid dividing by a voltage (SpiceSharpBehavioral 3.2's derivative bug).
 
@@ -45,7 +45,8 @@ CheeseCAD is done too (M7). KiCad schematic and PCB files are not planned (user 
 - KiCad libraries: CC-BY-SA 4.0 with a design exception. Redistributing converted parts inside a GPL-3.0 app is
   workable (CC-BY-SA 4.0 is one-way compatible with GPLv3), but needs attribution in THIRD-PARTY-NOTICES. The
   alternative is import on demand from the user's KiCad install, which avoids shipping them.
-- Vendor SPICE models often have their own terms. Ship only the ones that allow it; let users import the rest.
+- Vendor SPICE models often have their own terms. We ship none: ours are fitted to datasheets ([models.md](models.md)),
+  and users import the rest.
 - SpiceSharp MIT, ngspice BSD-3: both fine.
 
 ## Native file format

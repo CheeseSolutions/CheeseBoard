@@ -48,6 +48,7 @@ References: Formats → Core; Simulation → Formats; Scripting → Simulation; 
 - Opening a project runs no code: scripts from elsewhere run only after the user allowed them. Keep it that way.
 - Files people have saved must open: a change to the format needs a new version and a migration.
 - JFET models must not have `RD` or `RS`: SpiceSharp's JFET then conducts nothing, without a warning.
+- Never paste a vendor's SPICE model into the app: ours are fitted to datasheets (`docs/models.md`).
 - Read the pitfalls in `docs/testing.md` before writing a test that waits or uses the UI thread.
 - Colours come from the theme (`{DynamicResource Accent}`, `Surface`, `Text`, ...; CheeseSolutions.Avalonia), icons from
   `cs:Icons`, never hard-coded. Compiled bindings (`x:DataType`) only, and
@@ -56,6 +57,7 @@ References: Formats → Core; Simulation → Formats; Scripting → Simulation; 
 
 ## Docs
 - `docs/architecture.md`: the design and the reasons behind it. `docs/formats.md`: every format.
+  `docs/models.md`: the datasheet behind each SPICE model.
 - `docs/development.md`: prerequisites, packaging, folders, environment variables, screenshots.
 - `docs/testing.md`: the suites, their environment variables, pitfalls.
 - `docs/scripting.md`, `docs/command-line.md`: for users.

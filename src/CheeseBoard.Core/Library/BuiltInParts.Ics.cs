@@ -51,7 +51,7 @@ public static partial class BuiltInParts
                 D2 B P DBRIDGE
                 D3 N A DBRIDGE
                 D4 N B DBRIDGE
-                .model DBRIDGE D(IS=14n N=1.98 RS=0.034 BV=600 IBV=5u CJO=26p TT=5.7u)
+                .model DBRIDGE D(IS=1.74n N=1.7 RS=0.03 BV=600 IBV=5u CJO=18p VJ=0.5 M=0.37 TT=3u)
                 .ends BRIDGE
                 """),
         },

@@ -139,9 +139,9 @@ public sealed class CircuitSimulationTests
     }
 
     [Theory]
-    [InlineData("J201", 0.9e-3, false)]
-    [InlineData("2N5457", 2.1e-3, false)]
-    [InlineData("MPF102", 11.8e-3, false)]
+    [InlineData("J201", 0.6e-3, false)]
+    [InlineData("2N5457", 2.9e-3, false)]
+    [InlineData("MPF102", 6e-3, false)]
     [InlineData("J175", 36e-3, true)]
     [InlineData("NOSUCHJFET", 4e-3, false)]
     public void A_JFET_with_its_gate_at_its_source_conducts_its_IDSS(string model, double idss, bool pChannel)

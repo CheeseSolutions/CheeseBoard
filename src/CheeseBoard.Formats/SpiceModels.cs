@@ -4,38 +4,62 @@ using CheeseBoard.Core.Library;
 namespace CheeseBoard.Formats;
 
 /// <summary>
-/// The SPICE models CheeseBoard ships: common transistors, JFETs and diodes (manufacturer-style parameters), tubes as
-/// Koren behavioural models, and a generic op-amp. Expressions avoid dividing by a voltage (written as <c>a*(1/b)</c>):
-/// SpiceSharpBehavioral 3.2 differentiates such divisions wrongly. JFETs have no RD or RS: with either, SpiceSharp's JFET
-/// conducts nothing at all (an ohm does not matter beside a channel of hundreds). Names are upper case.
+/// The SPICE models CheeseBoard ships. Those of transistors, diodes, LEDs and pentodes are our own, fitted to the curves and
+/// tables of the datasheet named beside each; docs/models.md has the figures, and SpiceModelTests checks the models against
+/// them. Do not paste a vendor's model here: few may be passed on. The triodes are Norman Koren's. Expressions avoid
+/// dividing by a voltage (written as <c>a*(1/b)</c>): SpiceSharpBehavioral 3.2 differentiates such divisions wrongly. JFETs
+/// have no RD or RS: with either, SpiceSharp's JFET conducts nothing at all (an ohm does not matter beside a channel of
+/// hundreds). A MOSFET's CGSO and CGDO are per metre of its 100 µm channel: 170n is 17 pF. Names are upper case.
 /// </summary>
 internal static class SpiceModels
 {
     private static readonly Dictionary<string, string> Devices = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["2N3904"] = "NPN(IS=6.734f XTI=3 EG=1.11 VAF=74.03 BF=416.4 NE=1.259 ISE=6.734f IKF=66.78m XTB=1.5 BR=0.7371 NC=2 ISC=0 IKR=0 RC=1 CJC=3.638p MJC=0.3085 VJC=0.75 FC=0.5 CJE=4.493p MJE=0.2593 VJE=0.75 TR=239.5n TF=301.2p ITF=0.4 VTF=4 XTF=2 RB=10)",
-        ["2N3906"] = "PNP(IS=1.41f XTI=3 EG=1.11 VAF=18.7 BF=180.7 NE=1.5 ISE=0 IKF=80m XTB=1.5 BR=4.977 NC=2 ISC=0 IKR=0 RC=2.5 CJC=9.728p MJC=0.5776 VJC=0.75 FC=0.5 CJE=8.063p MJE=0.3677 VJE=0.75 TR=33.42n TF=179.3p ITF=0.4 VTF=4 XTF=6 RB=10)",
-        ["BC549C"] = "NPN(IS=7.049f BF=493 VAF=62.79 IKF=0.08 ISE=12.4f NE=1.55 BR=7.7 NR=1 VAR=10 IKR=0.12 ISC=2.88p NC=1.3 RB=10 RE=0.2 RC=0.7 CJE=11.5p VJE=0.6 MJE=0.33 CJC=5.25p VJC=0.5 MJC=0.33 TF=0.4n TR=50n)",
-        ["BC547B"] = "NPN(IS=2.39f BF=294 VAF=63.2 IKF=0.3 ISE=3.55f NE=1.36 BR=7.7 NR=1 VAR=10 IKR=0.12 ISC=0 NC=2 RB=10 RE=0.2 RC=0.7 CJE=11.5p VJE=0.6 MJE=0.33 CJC=5.25p VJC=0.5 MJC=0.33 TF=0.41n TR=10n)",
-        ["BC557B"] = "PNP(IS=3.83f BF=344 VAF=21.1 IKF=0.08 ISE=8.1f NE=1.5 BR=10 NR=1 VAR=10 IKR=0.1 RB=10 RE=0.6 RC=0.9 CJE=13p VJE=0.6 MJE=0.33 CJC=8p VJC=0.5 MJC=0.33 TF=0.6n TR=10n)",
-        ["2N5088"] = "NPN(IS=5.911f XTI=3 EG=1.11 VAF=62.37 BF=1122 NE=1.394 ISE=5.911f IKF=14.92m XTB=1.5 BR=1.271 NC=2 ISC=0 IKR=0 RC=1.61 CJC=4.017p MJC=0.3174 VJC=0.75 FC=0.5 CJE=4.973p MJE=0.4146 VJE=0.75 TR=4.673n TF=821.7p ITF=0.35 VTF=4 XTF=7 RB=10)",
-        ["J201"] = "NJF(VTO=-0.8 BETA=1.4m LAMBDA=2m CGS=4p CGD=1.6p PB=0.5 IS=114.5f)",
-        ["2N5457"] = "NJF(VTO=-1.372 BETA=1.125m LAMBDA=2.3m CGS=2.82p CGD=2.82p PB=1 IS=181.3f)",
-        ["MPF102"] = "NJF(VTO=-3 BETA=1.3m LAMBDA=2.25m CGS=4.5p CGD=4.5p PB=1 IS=33.57f)",
-        ["J175"] = "PJF(VTO=-4.5 BETA=1.8m LAMBDA=10m CGS=10p CGD=10p PB=1 IS=10f)",
-        ["2N7000"] = "NMOS(LEVEL=1 VTO=2.1 KP=0.1 LAMBDA=0.01 RD=1 RS=0.5 CGSO=20p CGDO=5p)",
-        ["BS170"] = "NMOS(LEVEL=1 VTO=1.8 KP=0.12 LAMBDA=0.01 RD=1 RS=0.5 CGSO=24p CGDO=5p)",
-        ["BS250"] = "PMOS(LEVEL=1 VTO=-2.5 KP=0.05 LAMBDA=0.01 RD=5 RS=1 CGSO=30p CGDO=8p)",
-        ["1N4148"] = "D(IS=2.52n RS=0.568 N=1.752 CJO=4p M=0.4 TT=20n BV=100 IBV=100u)",
-        ["1N4001"] = "D(IS=14.11n N=1.984 RS=33.89m CJO=25.89p M=0.44 VJ=0.3245 BV=75 IBV=10u TT=5.7u)",
-        ["1N5817"] = "D(IS=31.7u RS=51m N=1.373 CJO=190p M=0.3 VJ=0.35 BV=20 IBV=1m)",
-        ["1N34A"] = "D(IS=2.6u RS=4.4 N=1.6 CJO=1p BV=60 IBV=15u)",
-        ["LED_RED"] = "D(IS=93.2p RS=42m N=3.73 BV=4 IBV=10u CJO=2.97p VJ=0.75 M=0.333 TT=4.32u)",
-        ["LED_GREEN"] = "D(IS=93.2p RS=42m N=4.61 BV=4 IBV=10u CJO=2.97p VJ=0.75 M=0.333 TT=4.32u)",
-        ["LED_BLUE"] = "D(IS=93.2p RS=42m N=6.4 BV=4 IBV=10u CJO=2.97p VJ=0.75 M=0.333 TT=4.32u)",
+        // onsemi 2N3903/D rev. 9, figures 3, 7, 12, 15 and 17
+        ["2N3904"] = "NPN(IS=14.6f BF=331 VAF=105 IKF=21.9m ISE=1.24p NE=1.64 BR=0.86 RB=12.6 RC=2.15 CJE=4.4p VJE=0.75 MJE=0.3 CJC=3.5p VJC=0.75 MJC=0.25 TF=0.45n TR=220n)",
+        // onsemi 2N3906/D, figures 3, 10, 13 and 15
+        ["2N3906"] = "PNP(IS=5.1f BF=312 VAF=57 IKF=38.7m ISE=2.34f NE=1.23 BR=1 RB=7.7 RC=1.26 RE=0.11 CJE=6.2p VJE=0.75 MJE=0.32 CJC=6.4p VJC=0.75 MJC=0.31 TF=0.53n TR=220n)",
+        // onsemi BC550/D (BC546 to BC550), table and figures 1, 2 and 5; the gain of the C group from BC546/D
+        ["BC549C"] = "NPN(IS=17.1f BF=1390 VAF=80 IKF=75.2m ISE=3.96f NE=1.25 BR=1.8 RB=2 RC=0.24 RE=1.34 CJE=10.7p VJE=0.75 MJE=0.33 CJC=6.4p VJC=0.75 MJC=0.39 TF=0.48n TR=200n)",
+        // onsemi BC546/D, table and figures 1, 2 and 5
+        ["BC547B"] = "NPN(IS=27f BF=772 VAF=80 IKF=64.3m ISE=12.2f NE=1.26 BR=3.6 RB=5 RC=0.1 RE=1.26 CJE=7.2p VJE=0.75 MJE=0.37 CJC=4p VJC=0.75 MJC=0.31 TF=0.49n TR=200n)",
+        // onsemi BC556B/D, table and figures 1, 2 and 5
+        ["BC557B"] = "PNP(IS=15f BF=351 VAF=57 IKF=150m ISE=14.5f NE=1.372 BR=3 RB=12 RC=0.23 RE=1.5 CJE=11.6p VJE=0.75 MJE=0.27 CJC=8.2p VJC=0.75 MJC=0.43 TF=0.44n TR=200n)",
+        // onsemi (Fairchild) 2N5088, the typical characteristics
+        ["2N5088"] = "NPN(IS=21.1f BF=690 VAF=80 IKF=48.6m ISE=1.13f NE=1.272 BR=2.4 RB=52 RC=1.28 RE=0.075 CJE=4.2p VJE=0.75 MJE=0.32 CJC=4.8p VJC=0.75 MJC=0.42 TF=1n TR=200n)",
+        // onsemi MMBFJ201 (the J201's die), figures 1, 3 and 5
+        ["J201"] = "NJF(VTO=-0.8 BETA=0.93m LAMBDA=3m CGS=5p CGD=4p PB=0.8 IS=10f)",
+        // onsemi 2N5457/D, the typical values of the table
+        ["2N5457"] = "NJF(VTO=-2 BETA=0.72m LAMBDA=3.5m CGS=3p CGD=6p PB=1 IS=10f)",
+        // onsemi MPF102/D, the middle of the table's ranges and figures 1 to 4
+        ["MPF102"] = "NJF(VTO=-2.5 BETA=0.93m LAMBDA=5m CGS=2.8p CGD=2.9p PB=1 IS=10f)",
+        // Vishay 70257 (J174 to J177), the typical curves at a cutoff of 4.5 V
+        ["J175"] = "PJF(VTO=-4.5 BETA=1.7m LAMBDA=4.4m CGS=14p CGD=13p PB=1 IS=10f)",
+        // onsemi 2N7000/NDS7002A, table and figures 1, 5 and 9
+        ["2N7000"] = "NMOS(LEVEL=1 VTO=2.35 KP=0.5 RS=0.92 CGSO=170n CGDO=70n CBD=37p PB=0.8 IS=10f)",
+        // onsemi BS170/MMBF170: the 2N7000's figures
+        ["BS170"] = "NMOS(LEVEL=1 VTO=2.35 KP=0.5 RS=0.92 CGSO=170n CGDO=70n CBD=37p PB=0.8 IS=10f)",
+        // Diodes Incorporated DS33014 (BS250P)
+        ["BS250"] = "PMOS(LEVEL=1 VTO=-2.1 KP=0.056 RD=5 CGSO=500n CGDO=100n CBD=60p PB=0.8 IS=10f)",
+        // Diodes: the breakdown voltage is the one the datasheet guarantees.
+        // onsemi 1N914/D, figures 3 to 5, 7 and 8
+        ["1N4148"] = "D(IS=5.53n N=1.99 RS=0.61 CJO=0.87p VJ=0.5 M=0.02 TT=5n BV=100 IBV=100u)",
+        // onsemi 1N4001/D, figures 1 and 3
+        ["1N4001"] = "D(IS=1.74n N=1.7 RS=30m CJO=18p VJ=0.5 M=0.37 TT=3u BV=50 IBV=10u)",
+        // onsemi 1N5817/D, figures 7 and 10
+        ["1N5817"] = "D(IS=3.9u N=1.03 RS=77m CJO=222p VJ=4 M=0.71 BV=20 IBV=1m)",
+        // BKC 1N34A: the datasheets give limits only; 0.3 V at 1 mA is germanium's usual figure
+        ["1N34A"] = "D(IS=1u N=1.5 RS=30 CJO=1p BV=65 IBV=1m)",
+        // Kingbright WP7113ID, WP7113GD and WP7113QBC/D (5 mm), forward current against forward voltage
+        ["LED_RED"] = "D(IS=3.16n N=4.87 RS=1.28 CJO=15p BV=5 IBV=10u)",
+        ["LED_GREEN"] = "D(IS=9.5e-21 N=1.8 RS=11.1 CJO=15p BV=5 IBV=10u)",
+        ["LED_BLUE"] = "D(IS=8.1p N=5.22 RS=18.2 CJO=15p BV=5 IBV=50u)",
     };
 
-    /// <summary>Koren triode parameters: MU, EX, KG1, KP, KVB.</summary>
+    /// <summary>
+    /// Koren triode parameters: MU, EX, KG1, KP, KVB. The values are Norman Koren's ("Improved Vacuum-Tube Models for SPICE
+    /// Simulations", Glass Audio, 1996).
+    /// </summary>
     private static readonly Dictionary<string, (double Mu, double Ex, double Kg1, double Kp, double Kvb)> Triodes = new(StringComparer.OrdinalIgnoreCase)
     {
         ["12AX7"] = (100, 1.4, 1060, 600, 300),
@@ -46,12 +70,15 @@ internal static class SpiceModels
         ["ECC82"] = (21.5, 1.3, 1180, 84, 300),
     };
 
-    /// <summary>Koren pentode parameters: MU, EX, KG1, KG2, KP, KVB.</summary>
+    /// <summary>
+    /// Parameters of Koren's pentode equations: MU, EX, KG1, KG2, KP, KVB. Fitted to the plate curves and operating points of
+    /// the Philips EL84 (January 1969) and the Tung-Sol 6V6GTA (August 1956).
+    /// </summary>
     private static readonly Dictionary<string, (double Mu, double Ex, double Kg1, double Kg2, double Kp, double Kvb)> Pentodes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["EL84"] = (19, 1.35, 600, 4500, 200, 24),
-        ["6BQ5"] = (19, 1.35, 600, 4500, 200, 24),
-        ["6V6"] = (10.7, 1.31, 1672, 4500, 41.16, 12.7),
+        ["EL84"] = (21, 1.29, 479, 1300, 116, 13.8),
+        ["6BQ5"] = (21, 1.29, 479, 1300, 116, 13.8),
+        ["6V6"] = (9.38, 1.41, 2710, 10900, 49.4, 33.5),
     };
 
     /// <summary>The <c>.model</c> line for a device model name, or null if it is not known.</summary>
