@@ -181,6 +181,8 @@ internal static class SymbolPainter
         Bottom,
         BottomLeft,
         TopLeft,
+        BottomRight,
+        TopRight,
     }
 
     /// <summary>Draws upright text of a size (mm) anchored at a point.</summary>
@@ -197,6 +199,8 @@ internal static class SymbolPainter
             TextAnchor.Bottom => new Point(at.X - w / 2, at.Y - h),
             TextAnchor.BottomLeft => new Point(at.X, at.Y - h),
             TextAnchor.TopLeft => at,
+            TextAnchor.BottomRight => new Point(at.X - w, at.Y - h),
+            TextAnchor.TopRight => new Point(at.X - w, at.Y),
             _ => new Point(at.X - w / 2, at.Y - h / 2),
         };
         dc.DrawText(formatted, origin);
