@@ -49,9 +49,11 @@ Early development, before the first release. Built so far:
 
 
 ## Screenshots
-![Live simulation of the vibrato, with the scope](docs/images/simulation.png)
-![The vibrato on a perfboard, autorouted](docs/images/perfboard.png)
-![The vibrato's board in 3D](docs/images/3d.png)
+| Dark | Light |
+|---|---|
+| ![Live simulation of the vibrato, with the scope](docs/screenshots/simulation-dark.png) | ![The same in the light theme](docs/screenshots/simulation-light.png) |
+| ![A tremolo's PCB in 3D](docs/screenshots/pcb-3d-dark.png) | ![The vibrato on a perfboard, routed automatically](docs/screenshots/perfboard-light.png) |
+| ![The frequency response of a tube stage](docs/screenshots/analysis-dark.png) | |
 
 ## Install
 <!-- cheese:install -->
