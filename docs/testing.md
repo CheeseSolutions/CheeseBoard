@@ -45,4 +45,5 @@ fail the run. Add a new suite there, and raise the number as a suite grows.
 
 ## By hand
 `tests/ngspice/compare.py` compares the simulation with ngspice, which CI does not have: run it after changing the
-simulator or the models (`dotnet build && python3 tests/ngspice/compare.py [path to ngspice]`).
+simulator or the models (`dotnet build && python3 tests/ngspice/compare.py [path to ngspice]`). A deliberate change of either
+also needs new references first: `CHEESEBOARD_WRITE_REFERENCES=1 dotnet test --project tests/CheeseBoard.Simulation.Tests`.

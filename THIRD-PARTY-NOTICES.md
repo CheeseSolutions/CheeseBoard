@@ -5,6 +5,9 @@ CheeseBoard is licensed under GPL-3.0-or-later (see `LICENSE`), like the CheeseS
 license. Their license texts follow the table; at the end are the notices that SkiaSharp and .NET give for the libraries
 inside them.
 
+The tubes are simulated with Norman Koren's equations, and the 12AX7, 12AU7 and 12AT7 with his parameters, published in
+"Improved Vacuum-Tube Models for SPICE Simulations" (Glass Audio, 1996).
+
 | Component | License | Source |
 |---|---|---|
 | Avalonia 12.2.1 (and its platform packages) | MIT | https://github.com/AvaloniaUI/Avalonia |

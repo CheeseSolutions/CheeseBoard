@@ -174,7 +174,7 @@ The codes are stable and listed on `Erc`. Severity overrides per project come la
 - **Sound in:** `LiveSignal.Play` feeds a clip (a WAV, or `TestSounds`) through a signal source, its peak at the
   source's amplitude.
 - **Checked against ngspice 47** (`tests/ngspice/compare.py`, by hand): time runs of the goal circuits within 1 % of each
-  signal's range (2.4 %, 26 µV, on a net that hardly moves), responses within 0.001 dB. So there is no ngspice engine: it
+  signal's range (2.8 %, 30 µV, on a net that hardly moves), responses within 0.002 dB. So there is no ngspice engine: it
   would be a native library for the same answers. Stored waveforms (`tests/CheeseBoard.Simulation.Tests/References`)
   guard against regressions.
 - **Endless runs:** SpiceSharp's transient analysis is made for a fixed stop time. Ours is far away, and the loop pulls the

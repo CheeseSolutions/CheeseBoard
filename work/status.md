@@ -9,12 +9,12 @@ Where development stands; the plan CheeseBoard was built to is in [milestones.md
 1. **User testing** of a nightly build. Quickest paths for a tester: Examples menu → a sample → its "Perfboard" tab
    (Autoroute, solder side with F, LAYOUT > 3D, EXPORT > Build sheet / 3D model); SIMULATE > Run (F5) on the schematic.
 2. **For the user to decide:** the licence of the scripting API (architecture, Scripting); that there is no ngspice engine
-   (M10); where the transistor, JFET and diode parameters in `SpiceModels.cs` come from ("manufacturer-style").
+   (M10).
 3. **Leftovers** (open boxes below): the canvas speed spike; OpenGL 3D, only if the software view gets too slow.
 
 **Hobbyist test pass (2026-12-16, branch `hobbyist-testing`):** circuits drawn, simulated and laid out in the running app;
 footprints and 3D bodies checked against real part sizes; the samples' STEP files checked in OpenCascade (valid, no
-collisions, right board sizes). What it found and fixed is in the changelog fragments. Still missing for hobbyists:
+collisions, right board sizes). What it found was fixed. Still missing for hobbyists:
 - Parts: TO-18, TO-39 and TO-3 cases, tube heater pins, LM337 and low-drop regulators, CMOS logic (4017, ...), SMD.
 - Boards: capacitor voltage ratings (electrolytics are sized for 25 V).
 - Editing: suggestions for values and part numbers. File association on Windows and macOS.
