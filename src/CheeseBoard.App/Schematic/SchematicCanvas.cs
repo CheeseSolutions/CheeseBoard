@@ -37,6 +37,7 @@ public sealed class SchematicCanvas : Control
     private Point? _panFrom;
     private bool _fitted;
     private Project? _netlistFor;
+    private IReadOnlyDictionary<ComponentId, TextSpots> _texts = new Dictionary<ComponentId, TextSpots>();
     private Netlist _netlist = Netlist.Empty;
     private Palette? _palette;
     private CorePoint? _hover;
@@ -302,6 +303,7 @@ public sealed class SchematicCanvas : Control
         if (!ReferenceEquals(project, _netlistFor))
         {
             _netlist = SchematicNetlist.Compute(project);
+            _texts = ComponentTexts.Place(project);
             _netlistFor = project;
         }
 
@@ -388,8 +390,12 @@ public sealed class SchematicCanvas : Control
             }
             DrawSymbol(dc, symbol, c.Placement, selected ? palette.Selection : palette.Line, palette.Body, palette.Muted, pinColour: pinColour,
                 conduction: pinColour is null || editor.Frame is not { } current ? null : Conduction(current, c, part));
-            DrawComponentTexts(dc, c with { Value = value }, c.Placement.Apply(part.Symbol.Body), SchematicGeometry.Bounds(project, c),
-                [.. SchematicGeometry.PinEnds(project, c).Select(e => e.At)], palette);
+            // Placed by the text in the document: what a running part says changes all the time, and must not jump around.
+            if (_texts.TryGetValue(c.Id, out var spots))
+            {
+                DrawComponentText(dc, c.Designator, spots.Designator, palette.Text);
+                DrawComponentText(dc, value, spots.Value, palette.Muted);
+            }
         }
 
         var unconnectedPen = new Pen(palette.Unconnected, 0.15);
@@ -417,34 +423,16 @@ public sealed class SchematicCanvas : Control
         }
     }
 
-    private static void DrawComponentTexts(DrawingContext dc, SchematicComponent c, CoreRect body, CoreRect bounds, IReadOnlyList<CorePoint> pins, Palette palette)
-    {
-        var size = TextSize;
-        // Pins leaving at the top or bottom (an upright part, a transistor) put the text at the side; pins only at the
-        // sides (a part lying down) put it above and below.
-        var upright = pins.Any(p => p.Y < body.Min.Y || p.Y > body.Max.Y) || (pins.Count == 0 && body.Height >= body.Width);
-        if (upright && pins.Any(p => p.X >= body.Max.X && Math.Abs(p.Y - body.Center.Y) < Units.FromMm(p.X > body.Max.X ? 3 : 1)) && body.Width > Units.FromMm(4))
+    private static void DrawComponentText(DrawingContext dc, string text, TextSpot spot, IBrush brush) =>
+        DrawText(dc, text, Mm(spot.At), TextSize, brush, (spot.Run, spot.Above) switch
         {
-            // Pins on every side (an IC box, an op-amp with its supplies): at the right corners, clear of them all.
-            var x = Mm(body.Max.X) + 0.2;
-            DrawText(dc, c.Designator, new Point(x, Mm(body.Min.Y) - 0.2), size, palette.Text, TextAnchor.BottomLeft);
-            DrawText(dc, c.Value, new Point(x, Mm(body.Max.Y) + 0.2), size, palette.Muted, TextAnchor.TopLeft);
-        }
-        else if (upright)
-        {
-            // Designator and value to the right of the body, clear of pins sticking out that side.
-            var x = Mm(Math.Max(body.Max.X, Math.Min(bounds.Max.X, body.Max.X + Units.FromMm(1.3)))) + 0.6;
-            var y = Mm(body.Center.Y);
-            DrawText(dc, c.Designator, new Point(x, y - 0.1), size, palette.Text, TextAnchor.BottomLeft);
-            DrawText(dc, c.Value, new Point(x, y + 0.1), size, palette.Muted, TextAnchor.TopLeft);
-        }
-        else
-        {
-            var x = Mm(body.Center.X);
-            DrawText(dc, c.Designator, new Point(x, Mm(body.Min.Y) - 0.4), size, palette.Text, TextAnchor.Bottom);
-            DrawText(dc, c.Value, new Point(x, Mm(body.Max.Y) + 0.4), size, palette.Muted, TextAnchor.Top);
-        }
-    }
+            (TextRun.Right, true) => TextAnchor.BottomLeft,
+            (TextRun.Right, false) => TextAnchor.TopLeft,
+            (TextRun.Left, true) => TextAnchor.BottomRight,
+            (TextRun.Left, false) => TextAnchor.TopRight,
+            (_, true) => TextAnchor.Bottom,
+            _ => TextAnchor.Top,
+        });
 
     private static void DrawLabel(DrawingContext dc, NetLabel label, IBrush brush)
     {

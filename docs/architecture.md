@@ -99,6 +99,8 @@ Project
 - **`SchematicDrafter`** (Core) draws a schematic for a netlist, for KiCad imports and Redraw: two-pin parts are hung
   onto the pins of transistors and ICs, up to three at a pin (supplies up, ground down, signals sideways) and in
   chains; everything further away is joined by labels and ports. Tests check that it draws exactly the nets it was given.
+- **`ComponentTexts`** (Core) places names and values: beside the part, or somewhere else around it when a wire, a part or
+  another text is in the way. Worked out anew for each edit, never stored; a test keeps the samples free of overlaps.
 - **Snippets** (`Core/Editing/Snippets`) are project files in `snippets/` of the data folder (`SnippetFolder`), so any
   project is one and they are shared like one. `Take` keeps the selected items and, from each layout, their parts with
   the wires that run between them. `Insert` is one undo step: new ids and designators, labels the project already has

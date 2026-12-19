@@ -218,8 +218,8 @@ internal static class SampleProjects
         // BIAS sets the JFETs' gates just below their sources (about 5.6 V): a little past pinch-off.
         s.Property(bias, "position", "0.35");
         // The sweep comes from the oscillator's collector, where its swing is largest.
-        s.Label("SWEEP", s.Pin(c1, "1"));
-        s.Label("SWEEP", s.Pin(c7, "+"));
+        s.Label("SWEEP", At(13, 40));
+        s.Label("SWEEP", s.Pin(c7, "+"), Rotation.R180);
         s.Wire(s.Pin(c7, "-"), s.Pin(depth, "1"));
         s.Wire(s.Pin(depth, "W"), s.Pin(r6, "1"));
         s.Wire(s.Pin(r6, "2"), At(76, 44));
@@ -392,7 +392,7 @@ internal static class SampleProjects
 
         public void Rail(string net, Point at) => _history.Do(SchematicEdits.AddPort(net, at, PowerStyle.Rail, ElementId.New()));
 
-        public void Label(string net, Point at) => _history.Do(SchematicEdits.AddLabel(net, at, Rotation.R0, ElementId.New()));
+        public void Label(string net, Point at, Rotation rotation = Rotation.R0) => _history.Do(SchematicEdits.AddLabel(net, at, rotation, ElementId.New()));
 
         public Project Done() => _history.Current;
     }

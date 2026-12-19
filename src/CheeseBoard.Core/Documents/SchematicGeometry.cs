@@ -84,6 +84,9 @@ public static class SchematicGeometry
 
     private static double TextWidth(string text) => text.Length * TextHeight * 0.6;
 
+    /// <summary>About how wide the canvas draws a text.</summary>
+    internal static long TextWidthOf(string text) => Units.FromMm(TextWidth(text));
+
     private static Point Mm(double x, double y) => new(Units.FromMm(x), Units.FromMm(y));
 
     /// <summary>
