@@ -163,6 +163,32 @@ public sealed class InputDeviceRunTests
         }
     }
 
+    [Theory]
+    [InlineData(Waveform.Triangle)]
+    [InlineData(Waveform.Square)]
+    public void A_corner_of_a_wave_that_is_gone_does_not_stall_the_run(Waveform waveform)
+    {
+        var project = Samples.Load("class-a-transistor.cheeseboard");
+        var source = project.Schematic.FindByDesignator("V1")!.Id;
+        using var sim = CircuitSimulation.Start(project, new SimulationSettings(PowerOn: true));
+        sim.SetSignal(source, new SignalSpec(Waveform.Dc, 0.01, 1000));
+        sim.AdvanceTo(20e-3);
+        // Long enough for the solver to hear of the wave's first corner, not to reach it.
+        sim.SetSignal(source, new SignalSpec(waveform, 0.01, 1000));
+        sim.AdvanceTo(sim.Time + 50e-6);
+        sim.SetSignal(source, new SignalSpec(Waveform.Sine, 0.01, 1000));
+
+        // From a step near the smallest (1e-14 s) the solver has nowhere to go when it fails.
+        var smallest = double.PositiveInfinity;
+        while (sim.Time < 22e-3)
+        {
+            var before = sim.Time;
+            sim.Step();
+            smallest = Math.Min(smallest, sim.Time - before);
+        }
+        Assert.True(smallest > 1e-10, $"a step of {smallest:g3} s");
+    }
+
     private static double MeanSquare(CircuitSimulation sim, double seconds)
     {
         var (start, area, last) = (sim.Time, 0.0, sim.Voltage("OUT"));
