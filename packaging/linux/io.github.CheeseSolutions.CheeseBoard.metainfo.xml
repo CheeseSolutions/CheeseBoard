@@ -13,17 +13,48 @@
   </developer>
   <description>
     <p>
-      CheeseBoard is an electronics design tool for hobbyists. Draw a schematic, simulate it interactively, lay it
-      out on a breadboard, perfboard, stripboard or PCB, and export a 3D model of the finished board.
+      CheeseBoard takes a home electronics project from idea to finished board. Draw the schematic, try it in a live
+      simulation, lay it out on a breadboard, perfboard, stripboard or PCB, and export a 3D model for the enclosure.
+      Your files stay on your computer, in open formats.
     </p>
+    <ul>
+      <li>Live simulation: voltages and currents on the drawing, pots and switches you can turn, a scope, and sound</li>
+      <li>Frequency response, DC sweeps, and the voltages, currents and heat at rest</li>
+      <li>Transistors, JFETs, MOSFETs, op-amps and tubes; import KiCad symbols and footprints and SPICE models</li>
+      <li>Automatic placement and routing on every kind of board, with checks on the schematic and the layout</li>
+      <li>Gerber and drill files for a board house, and a build sheet at actual size</li>
+      <li>The finished board in 3D, exported as STEP, STL, 3MF or glTF</li>
+      <li>Opens LTspice schematics and KiCad netlists; writes SPICE and KiCad netlists</li>
+      <li>C# scripts for macros and parts of your own, and a command line</li>
+    </ul>
   </description>
   <launchable type="desktop-id">io.github.CheeseSolutions.CheeseBoard.desktop</launchable>
+  <screenshots>
+    <screenshot type="default">
+      <caption>A vibrato running, with its voltages, currents and the scope</caption>
+      <image>https://raw.githubusercontent.com/CheeseSolutions/CheeseBoard/main/docs/screenshots/simulation-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The vibrato on a perfboard, routed automatically</caption>
+      <image>https://raw.githubusercontent.com/CheeseSolutions/CheeseBoard/main/docs/screenshots/perfboard-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>A tremolo's PCB in 3D</caption>
+      <image>https://raw.githubusercontent.com/CheeseSolutions/CheeseBoard/main/docs/screenshots/pcb-3d-dark.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>The frequency response of a tube stage</caption>
+      <image>https://raw.githubusercontent.com/CheeseSolutions/CheeseBoard/main/docs/screenshots/analysis-dark.png</image>
+    </screenshot>
+  </screenshots>
   <url type="homepage">https://github.com/CheeseSolutions/CheeseBoard</url>
   <url type="bugtracker">https://github.com/CheeseSolutions/CheeseBoard/issues</url>
   <url type="vcs-browser">https://github.com/CheeseSolutions/CheeseBoard</url>
   <content_rating type="oars-1.1" />
   <provides>
     <binary>cheeseboard</binary>
+    <binary>cheeseboard-cli</binary>
+    <mediatype>application/x-cheeseboard</mediatype>
   </provides>
   <supports>
     <control>pointing</control>
@@ -38,8 +69,10 @@
     <keyword>schematic</keyword>
     <keyword>circuit</keyword>
     <keyword>simulation</keyword>
+    <keyword>SPICE</keyword>
     <keyword>PCB</keyword>
     <keyword>perfboard</keyword>
+    <keyword>stripboard</keyword>
     <keyword>breadboard</keyword>
   </keywords>
   <releases>
