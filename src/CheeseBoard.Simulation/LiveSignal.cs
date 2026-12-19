@@ -129,6 +129,11 @@ internal sealed class LiveSignal : ParameterSet<IWaveformDescription>, IWaveform
             // Once each: the solver keeps breakpoints however close they are, and two a rounding error apart leave it no step to take.
             if (signal.NextCorner(method.Time) is not { } corner || Math.Abs(corner - _announced) < 1e-10) return;
             _announced = corner;
+            // After a change the corner may come before every breakpoint there is. SpiceSharp (3.2.3, Breakpoints.SetBreakpoint)
+            // then takes the gap behind it for zero, until a later breakpoint is set. If none is, because the signal turned
+            // into a sine or DC meanwhile, it goes on from the corner in its smallest steps, and one that fails ends the
+            // run. With the present as the first breakpoint the corner is the second, and its gap is right.
+            if (corner < breakpoints.First) breakpoints.SetBreakpoint(method.Time);
             breakpoints.SetBreakpoint(corner);
         }
     }
