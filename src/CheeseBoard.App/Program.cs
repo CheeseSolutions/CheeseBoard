@@ -9,7 +9,9 @@ internal static class Program
     public static int Main(string[] args)
     {
         // Velopack's install, update and uninstall hooks run first: they start the app with special arguments and exit here.
-        CheeseUpdates.RunStartupHooks();
+        // Called here, not through CheeseUpdates.RunStartupHooks (same settings): `vpk pack` checks that Main calls
+        // VelopackApp.Build().Run() and refuses a JIT build without it (AOT apps are not checked).
+        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run();
 
         using var services = AppMain.Start(AppPaths.For(CheeseApp.Name));
         App.Services = services;
