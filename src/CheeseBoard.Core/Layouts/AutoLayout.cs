@@ -184,7 +184,10 @@ public static class AutoLayout
         // On a thread of its own, where the system knows priorities: whoever waits for the search still has a usable computer.
         void WorkAside(int worker)
         {
-            Thread.CurrentThread.Priority = ThreadPriority.BelowNormal;
+            var thread = Thread.CurrentThread;
+            thread.Priority = ThreadPriority.BelowNormal;
+            // Told to stop, it has to run to notice: on a busy Windows a low priority waits seconds for its turn.
+            using var hurry = cancellationToken.Register(() => thread.Priority = ThreadPriority.Normal);
             Work(worker);
         }
 
