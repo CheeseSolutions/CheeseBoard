@@ -24,6 +24,10 @@ contents:
   - src: /usr/lib/cheeseboard/CheeseBoard
     dst: /usr/bin/cheeseboard
     type: symlink
+  # The command line, next to the app.
+  - src: /usr/lib/cheeseboard/cheeseboard-cli
+    dst: /usr/bin/cheeseboard-cli
+    type: symlink
   # The shared folders under /usr/share belong to the system, so only these files are listed.
   - src: ./share/applications/io.github.CheeseSolutions.CheeseBoard.desktop
     dst: /usr/share/applications/io.github.CheeseSolutions.CheeseBoard.desktop

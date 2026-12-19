@@ -28,7 +28,7 @@ CheeseBoard.Cli ───┤──► CheeseBoard.Formats ─────► Che
 | `CheeseBoard.Simulation` | The simulator: the schematic compiled through the SPICE export into SpiceSharp (`CircuitSimulation`), the live simulation loop, probes and scopes | Core, Formats (its SPICE netlist and models), SpiceSharp, SpiceSharpBehavioral and SpiceSharp-Parser (all MIT) |
 | `CheeseBoard.Scripting` | The Roslyn host and what scripts see: macros, parts made and programmed by scripts; trust; examples | Core, Formats, Simulation, Roslyn |
 | `CheeseBoard.App` | Avalonia UI: shell, canvas framework, schematic and layout editors, simulation overlays, 3D view | everything above |
-| `CheeseBoard.Cli` | `cheeseboard check / netlist / export / simulate` over the same API (also the end-to-end test of the goal) | Core, Formats, Simulation |
+| `CheeseBoard.Cli` | `cheeseboard-cli check / netlist / export / simulate` over the same API (also the end-to-end test of the goal); published and packaged with the app ([command-line.md](command-line.md)) | Core, Formats, Simulation |
 
 Each project with logic gets a test project (`tests/`). Dependencies point inward; the Core never knows about the
 UI or a file format other than its own.
