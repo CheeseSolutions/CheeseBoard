@@ -12,12 +12,9 @@ For the user to decide: the licence of the scripting API (architecture, Scriptin
    Done so far (#28, #29): the 3D view's draw order (now a z-buffer), holes, jumpers, resistor shape and off-board
    leads; deleting a layout (ribbon and tab menu, confirmed); board size spinners and LAYOUT > Crop; the polish
    pass (below).
-2. **App icon:** the user picks one of `work/icons/cheeseboard/concept-*.svg` (open `preview.html`); then finish it
-   with the hub's `design-icon` skill (step 5: app sizes, `packaging/`, the window icon) and delete `work/icons/`.
-   `make_icons.py` needs `shapely` (pip, in a scratch venv).
-3. **First preview release:** dispatch `release.yml` (it opens a "Release vX.Y.Z" PR from `changes/unreleased`);
+2. **First preview release:** dispatch `release.yml` (it opens a "Release vX.Y.Z" PR from `changes/unreleased`);
    both the dispatch and the merge need the user's approval.
-4. **Leftovers** (open boxes below): the canvas speed spike; OpenGL 3D, only if the software view gets too slow.
+3. **Leftovers** (open boxes below): the canvas speed spike; OpenGL 3D, only if the software view gets too slow.
 
 **Hobbyist test pass (2026-12-16, branch `hobbyist-testing`):** circuits drawn, simulated and laid out in the running app;
 footprints and 3D bodies checked against real part sizes; the samples' STEP files checked in OpenCascade (valid, no
@@ -104,7 +101,7 @@ Known limits a tester may hit:
 - [x] End-to-end goal test in CI (`MaturityGoalTests`): open, ERC, simulate, finished perfboard, netlists, BOM, build
       sheet, 3D in every format
 - [x] README with what is built and screenshots (#24)
-- [ ] App icon: four concepts in `work/icons/cheeseboard/` (open `preview.html`), waiting for the user's choice
+- [x] App icon: a slice of cheese with a chip cut out, the user's design (2026-12-19), traced in the hub
 - [ ] First preview release (needs the user's approval)
 
 ## Polish pass (2026-12-14)
