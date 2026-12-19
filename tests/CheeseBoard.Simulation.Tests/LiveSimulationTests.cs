@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using CheeseBoard.Core.Documents;
 
 namespace CheeseBoard.Simulation.Tests;
@@ -19,17 +20,19 @@ public sealed class LiveSimulationTests
     [Fact]
     public void Warms_up_then_follows_the_wall_clock_and_pauses()
     {
-        using var live = new LiveSimulation(Samples.Load("class-a-transistor.cheeseboard"), speed: 0.05, warmUp: 0.2);
+        using var live = new LiveSimulation(Samples.Load("class-a-transistor.cheeseboard"), speed: 0.05, warmUp: 1);
         var first = WaitFor(live, f => !f.WarmingUp);
-        Assert.True(first.Time >= 0.2);
-        // After warm-up the output has settled around 0 V (its coupling capacitor charged).
+        var wall = Stopwatch.StartNew();
+        Assert.True(first.Time >= 1);
+        // After a second the output capacitor has charged: the output swings about 0.95 V either side of 0 V. (After 0.2 s
+        // it still sits more than a volt too high.)
         Assert.InRange(first.Voltage("OUT"), -1.5, 1.5);
         Assert.Equal(9, first.Voltage("+9V"), 3);
 
         Thread.Sleep(1000);
         var later = live.Latest!;
-        // 1 s of wall time at 0.05×: about 50 ms simulated (generous: test machines are busy).
-        Assert.InRange(later.Time - first.Time, 0.02, 0.07);
+        // At 0.05x, 1 s of wall time is 50 ms simulated: less on a busy machine, never more than the time that has passed.
+        Assert.InRange(later.Time - first.Time, 0.02, (wall.Elapsed.TotalSeconds * 0.05) + 0.005);
 
         live.IsPaused = true;
         Thread.Sleep(100);
