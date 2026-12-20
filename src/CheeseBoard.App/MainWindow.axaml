@@ -286,7 +286,10 @@
                       <ui:RibbonButton Name="AutorouteButton" Glyph="autoroute" Label="Autoroute" Command="{Binding Document.Layouts.AutorouteCommand}"
                                        ToolTip.Tip="Wire every unrouted net: bare wire where it can, jumpers where it must; on a stripboard, links and cuts; on a breadboard, wires, with ground and supply on the rails; on a PCB, tracks and vias. Your own wires stay." />
                       <ui:RibbonButton Glyph="auto-layout" Label="Auto layout" Command="{Binding Document.Layouts.AutoLayoutCommand}"
-                                       ToolTip.Tip="Try many placements (up to 15 s) and keep the one with the shortest wiring and fewest jumpers. Locked parts stay." />
+                                       ToolTip.Tip="Try many placements and keep the one with the shortest wiring and fewest jumpers, starting from the board as it is: run it again to improve the result further. Locked parts stay." />
+                      <ComboBox Name="AutoLayoutLengthBox" Width="96" VerticalAlignment="Center" Margin="4,0" ItemsSource="{Binding Document.Layouts.AutoLayoutLengths}"
+                                SelectedItem="{Binding Document.Layouts.AutoLayoutLength}" IsEnabled="{Binding !Document.Layouts.IsBusy}"
+                                ToolTip.Tip="How long auto layout searches. It shows its best board as it goes; Stop keeps that board at any time." />
                     </StackPanel>
                   </ui:RibbonGroup>
                   <ui:RibbonGroup Header="MODIFY" IsVisible="{Binding Document.Layouts.IsLayout}" IsEnabled="{Binding Document.Layouts.CanEditBoard}">

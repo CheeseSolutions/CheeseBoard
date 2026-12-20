@@ -415,7 +415,7 @@ public static class AutoLayout
                 span = span is { } s ? s.Union(b) : b;
             }
             // Jumpers lie on top: over a part they are in its way.
-            var over = layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => p.Bodies.Any(b => Crosses(j, b))));
+            var over = layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => p.Bodies.Any(b => LayoutQuality.Crosses(j, b))));
             var area = span is { } a ? a.Width * a.Height : 0;
             var inside = span is { } whole ? analysis.Placed.Where(p => IsForEdge(p.Footprint)).Sum(p => p.Spaces.Sum(b => DistanceToEdge(b, whole, p.Placement, p.Footprint.Front) * (p.Footprint.Front is null ? 1 : PlaceableParts.FrontCost / EdgeCost))) : 0;
             int? cuts = Strips ? layout.Wires.Count(w => w is TrackCut) : null;
@@ -431,19 +431,6 @@ public static class AutoLayout
     // What a jumper over a part's body costs; a breadboard's wires arch, and there are many.
     private const double OverPartCost = 15;
     private const double OverPartOnBreadboardCost = 4;
-
-    private static bool Crosses(Jumper wire, Rect2 body)
-    {
-        var inner = body.Inflate(-0.2);
-        var steps = (int)Math.Ceiling(wire.Length * 4);
-        for (var i = 1; i < steps; ++i)
-        {
-            var t = (double)i / steps;
-            var (x, y) = (wire.A.X + (wire.B.X - wire.A.X) * t, wire.A.Y + (wire.B.Y - wire.A.Y) * t);
-            if (x > inner.Min.X && x < inner.Max.X && y > inner.Min.Y && y < inner.Max.Y) return true;
-        }
-        return false;
-    }
 
     private static double DistanceToEdge(Rect2 r, Rect2 whole, BoardPlacement placement, GridPoint? front) =>
         front is { } way ? PlaceableParts.ToEdge(r, whole, placement.Rotation.Apply(way)) :
@@ -614,7 +601,7 @@ public static class AutoLayout
             {
                 for (var j = i + 1; j < _edges.Count; ++j)
                 {
-                    if (_edges[i].Net != _edges[j].Net && Cross(_edges[i].A, _edges[i].B, _edges[j].A, _edges[j].B)) ++crossings;
+                    if (_edges[i].Net != _edges[j].Net && LayoutQuality.Cross(_edges[i].A, _edges[i].B, _edges[j].A, _edges[j].B)) ++crossings;
                 }
             }
             cost += crossings * CrossingCost;
@@ -791,19 +778,5 @@ public static class AutoLayout
             }
             return total;
         }
-
-        // True if the open segments ab and cd properly cross (shared ends do not count).
-        private static bool Cross(GridPoint a, GridPoint b, GridPoint c, GridPoint d)
-        {
-            if (a == c || a == d || b == c || b == d) return false;
-            var d1 = Orient(c, d, a);
-            var d2 = Orient(c, d, b);
-            var d3 = Orient(a, b, c);
-            var d4 = Orient(a, b, d);
-            return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
-        }
-
-        private static long Orient(GridPoint a, GridPoint b, GridPoint c) =>
-            (long)(b.X - a.X) * (c.Y - a.Y) - (long)(b.Y - a.Y) * (c.X - a.X);
     }
 }

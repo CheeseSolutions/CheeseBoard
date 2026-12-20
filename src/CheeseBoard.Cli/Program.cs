@@ -31,6 +31,10 @@ const string Usage = """
                                 the bill of materials as CSV
       drc <file.cheeseboard> [--layout <name>]
                                 the design rules check of each layout (or one); exit code 1 on errors
+      layout <file.cheeseboard> [--kind perfboard|stripboard|breadboard|pcb] [--size <columns>x<rows>] [--layout <name>]
+             [--time 30s] [--seed <n>] [--workers <n>] [--rounds <n>] [-o <out.cheeseboard>]
+                                auto layout: on a new board of the kind (default: a breadboard), or again on the layout
+                                named; prints how tidy it is, -o saves the project with it (Ctrl+C stops the search)
       board <file.cheeseboard> [--layout <name>] [-o <out.svg>]
                                 a layout's printable build sheet: both sides at 1:1 as SVG
       export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf|out.step> [--layout <name>] [--detailed]
@@ -136,6 +140,8 @@ switch (args)
             });
             return code != 0 ? code : errors > 0 ? 1 : 0;
         }
+    case ["layout", var path, .. var options]:
+        return Run(path, project => AutoLayoutCommand(project, options));
     case ["board", var path, .. var options]:
         return Run(path, project =>
         {
@@ -253,6 +259,64 @@ Layout PcbLayout(Project project, string[] options)
 {
     var layouts = Layouts(project, Option(options, "--layout"));
     return layouts.FirstOrDefault(l => l.Kind == LayoutKind.Pcb) ?? throw new ArgumentException(layouts.Count > 0 && Option(options, "--layout") is { } name ? $"{name} is not a PCB" : "the project has no PCB layout");
+}
+
+// Auto layout on a new board or an existing layout, with its result in numbers.
+void AutoLayoutCommand(Project project, string[] options)
+{
+    int Number(string name, int fallback) => Option(options, name) is not { } text ? fallback
+        : int.TryParse(text, CultureInfo.InvariantCulture, out var n) && n >= 0 ? n : throw new ArgumentException($"{name} {text} is not a whole number");
+    var time = Option(options, "--time") is not { } t ? 30
+        : ValueText.TryParse(t, Unit.Second, out var s) && s > 0 ? s : throw new ArgumentException($"--time {t} is not a time (like 30s or 5m)");
+    Layout layout;
+    if (Option(options, "--layout") is { } name)
+    {
+        layout = Layouts(project, name)[0];
+    }
+    else
+    {
+        var kindText = Option(options, "--kind") ?? "breadboard";
+        if (!Enum.TryParse<LayoutKind>(kindText, ignoreCase: true, out var kind)) throw new ArgumentException($"--kind {kindText}: perfboard, stripboard, breadboard or pcb");
+        BoardSpec? board = null;
+        if (Option(options, "--size") is { } size)
+        {
+            var parts = size.Split('x');
+            board = parts.Length == 2 && int.TryParse(parts[0], CultureInfo.InvariantCulture, out var c) && int.TryParse(parts[1], CultureInfo.InvariantCulture, out var r) && c > 0 && r > 0
+                ? new(c, kind == LayoutKind.Breadboard ? Breadboard.Rows : r)
+                : throw new ArgumentException($"--size {size} is not a size (like 63x18)");
+        }
+        layout = Layout.Create($"Auto {kind.ToString().ToLowerInvariant()}", board, kind);
+        project = project.WithLayout(layout);
+    }
+
+    var defaults = new AutoLayoutOptions();
+    var settings = new AutoLayoutOptions
+    {
+        TimeLimit = TimeSpan.FromSeconds(time),
+        Seed = Number("--seed", defaults.Seed),
+        Workers = Number("--workers", 0),
+        MaxRounds = Number("--rounds", 0) is > 0 and var rounds ? rounds : int.MaxValue,
+    };
+    using var stop = new CancellationTokenSource();
+    ConsoleCancelEventHandler cancel = (_, e) =>
+    {
+        e.Cancel = true;
+        stop.Cancel();
+    };
+    Console.CancelKeyPress += cancel;
+    try
+    {
+        var result = AutoLayout.Run(project, layout.Id, settings, cancellationToken: stop.Token);
+        project = project.WithLayout(result.Layout);
+        Console.WriteLine($"{layout.Name} ({result.Layout.Board.Columns}x{result.Layout.Board.Rows}): {result.Rounds} rounds in {result.Elapsed.TotalSeconds:0.0} s");
+        Console.WriteLine($"  score   {result.InitialScore.Total:0} -> {result.Score.Total:0}: {result.Score}");
+        Console.WriteLine($"  quality {LayoutQuality.Measure(project, result.Layout)}");
+        if (Option(options, "-o") is { } output) ProjectFile.Save(project, output, "cli");
+    }
+    finally
+    {
+        Console.CancelKeyPress -= cancel;
+    }
 }
 
 // Runs a transient and writes CSV: time, then one column per probed net.

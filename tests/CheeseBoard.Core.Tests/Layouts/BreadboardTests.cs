@@ -58,6 +58,19 @@ public sealed class BreadboardTests(ITestOutputHelper output)
         Assert.Contains(problems, p => p.Code == "DRC007" && p.Severity == Severity.Error);
     }
 
+    [Fact]
+    public void Quality_counts_wires_their_length_and_crossings()
+    {
+        var layout = Board() with
+        {
+            Wires = [new Jumper(ElementId.New(), new(2, 3), new(8, 7)), new Jumper(ElementId.New(), new(2, 7), new(8, 3)), new Jumper(ElementId.New(), new(20, 3), new(23, 3))],
+        };
+        var quality = LayoutQuality.Measure(Project.Empty, layout);
+        Assert.Equal((3, 1, 0), (quality.Wires, quality.Crossings, quality.OverParts));
+        Assert.Equal(GridPoint.Distance(new(2, 3), new(8, 7)), quality.LongestWire, 6);
+        Assert.Equal((2 * GridPoint.Distance(new(2, 3), new(8, 7))) + 3, quality.WireLength, 6);
+    }
+
     [Theory]
     [InlineData("starter.cheeseboard", 30)]
     [InlineData("class-a-transistor.cheeseboard", 63)]
@@ -70,6 +83,7 @@ public sealed class BreadboardTests(ITestOutputHelper output)
         var project = Sample(file).WithLayout(layout);
         var result = AutoLayout.Run(project, layout.Id, new() { Workers = 1, MaxRounds = 8, TimeLimit = TimeSpan.FromMinutes(5) }, cancellationToken: TestContext.Current.CancellationToken);
         output.WriteLine($"{file}: {result.InitialScore} -> {result.Score} in {result.Elapsed.TotalSeconds:0.0} s");
+        output.WriteLine(LayoutQuality.Measure(project, result.Layout).Summary);
         var analysis = BoardAnalysis.Analyze(project, result.Layout);
         Assert.True(analysis.IsDone, $"{result.InitialScore} -> {result.Score}\n" + string.Join("\n", analysis.Problems.Select(p => $"{p.Code} {p.Message}")));
         Assert.DoesNotContain(analysis.Problems, p => p.Severity == Severity.Error);
