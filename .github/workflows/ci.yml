@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   ci:
-    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.29.0
+    uses: CheeseSolutions/CheeseHub/.github/workflows/app-ci.yml@v0.30.0
     with:
       # One test project of tests/ per line, with the fewest tests it may run (app-ci.yml): raise the minimums as the
       # suites grow.
