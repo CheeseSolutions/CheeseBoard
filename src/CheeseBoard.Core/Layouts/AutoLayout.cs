@@ -511,6 +511,10 @@ public static class AutoLayout
                 {
                     newA = joined;
                 }
+                else if (kind < JoinMoves + CentreMoves && Centre(a, oldA, radius) is { } centred)
+                {
+                    newA = centred;
+                }
                 else if (kind < 0.6 || (kind < 0.8 && model.Pads[a].Length == 1))
                 {
                     newA = oldA with { Position = oldA.Position + new GridPoint(rng.Next(-radius, radius + 1), rng.Next(-radius, radius + 1)) };
@@ -591,6 +595,29 @@ public static class AutoLayout
             }
             if (spot == target) return null;
             return placement with { Position = placement.Position + (spot - placement.Apply(model.Pads[part][k])) };
+        }
+
+        // Moves of a part to the middle of the leads it connects to.
+        private const double CentreMoves = 0.1;
+
+        // The part moved to the middle of the other leads of its nets, give or take a little.
+        private BoardPlacement? Centre(int part, BoardPlacement placement, int radius)
+        {
+            var (sum, count) = (Vec2.Zero, 0);
+            foreach (var net in model.PadNets[part])
+            {
+                if (net < 0) continue;
+                foreach (var (other, pad) in model.NetPads[net])
+                {
+                    if (other == part || _current[other] is not { } there) continue;
+                    var hole = there.Apply(model.Pads[other][pad]);
+                    sum += new Vec2(hole.X, hole.Y);
+                    ++count;
+                }
+            }
+            if (count == 0) return null;
+            var jitter = Math.Max(1, radius / 3);
+            return MoveCentreTo(part, placement, (sum / count) + new Vec2(rng.Next(-jitter, jitter + 1), rng.Next(-jitter, jitter + 1)));
         }
 
         private void Set(int part, BoardPlacement placement)
