@@ -16,13 +16,21 @@ internal static class BreadboardRouter
     private const int Foreign = -2;
 
     private const double WireCost = 10;
-    private const double LengthCost = 0.3;
-    private const double OverCost = 0.6;
+    private const double LengthCost = 0.5;
+    // Long wires cost more than in proportion: two short ones are tidier than one across the board.
+    private const double LengthSquaredCost = 0.03;
+    // Breadboard wires go along a row or a column where they can.
+    private const double DiagonalCost = 2;
+    // Per hole a wire passes over: another wire, or a part's body (BodyWeight times as much).
+    private const double OverCost = 0.5;
     private const double LastHoleCost = 3;
     private const double EmptyColumnCost = 6;
 
     // Ground and the supply from column to column, past their rails: only where there is no other way.
     private const double PastRailCost = 25;
+
+    // A bridge between the rails, per column from the nearer end of the board.
+    private const double BridgeInsideCost = 0.3;
 
     public static AutorouteResult Route(Project project, Layout layout, Netlist netlist, AutorouteOptions options, IProgress<AutorouteProgress>? progress, CancellationToken cancel)
     {
@@ -42,11 +50,13 @@ internal static class BreadboardRouter
         private readonly int[] _owner;
         private readonly int[] _railFor;
         private readonly HashSet<GridPoint> _taken = [];
-        // How much lies over a hole: bodies and wires, to go round them.
+        // How much lies over a hole: bodies and wires in wires (a body counts as BodyWeight), to go round them.
         private readonly int[,] _over;
+        private const int BodyWeight = 6;
         private readonly Dictionary<string, int> _index = new(StringComparer.Ordinal);
         private readonly Dictionary<int, List<int>> _leads = [];
         private readonly HashSet<int> _hopeless = [];
+        private readonly List<(int Net, int Top, int Bottom)> _bridges = [];
 
         public Context(Project project, Layout layout, Netlist netlist, bool wires)
         {
@@ -86,7 +96,7 @@ internal static class BreadboardRouter
                 {
                     if (!layout.Board.Contains(hole)) continue;
                     _taken.Add(hole);
-                    ++_over[hole.X, hole.Y];
+                    _over[hole.X, hole.Y] += BodyWeight;
                 }
             }
             foreach (var jumper in layout.Wires.OfType<Jumper>())
@@ -104,6 +114,13 @@ internal static class BreadboardRouter
             }
             var (plus, minus) = Breadboard.RailNets(netlist.Nets.Select(n => (n.Name, n.Pins.Length)));
             _railFor = [.. _pieces.Select(p => !Breadboard.IsRail(p[0].Y) ? Free : (Breadboard.IsPlus(p[0].Y) ? plus : minus) is { } net ? _index[net] : Foreign)];
+            foreach (var net in _railFor.Where(n => n >= 0).Distinct())
+            {
+                if (!_leads.TryGetValue(net, out var leads)) continue;
+                var halves = leads.Select(p => _pieces[p][0].Y >= Breadboard.LowerRow).Distinct().Count();
+                var rails = Enumerable.Range(0, _pieces.Count).Where(i => _railFor[i] == net).OrderBy(i => _pieces[i][0].Y).ToList();
+                if (halves == 2 && rails.Count == 2 && _owner[rails[0]] == Free && _owner[rails[1]] == Free && _joined.Find(rails[0]) != _joined.Find(rails[1])) _bridges.Add((net, rails[0], rails[1]));
+            }
             Nets = [.. netlist.Nets.Select(n => n.Name).Where(n => _leads.ContainsKey(_index[n])).OrderBy(n => _leads[_index[n]].Distinct().Count()).ThenBy(n => n, StringComparer.Ordinal)];
         }
 
@@ -128,6 +145,26 @@ internal static class BreadboardRouter
             var joined = new UnionFind<int>();
             for (var i = 0; i < _pieces.Count; ++i) joined.Union(_joined.Find(i), i);
             var (wires, failed, cost) = (new List<BoardWire>(), new List<string>(), 0.0);
+            void Add(GridPoint a, GridPoint b, int net)
+            {
+                wires.Add(new Jumper(ElementId.New(), a, b, WireOrigin.Auto));
+                taken.Add(a);
+                taken.Add(b);
+                owner[_pieceOf[a]] = owner[_pieceOf[b]] = net;
+                joined.Union(_pieceOf[a], _pieceOf[b]);
+                foreach (var hole in Under(a, b)) ++over[hole.X, hole.Y];
+            }
+            // Ground and the supply with leads in both halves: their top and bottom rails joined first, by one wire across the
+            // board where it is in nobody's way, so each lead takes a short wire to the rail beside its half.
+            if (_wires)
+            {
+                foreach (var (net, top, bottom) in _bridges)
+                {
+                    if (Bridge(top, bottom, taken, over) is not var (a, b, price)) continue;
+                    Add(a, b, net);
+                    cost += price;
+                }
+            }
             foreach (var name in order)
             {
                 var net = _index[name];
@@ -142,19 +179,33 @@ internal static class BreadboardRouter
                         break;
                     }
                     cost += price;
-                    foreach (var (a, b) in path)
-                    {
-                        wires.Add(new Jumper(ElementId.New(), a, b, WireOrigin.Auto));
-                        taken.Add(a);
-                        taken.Add(b);
-                        owner[_pieceOf[a]] = owner[_pieceOf[b]] = net;
-                        joined.Union(_pieceOf[a], _pieceOf[b]);
-                        foreach (var hole in Under(a, b)) ++over[hole.X, hole.Y];
-                    }
+                    foreach (var (a, b) in path) Add(a, b, net);
                 }
                 if (!ok) failed.Add(name);
             }
             return new(wires, failed, cost);
+        }
+
+        // The cheapest straight wire from one rail to the other: few things under it, near an end of the board.
+        private (GridPoint A, GridPoint B, double Price)? Bridge(int top, int bottom, HashSet<GridPoint> taken, int[,] over)
+        {
+            (GridPoint, GridPoint, double)? best = null;
+            var columns = _layout.Board.Columns;
+            foreach (var a in _pieces[top])
+            {
+                var b = new GridPoint(a.X, _pieces[bottom][0].Y);
+                if (taken.Contains(a) || taken.Contains(b) || !_pieceOf.TryGetValue(b, out var piece) || piece != bottom) continue;
+                var price = WireCost + (Math.Min(a.X, columns - 1 - a.X) * BridgeInsideCost);
+                foreach (var hole in Under(a, b)) price += over[hole.X, hole.Y] * OverCost;
+                if (best is not { } known || price < known.Item3) best = (a, b, price);
+            }
+            return best;
+        }
+
+        private static double WirePrice(GridPoint a, GridPoint b)
+        {
+            var length = GridPoint.Distance(a, b);
+            return (length * LengthCost) + (length * length * LengthSquaredCost) + (a.X != b.X && a.Y != b.Y ? DiagonalCost : 0);
         }
 
         // Dijkstra over the columns and rails, from all that is joined to the first lead to anything else of the net.
@@ -208,7 +259,7 @@ internal static class BreadboardRouter
                         if (!start && a == by[piece].B) continue;
                         foreach (var b in free[to])
                         {
-                            var price = arriving + (GridPoint.Distance(a, b) * LengthCost);
+                            var price = arriving + WirePrice(a, b);
                             if (price >= Math.Min(limit, best[to])) continue;
                             foreach (var hole in Under(a, b)) price += over[hole.X, hole.Y] * OverCost;
                             if (price >= best[to]) continue;

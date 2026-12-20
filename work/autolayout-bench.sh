@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # The auto layout benchmark: every sample on a breadboard and a perfboard, with the quality of each result.
-# usage: work/autolayout-bench.sh <out dir> [time, default 15s] [seed, default 2026]
+# usage: work/autolayout-bench.sh <out dir> [time, default 15s] [seed, default 2026] [samples] [kinds]
 # Writes <out>/<sample>-<kind>.cheeseboard, .png (the build sheet) and results.txt. See work/autolayout.md.
 set -euo pipefail
 out=${1:?usage: autolayout-bench.sh <out dir> [time] [seed]}
 time=${2:-15s}
 seed=${3:-2026}
+samples=${4:-starter class-a-transistor class-a-tube vibrato tremolo}
+kinds=${5:-breadboard perfboard}
 mkdir -p "$out"
 cd "$(dirname "$0")/.."
 dotnet build src/CheeseBoard.Cli -v q -nologo > /dev/null
 cli="dotnet run --no-build --project src/CheeseBoard.Cli --"
-for sample in starter class-a-transistor class-a-tube vibrato tremolo; do
-  for kind in breadboard perfboard; do
+for sample in $samples; do
+  for kind in $kinds; do
     case "$kind:$sample" in
       breadboard:starter) size=30x18 ;;
       breadboard:*) size=63x18 ;;

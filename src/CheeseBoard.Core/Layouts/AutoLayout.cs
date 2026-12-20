@@ -416,11 +416,18 @@ public static class AutoLayout
             }
             // Jumpers lie on top: over a part they are in its way.
             var over = layout.Wires.OfType<Jumper>().Sum(j => analysis.Placed.Count(p => p.Bodies.Any(b => LayoutQuality.Crosses(j, b))));
+            // On a breadboard, long wires and wires that cross make it hard to follow: they count beyond their length.
+            var untidy = 0.0;
+            if (Columns is not null)
+            {
+                var quality = LayoutQuality.Measure(_project, layout, _netlist);
+                untidy = (quality.Crossings * BreadboardCrossingCost) + layout.Wires.OfType<Jumper>().Sum(j => j.Length * j.Length * BreadboardLengthSquaredCost);
+            }
             var area = span is { } a ? a.Width * a.Height : 0;
             var inside = span is { } whole ? analysis.Placed.Where(p => IsForEdge(p.Footprint)).Sum(p => p.Spaces.Sum(b => DistanceToEdge(b, whole, p.Placement, p.Footprint.Front) * (p.Footprint.Front is null ? 1 : PlaceableParts.FrontCost / EdgeCost))) : 0;
             int? cuts = Strips ? layout.Wires.Count(w => w is TrackCut) : null;
             var wiring = cuts is { } c ? (jumpers * _options.StripPenalties.Link) + (c * _options.StripPenalties.Cut) : jumpers * (Columns is null ? _options.JumperPenalty : _options.StripPenalties.Link);
-            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * Compactness + over * (Columns is null ? OverPartCost : OverPartOnBreadboardCost) + inside * EdgeCost + spread * PlaceableParts.SiblingCost + blocked * PlaceableParts.BlockedShaftCost;
+            var total = unrouted * _options.UnroutedPenalty + wiring + (vias * _options.ViaPenalty) + length + area * Compactness + over * (Columns is null ? OverPartCost : OverPartOnBreadboardCost) + inside * EdgeCost + spread * PlaceableParts.SiblingCost + blocked * PlaceableParts.BlockedShaftCost + untidy;
             return new(unrouted, jumpers, length, area, total) { Cuts = cuts, Vias = _start.Kind == LayoutKind.Pcb ? vias : null };
         }
     }
@@ -430,7 +437,9 @@ public static class AutoLayout
 
     // What a jumper over a part's body costs; a breadboard's wires arch, and there are many.
     private const double OverPartCost = 15;
-    private const double OverPartOnBreadboardCost = 4;
+    private const double OverPartOnBreadboardCost = 10;
+    private const double BreadboardCrossingCost = 3;
+    private const double BreadboardLengthSquaredCost = 0.05;
 
     private static double DistanceToEdge(Rect2 r, Rect2 whole, BoardPlacement placement, GridPoint? front) =>
         front is { } way ? PlaceableParts.ToEdge(r, whole, placement.Rotation.Apply(way)) :
@@ -695,13 +704,13 @@ public static class AutoLayout
 
         private List<(int X, int Net)>[]? _rows;
 
-        // On a breadboard: a wire for every half column a net has beyond the first, and how far apart they are; never two nets
-        // in one, and a hole has to be left for the wire.
+        // On a breadboard: the wires a net's half columns need, as the router prices them (a tree over the columns, longer
+        // wires dearer than in proportion, across the gap dearer still), and a wire to the rail beside the half for each
+        // column of ground or the supply; never two nets in one column, and a hole has to be left for the wire.
         private double ColumnCost(Dictionary<GridPoint, int> columns)
         {
             var (net, used) = (new Dictionary<int, int>(), new Dictionary<int, int>());
-            var (runs, low, high) = (new int[_netHoles.Length], new int[_netHoles.Length], new int[_netHoles.Length]);
-            Array.Fill(low, int.MaxValue);
+            foreach (var list in _runs) list.Clear();
             var (cost, alone) = (0.0, -2);
             for (var i = 0; i < _current.Length; ++i)
             {
@@ -717,9 +726,7 @@ public static class AutoLayout
                         if (net[column] != n) cost += 60;
                         continue;
                     }
-                    if (n < 0) continue;
-                    ++runs[n];
-                    (low[n], high[n]) = (Math.Min(low[n], hole.X), Math.Max(high[n], hole.X));
+                    if (n >= 0) _runs[n].Add(new(hole.X, hole.Y >= Breadboard.LowerRow ? LowerMiddle : UpperMiddle));
                 }
                 foreach (var local in model.Covered[i])
                 {
@@ -727,15 +734,64 @@ public static class AutoLayout
                     if (columns.TryGetValue(hole, out var column) && !IsPad(i, local)) used[column] = used.GetValueOrDefault(column) + 1;
                 }
             }
-            for (var n = 0; n < runs.Length; ++n)
+            for (var n = 0; n < _runs.Length; ++n)
             {
-                if (runs[n] > 1) cost += model.RailNets.Contains(n) ? runs[n] * 7 : ((runs[n] - 1) * 7) + ((high[n] - low[n]) * 0.4);
+                var runs = _runs[n];
+                if (runs.Count < 2 && !(model.RailNets.Contains(n) && runs.Count == 1)) continue;
+                cost += model.RailNets.Contains(n) ? runs.Count * (ColumnWireCost + RailWireCost) : ColumnTree(runs, n);
             }
             foreach (var (column, n) in net)
             {
-                if (n >= 0 && runs[n] > 1 && used[column] >= Breadboard.HalfRows) cost += 15;
+                if (n >= 0 && _runs[n].Count > 1 && used[column] >= Breadboard.HalfRows) cost += 15;
             }
             return cost;
+        }
+
+        // Where the estimate puts a wire's end in each half of a breadboard.
+        private const int UpperMiddle = Breadboard.UpperRow + 2, LowerMiddle = Breadboard.LowerRow + 2;
+        private const double ColumnWireCost = 7, RailWireCost = 1.5;
+
+        private readonly List<GridPoint>[] _runs = [.. Enumerable.Range(0, model.NetCount).Select(_ => new List<GridPoint>())];
+
+        // A minimum spanning tree over a net's half columns, its edges kept for the crossing count.
+        private double ColumnTree(List<GridPoint> runs, int net)
+        {
+            var count = runs.Count;
+            Span<double> dist = stackalloc double[count];
+            Span<int> from = stackalloc int[count];
+            Span<bool> done = stackalloc bool[count];
+            dist.Fill(double.PositiveInfinity);
+            dist[0] = 0;
+            from[0] = -1;
+            var total = 0.0;
+            for (var step = 0; step < count; ++step)
+            {
+                var best = -1;
+                for (var i = 0; i < count; ++i)
+                {
+                    if (!done[i] && (best < 0 || dist[i] < dist[best])) best = i;
+                }
+                done[best] = true;
+                total += dist[best];
+                if (from[best] >= 0) _edges.Add((runs[from[best]], runs[best], net));
+                for (var i = 0; i < count; ++i)
+                {
+                    if (done[i]) continue;
+                    var d = ColumnWire(runs[best], runs[i]);
+                    if (d < dist[i])
+                    {
+                        dist[i] = d;
+                        from[i] = best;
+                    }
+                }
+            }
+            return total;
+        }
+
+        private static double ColumnWire(GridPoint a, GridPoint b)
+        {
+            var length = Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
+            return ColumnWireCost + (length * 0.5) + (length * length * 0.03) + (a.Y != b.Y ? 4 : 0);
         }
 
         private bool IsPad(int part, GridPoint local) => Array.IndexOf(model.Pads[part], local) >= 0;
