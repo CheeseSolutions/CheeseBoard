@@ -112,6 +112,8 @@ public sealed class BreadboardTests(ITestOutputHelper output)
         Assert.InRange(quality.OverParts, 0, 6);
         Assert.InRange(quality.Crossings, 0, 6);
         Assert.InRange(quality.LongestWire, 0, 26);
+        // Before wires were kept along rows and columns: about 9 sloping wires.
+        Assert.InRange(quality.Sloping, 0, 6);
         // Leads in a rail are of its net: no rail joins two nets.
         Assert.DoesNotContain(BoardAnalysis.Analyze(project, result.Layout).Problems, p => p.Severity == Severity.Error);
         Assert.Contains(BoardAnalysis.Analyze(project, result.Layout).Placed.SelectMany(p => p.Pads), p => Breadboard.IsRail(p.Hole.Y));
