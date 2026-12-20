@@ -8,7 +8,7 @@ connections, an assembly view as in CAD) is a design note for later, at the end 
 `cheeseboard-cli layout`, and writes each result as a project, its build sheet as PNG, and `results.txt`. Judge by the
 `quality` lines (`LayoutQuality`), not by the score: the score's weights are what changes.
 
-## Baseline (main at 15504d1, 24 cores)
+## Baseline (main at 7f68e26, 24 cores)
 | Board | Time | Wires | Length | Longest | Over parts | Crossings | Span |
 |---|---|---|---|---|---|---|---|
 | vibrato, breadboard 63 | 15 s | 39 | 313 | 22.0 | 17 | 14 | 58×13 |
