@@ -7,6 +7,7 @@
 
   <!-- cheese:badges -->
   [![CI](https://img.shields.io/github/actions/workflow/status/CheeseSolutions/CheeseBoard/ci.yml?branch=main&label=CI)](https://github.com/CheeseSolutions/CheeseBoard/actions/workflows/ci.yml)
+  [![Latest release](https://img.shields.io/github/v/release/CheeseSolutions/CheeseBoard?label=release)](https://github.com/CheeseSolutions/CheeseBoard/releases/latest)
   [![Nightly](https://img.shields.io/github/v/release/CheeseSolutions/CheeseBoard?include_prereleases&label=nightly)](https://github.com/CheeseSolutions/CheeseBoard/releases)
   [![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
   ![Platforms: Linux | Windows | macOS](https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey)
@@ -51,7 +52,13 @@ enclosure. It aims to be visual and approachable, and to use standard open forma
 
 ## Install
 <!-- cheese:install -->
-Not yet: there are no releases. Build from source (see [Development](#development)).
+**[Download the latest release](https://github.com/CheeseSolutions/CheeseBoard/releases/latest)**
+
+| OS | Recommended | Also available |
+|---|---|---|
+| Windows | Setup.exe (per user, no admin) | Portable zip. winget: not yet |
+| macOS | .dmg | .pkg, zip. Homebrew: not yet |
+| Linux | [Flatpak](https://cheesesolutions.github.io/flatpak/io.github.CheeseSolutions.CheeseBoard.flatpakref) (`io.github.CheeseSolutions.CheeseBoard`) or AppImage | [apt/dnf repo](https://cheesesolutions.github.io/packages/) (`cheeseboard`), .deb, .rpm, tar.gz. AUR: not yet |
 
 Nightly builds: the pre-releases on the [releases page](https://github.com/CheeseSolutions/CheeseBoard/releases); a nightly install updates to newer nightlies.
 <!-- /cheese:install -->
