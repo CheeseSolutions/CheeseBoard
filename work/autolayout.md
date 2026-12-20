@@ -30,3 +30,31 @@ What the breadboard pictures show, and why:
 - Long wires along a row join columns of one net far apart: in the placement estimate a column of distance costs 0.4,
   an extra column 7.
 - Parts spread over the whole board: breadboard compactness is a fifth of perfboard's.
+
+## Breadboard step (branch `breadboard-layout`)
+Four seeds each (1–4), 15 s, 24 cores, 63-column board; "figure" is unrouted×250 + wires×12 + length + over×10 +
+crossings×3 + traces, to compare runs (lower is better).
+
+| Board | Version | Wires | Length | Over parts | Crossings | Figure (min–max) |
+|---|---|---|---|---|---|---|
+| vibrato, breadboard | main | 41.2 | 331 | 13.8 | 21.5 | 1028 (981–1057) |
+| vibrato, breadboard | branch | 32.5 | 184 | 5.8 | 0.5 | 634 (589–673) |
+| tremolo, breadboard | main | 31.0 | 224 | 8.8 | 10.0 | 714 (697–745) |
+| tremolo, breadboard | branch | 25.5 | 137 | 2.5 | 1.8 | 473 (459–491) |
+| vibrato, perfboard 48×32 | main | | traces 258 | | | 262 (242–296) |
+| vibrato, perfboard 48×32 | branch | | traces 220 | | | 220 (213–228) |
+| tremolo, perfboard 64×48 | main | | traces 182 | | | 182 (160–218) |
+| tremolo, perfboard 64×48 | branch | | traces 172 | | | 172 (160–188) |
+
+What made the difference, in order of effect:
+1. Rail bridges, and wires priced by length (squared), diagonals and bodies under them: rail wires go straight.
+2. The estimate as a tree over half columns priced like the router, and crossings and long wires in the score.
+3. Moves that put a lead where another lead of its net is (all boards), and leads of ground and the supply straight
+   into their rails. 3500 annealing moves per part between routings on a breadboard (was 1000): the estimate is now
+   good enough that annealing longer pays.
+
+Tried and dropped: workers refining layouts of their own and taking the overall best only now and then (no
+difference over four seeds). Regenerating the samples: their short search (one worker, 24 rounds) came out mixed.
+
+Still open: a few long wires along a row (16–20 holes) where a net's columns are far apart; more time helps a little
+(vibrato 32 → 30 wires at 60 s).

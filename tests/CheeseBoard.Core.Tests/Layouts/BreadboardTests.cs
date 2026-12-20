@@ -88,7 +88,32 @@ public sealed class BreadboardTests(ITestOutputHelper output)
         Assert.True(analysis.IsDone, $"{result.InitialScore} -> {result.Score}\n" + string.Join("\n", analysis.Problems.Select(p => $"{p.Code} {p.Message}")));
         Assert.DoesNotContain(analysis.Problems, p => p.Severity == Severity.Error);
         Assert.All(result.Layout.Wires, w => Assert.IsType<Jumper>(w));
-        // Ground goes by a − rail (the starter's few leads share columns).
-        if (file != "starter.cheeseboard") Assert.Contains(result.Layout.Wires.SelectMany(w => w.Holes), h => Breadboard.IsRail(h.Y) && !Breadboard.IsPlus(h.Y) && analysis.NetsAt(h).Contains("GND"));
+        // Ground goes by a − rail, by wires or leads in it (the starter's few leads share columns).
+        if (file != "starter.cheeseboard")
+        {
+            Assert.Contains(result.Layout.Wires.SelectMany(w => w.Holes).Concat(analysis.Placed.SelectMany(p => p.Pads.Select(d => d.Hole))),
+                h => Breadboard.IsRail(h.Y) && !Breadboard.IsPlus(h.Y) && analysis.NetsAt(h).Contains("GND"));
+        }
+        // A wire from rail to rail goes straight across.
+        Assert.All(result.Layout.Wires.OfType<Jumper>().Where(j => Breadboard.IsRail(j.A.Y) && Breadboard.IsRail(j.B.Y)), j => Assert.Equal(j.A.X, j.B.X));
+    }
+
+    [Fact]
+    public void Auto_layout_keeps_the_tremolo_tidy()
+    {
+        var layout = Board();
+        var project = Sample("tremolo.cheeseboard").WithLayout(layout);
+        var result = AutoLayout.Run(project, layout.Id, new() { Workers = 1, MaxRounds = 30, TimeLimit = TimeSpan.FromMinutes(5) }, cancellationToken: TestContext.Current.CancellationToken);
+        var quality = LayoutQuality.Measure(project, result.Layout);
+        output.WriteLine(quality.Summary);
+        Assert.Equal((0, 0), (quality.Unplaced, quality.UnroutedNets));
+        // Before rail bridges, leads in the rails and wires priced by length: 31 wires, 9 over parts, 10 crossings (15 s, 4 seeds).
+        Assert.InRange(quality.Wires, 0, 34);
+        Assert.InRange(quality.OverParts, 0, 6);
+        Assert.InRange(quality.Crossings, 0, 6);
+        Assert.InRange(quality.LongestWire, 0, 26);
+        // Leads in a rail are of its net: no rail joins two nets.
+        Assert.DoesNotContain(BoardAnalysis.Analyze(project, result.Layout).Problems, p => p.Severity == Severity.Error);
+        Assert.Contains(BoardAnalysis.Analyze(project, result.Layout).Placed.SelectMany(p => p.Pads), p => Breadboard.IsRail(p.Hole.Y));
     }
 }

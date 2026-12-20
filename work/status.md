@@ -21,12 +21,12 @@ collisions, right board sizes). What it found was fixed. Still missing for hobby
 - STEP: one product with named solids, not an assembly with a component per part.
 - Lead orders in `Pinouts` come from KiCad and general knowledge; the JFETs (J201, 2N5457, MPF102, J111-J113, J174-J177)
   and some BJTs still want a check against a datasheet.
-- Breadboard auto layout still runs some wires over parts on dense circuits.
+- Breadboard auto layout still runs a few long wires along a row on dense circuits (`work/autolayout.md`).
 
 Known limits a tester may hit:
 - Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes, and
   shrink it back to what the layout needs with LAYOUT > Crop.
-- Auto layout runs 15 s at most; the vibrato needs a 48×32 board to route completely.
+- Auto layout runs 15 s by default (1 or 5 min, or until Stop, in the box beside it); the vibrato needs a 48×32 board to route completely.
 - The 3D view is a software renderer (z-buffer, see architecture): smooth on the samples, but untried on boards much
   bigger than the vibrato; exports are checked field by field in tests, not yet opened in Blender; STEP files were
   checked with CheeseCAD's kernel (every solid of every sample valid), not yet opened in its window.
