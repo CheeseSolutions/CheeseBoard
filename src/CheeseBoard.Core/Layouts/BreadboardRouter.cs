@@ -119,7 +119,7 @@ internal static class BreadboardRouter
                 if (!_leads.TryGetValue(net, out var leads)) continue;
                 var halves = leads.Select(p => _pieces[p][0].Y >= Breadboard.LowerRow).Distinct().Count();
                 var rails = Enumerable.Range(0, _pieces.Count).Where(i => _railFor[i] == net).OrderBy(i => _pieces[i][0].Y).ToList();
-                if (halves == 2 && rails.Count == 2 && _owner[rails[0]] == Free && _owner[rails[1]] == Free && _joined.Find(rails[0]) != _joined.Find(rails[1])) _bridges.Add((net, rails[0], rails[1]));
+                if (halves == 2 && rails.Count == 2 && rails.All(r => _owner[r] == Free || _owner[r] == net) && _joined.Find(rails[0]) != _joined.Find(rails[1])) _bridges.Add((net, rails[0], rails[1]));
             }
             Nets = [.. netlist.Nets.Select(n => n.Name).Where(n => _leads.ContainsKey(_index[n])).OrderBy(n => _leads[_index[n]].Distinct().Count()).ThenBy(n => n, StringComparer.Ordinal)];
         }
