@@ -10,7 +10,7 @@ namespace CheeseBoard.Core.Layouts;
 /// A printable build sheet of a layout as SVG at 1:1 (millimetres): the component side and, beside it, the solder side
 /// mirrored as you see it when soldering, both with hole labels, in black line art for any printer. On a stripboard the solder side has
 /// the strips, and both sides the cuts as crosses; on a PCB it has the bottom layer's copper;
-/// a breadboard has one side and a list of its wires. A 10 mm bar checks
+/// a breadboard has one side, with its wires in their colours, and a list of them. A 10 mm bar checks
 /// the print's scale (print at 100%, not "fit to page").
 /// </summary>
 public static class BoardPrint
@@ -40,12 +40,12 @@ public static class BoardPrint
         Text(svg, Margin, Margin - 4, 4, $"{project.Name}: {layout.Name}", "start", bold: true);
         Text(svg, Margin, Margin + 1, 2.6, F($"{(layout.Kind == LayoutKind.Breadboard ? $"{board.Columns} columns" : $"{board.Columns} × {board.Rows} holes")}, {board.Columns * pitch:0.#} × {board.Rows * pitch:0.#} mm, {pitch:0.##} mm pitch") + Wiring(layout) + Drills(layout), "start");
         var top = Margin + 10;
-        Side(svg, project, layout, parts, Margin, top, mirrored: false);
-        if (!bread) Side(svg, project, layout, parts, Margin + width + Gap, top, mirrored: true);
-        if (wires.Count > 0)
+        var analysis = wires.Count > 0 ? BoardAnalysis.Analyze(project, layout) : null;
+        var colours = analysis is null ? null : WireColours.Of(layout, analysis);
+        Side(svg, project, layout, parts, colours, Margin, top, mirrored: false);
+        if (!bread) Side(svg, project, layout, parts, colours, Margin + width + Gap, top, mirrored: true);
+        if (analysis is not null && colours is not null)
         {
-            var analysis = BoardAnalysis.Analyze(project, layout);
-            var colours = WireColours.Of(layout, analysis);
             Text(svg, Margin + LabelBand, top + height + 6, 3, "Wires", "start", bold: true);
             var perColumn = (int)Math.Ceiling(wires.Count / (double)listColumns);
             for (var i = 0; i < wires.Count; ++i)
@@ -73,7 +73,8 @@ public static class BoardPrint
     private static string Drills(Layout layout) => string.Concat(layout.Wires.OfType<MountingHole>().GroupBy(h => h.Size).OrderBy(g => g.First().Drill)
         .Select(g => F($"; {g.Count()} × {g.First().Drill:0.#} mm holes for {g.First().Name} screws")));
 
-    private static void Side(StringBuilder svg, Project project, Layout layout, List<PlacedPart> parts, double left, double top, bool mirrored)
+    // Without colours the jumpers are dashed black lines.
+    private static void Side(StringBuilder svg, Project project, Layout layout, List<PlacedPart> parts, IReadOnlyDictionary<ElementId, string>? colours, double left, double top, bool mirrored)
     {
         var board = layout.Board;
         var pitch = board.Pitch / 1e6;
@@ -160,6 +161,21 @@ public static class BoardPrint
             }
             return;
         }
+        // Under the parts, whose names stay readable.
+        foreach (var jumper in layout.Wires.OfType<Jumper>())
+        {
+            var line = F($"M{X(jumper.A.X):0.###},{Y(jumper.A.Y):0.###} L{X(jumper.B.X):0.###},{Y(jumper.B.Y):0.###}");
+            if (colours is null)
+            {
+                svg.Append($"<path d=\"{line}\" stroke=\"black\" stroke-width=\"0.6\" stroke-dasharray=\"1.2,0.6\" stroke-linecap=\"round\"/>\n");
+            }
+            else
+            {
+                // A black edge, so light wires show on white paper.
+                svg.Append($"<path d=\"{line}\" stroke=\"black\" stroke-width=\"1\" stroke-linecap=\"round\"/>\n");
+                svg.Append($"<path d=\"{line}\" stroke=\"{colours[jumper.Id]}\" stroke-width=\"0.7\" stroke-linecap=\"round\"/>\n");
+            }
+        }
 
         // An off-board part's wires: each hole with whose it is.
         void Wires(PlacedPart part)
@@ -211,7 +227,6 @@ public static class BoardPrint
         foreach (var jumper in layout.Wires.OfType<Jumper>())
         {
             ++index;
-            svg.Append(F($"<path d=\"M{X(jumper.A.X):0.###},{Y(jumper.A.Y):0.###} L{X(jumper.B.X):0.###},{Y(jumper.B.Y):0.###}\" stroke=\"black\" stroke-width=\"0.6\" stroke-dasharray=\"1.2,0.6\" stroke-linecap=\"round\"/>\n"));
             var mid = new Vec2((jumper.A.X + jumper.B.X) / 2.0, (jumper.A.Y + jumper.B.Y) / 2.0);
             Text(svg, X(mid.X) + 1.2, Y(mid.Y) - 0.8, 1.6, F($"J{index}"), "start");
         }

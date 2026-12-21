@@ -211,8 +211,8 @@ the checks, the canvas, the 3D model and the build sheet are shared.
   tools in board pitches; `LayoutCanvas` draws it in physical colours (board, copper, wire, part artwork through
   `FootprintPainter`) with overlays in theme colours (selection, ratsnest, DRC rings, the hovered net). The Problems
   panel shows the open tab's check: ERC on the schematic, DRC on a board.
-- **Build sheet:** `BoardPrint.Svg` draws both sides at 1:1 in millimetres (black line art, hole labels, a 10 mm
-  scale bar); `BoardSheetExporter` (Formats) wraps it with warnings for unfinished boards.
+- **Build sheet:** `BoardPrint.Svg` draws both sides at 1:1 in millimetres (black line art, a breadboard's wires in
+  their colours, hole labels, a 10 mm scale bar); `BoardSheetExporter` (Formats) wraps it with warnings for unfinished boards.
 - **Stripboard (M8):** strips run along the rows. `BoardConductors` is what a board joins by itself (the pieces of strip
   between the cuts), which `BoardAnalysis` adds to the leads and wires. A cut is a `TrackCut` among the layout's wires,
   so it is placed, moved, undone and routed like one; it takes a whole hole (DRC014: a lead or wire in a cut). Links are
