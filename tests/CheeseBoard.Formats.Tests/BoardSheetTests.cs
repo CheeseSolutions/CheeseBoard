@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using CheeseBoard.Core.Documents;
 using CheeseBoard.Core.Layouts;
 
 namespace CheeseBoard.Formats.Tests;
@@ -38,5 +39,23 @@ public sealed class BoardSheetTests
         var result = new BoardSheetExporter(layout.Id).Export(project);
         Assert.Contains(result.Warnings, w => w.Contains("not on the board", StringComparison.Ordinal));
         Assert.NotNull(XElement.Parse(result.Text));
+    }
+
+    [Fact]
+    public void A_breadboards_wires_are_drawn_in_the_colours_of_the_list()
+    {
+        var layout = Layout.Create("Breadboard 1", new(63, Breadboard.Rows), LayoutKind.Breadboard) with
+        {
+            Wires = [new Jumper(ElementId.New(), new(4, 3), new(9, 3)), new Jumper(ElementId.New(), new(12, 3), new(12, 9))],
+        };
+        var project = Project.Empty.WithLayout(layout);
+        var colours = WireColours.Of(layout, BoardAnalysis.Analyze(project, layout));
+        var svg = XElement.Parse(new BoardSheetExporter(layout.Id).Export(project).Text);
+        foreach (var wire in layout.Wires)
+        {
+            Assert.Contains(svg.Elements(), e => e.Name.LocalName == "rect" && e.Attribute("fill")?.Value == colours[wire.Id]);
+        }
+        Assert.Equal(layout.Wires.Select(w => colours[w.Id]), svg.Elements()
+            .Where(e => e.Name.LocalName == "path" && e.Attribute("stroke-width")?.Value == "0.7").Select(e => e.Attribute("stroke")!.Value));
     }
 }
