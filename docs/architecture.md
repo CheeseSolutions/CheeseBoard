@@ -247,7 +247,10 @@ the checks, the canvas, the 3D model and the build sheet are shared.
   wires, sloping wires and the squares of wire lengths. Wires keep to rows and columns where they can: a sloping wire
   costs its rise, one across the gap more, and after routing each wire is laid again through the holes that suit it
   best now that the rest is in. On a breadboard the order of the parts along it is most of a layout, so the search
-  also moves a stretch of columns elsewhere, the parts between shifting over. `WireColours` gives every net's
+  also moves a stretch of columns elsewhere, the parts between shifting over. A wire leaves a column from a free hole,
+  so the estimate charges a column whose hole nearest its rail, or nearest the gap for a wire across, holds a lead or a
+  body: that wire would hop over the part. And a result with more unrouted nets never replaces one with fewer, however
+  much wire it saves. `WireColours` gives every net's
   wires one colour (black ground, red supply). Parts that fit no breadboard (`Breadboard.Fits`: tube sockets) get wires
   as their default footprint there. The quick placer's knowledge of each kind is a `BoardLeads`; `RouteOrders` is the
   search over net orders that the strip and breadboard routers share.

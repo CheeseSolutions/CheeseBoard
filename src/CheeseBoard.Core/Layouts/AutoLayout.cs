@@ -47,7 +47,7 @@ public sealed record AutoLayoutOptions
     public double Compactness { get; init; } = 0.05;
 }
 
-/// <summary>How good a routed layout is. Lower <see cref="Total"/> is better.</summary>
+/// <summary>How good a routed layout is: fewer unrouted nets, then a lower <see cref="Total"/>, is better.</summary>
 /// <param name="UnroutedNets">Nets that are not complete (including nets of parts that did not fit).</param>
 /// <param name="Jumpers">Jumpers (manual ones too).</param>
 /// <param name="WireLength">The total length of traces and jumpers, in holes.</param>
@@ -60,6 +60,13 @@ public sealed record LayoutScore(int UnroutedNets, int Jumpers, double WireLengt
 
     /// <summary>Vias, on a PCB.</summary>
     public int? Vias { get; init; }
+
+    /// <summary>
+    /// Whether this score beats <paramref name="other"/>: fewer unrouted nets first, however much wire the other saves, then
+    /// the lower total.
+    /// </summary>
+    public bool IsBetterThan(LayoutScore other) =>
+        UnroutedNets != other.UnroutedNets ? UnroutedNets < other.UnroutedNets : Total < other.Total - 1e-9;
 
     /// <summary>A short summary for people.</summary>
     public string Summary =>
@@ -168,7 +175,7 @@ public static class AutoLayout
                 var improved = false;
                 lock (gate)
                 {
-                    if (candidate.Score.Total < best.Score.Total - 1e-9)
+                    if (candidate.Score.IsBetterThan(best.Score))
                     {
                         best = candidate;
                         improved = true;
@@ -920,7 +927,7 @@ public static class AutoLayout
                 foreach (var local in model.Covered[i])
                 {
                     var hole = p.Apply(local);
-                    if (!IsPad(i, local)) _covered.Add(hole);
+                    _covered.Add(hole);
                     if (columns.TryGetValue(hole, out var column) && !IsPad(i, local)) used[column] = used.GetValueOrDefault(column) + 1;
                 }
             }
@@ -961,12 +968,18 @@ public static class AutoLayout
 
         private bool IsPlusNet(int net) => model.PlusNet == net;
 
-        // Whether a body lies between a half column and its rail: the empty row beside the half, and for the outer rail the
-        // inner one too.
+        // Whether a lead or a body lies between a half column and its rail: in the column's hole nearest the rail (the wire
+        // has to start below it and hop over the part, even over a lead of its own net), in the empty row beside the half,
+        // and for the outer rail in the inner one too.
         private bool RailWayBlocked(GridPoint run, bool plus)
         {
-            if (run.Y == UpperMiddle) return _covered.Contains(new(run.X, Breadboard.UpperRow - 1)) || (plus && _covered.Contains(new(run.X, 1)));
-            return _covered.Contains(new(run.X, Breadboard.LowerRow + Breadboard.HalfRows)) || (!plus && _covered.Contains(new(run.X, 16)));
+            if (run.Y == UpperMiddle)
+            {
+                return _covered.Contains(new(run.X, Breadboard.UpperRow)) || _covered.Contains(new(run.X, Breadboard.UpperRow - 1))
+                    || (plus && _covered.Contains(new(run.X, 1)));
+            }
+            const int outer = Breadboard.LowerRow + Breadboard.HalfRows - 1;
+            return _covered.Contains(new(run.X, outer)) || _covered.Contains(new(run.X, outer + 1)) || (!plus && _covered.Contains(new(run.X, 16)));
         }
         private readonly Dictionary<int, int> _columnNets = [], _columnUse = [];
 
@@ -1007,13 +1020,18 @@ public static class AutoLayout
             return total;
         }
 
-        private static double ColumnWire(GridPoint a, GridPoint b)
+        private double ColumnWire(GridPoint a, GridPoint b)
         {
             var length = Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
-            // Across the gap, best straight across: columns one above the other.
-            var across = a.Y == b.Y ? 0 : 4 + (a.X == b.X ? 0 : 5 + Math.Abs(a.X - b.X));
+            // Across the gap, best straight across: columns one above the other, with the holes beside the gap free, or the
+            // wire hops over what sits there.
+            var across = a.Y == b.Y ? 0 : 4 + (a.X == b.X ? 0 : 5 + Math.Abs(a.X - b.X)) + GapBlocked(a) + GapBlocked(b);
             return ColumnWireCost + (length * 0.5) + (length * length * 0.03) + across;
         }
+
+        private double GapBlocked(GridPoint run) =>
+            _covered.Contains(new(run.X, run.Y == UpperMiddle ? Breadboard.UpperRow + Breadboard.HalfRows - 1 : Breadboard.LowerRow))
+                ? RailBlockedCost : 0;
 
         private bool IsPad(int part, GridPoint local) => Array.IndexOf(model.Pads[part], local) >= 0;
 
