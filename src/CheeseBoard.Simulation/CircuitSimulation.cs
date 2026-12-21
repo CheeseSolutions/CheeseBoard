@@ -64,7 +64,10 @@ public sealed class CircuitSimulation : IDisposable
         _nodes = nodes;
         _controls = controls;
         Warnings = warnings;
-        _run = ((ISimulationWithEvents)transient).InvokeEvents(transient.Run(circuit, Transient.ExportTransient)).GetEnumerator();
+        // The parser attaches the device models and the temperature in the events before the setup and the temperature
+        // pass, raised only for the stages the run reports; the caller sees the time points alone.
+        const int stages = Transient.BeforeSetup | Transient.BeforeTemperature | Transient.ExportTransient;
+        _run = ((ISimulationWithEvents)transient).InvokeEvents(transient.Run(circuit, stages)).Where(code => code == Transient.ExportTransient).GetEnumerator();
     }
 
     /// <summary>Builds the circuit and solves its operating point (time 0).</summary>
