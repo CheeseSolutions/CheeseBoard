@@ -7,7 +7,11 @@ scripts. Run it without arguments for the list of commands, e.g.
 cheeseboard-cli check amp.cheeseboard
 cheeseboard-cli netlist amp.cheeseboard --format kicad -o amp.net
 cheeseboard-cli export amp.cheeseboard --3d amp.step
+cheeseboard-cli layout amp.cheeseboard --kind breadboard --time 1m -o amp-laid-out.cheeseboard
 ```
+
+`layout` runs auto layout on a new board (or, with `--layout`, again on one of the project's layouts) and prints how
+tidy the result is: unrouted nets, wires and their length, wires over parts, wires that cross, and the span of the parts.
 
 Every package contains it, next to the app:
 

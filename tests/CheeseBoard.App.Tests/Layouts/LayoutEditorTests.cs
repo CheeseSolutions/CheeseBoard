@@ -15,7 +15,8 @@ public sealed class LayoutEditorTests
     public LayoutEditorTests()
     {
         // A search only ends when a test stops it: next to the script tests, a test may get no thread for many seconds.
-        _layouts = new LayoutsViewModel(_schematic) { AutoLayoutTime = TimeSpan.FromHours(1) };
+        _layouts = new LayoutsViewModel(_schematic);
+        _layouts.AutoLayoutLength = _layouts.AutoLayoutLengths[^1];
         _layouts.AddLayout();
     }
 

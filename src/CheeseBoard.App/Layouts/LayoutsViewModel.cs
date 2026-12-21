@@ -42,6 +42,14 @@ public sealed record FootprintChoice(string? Id, string Name)
     public override string ToString() => Name;
 }
 
+/// <summary>A choice of how long auto layout searches.</summary>
+/// <param name="Label">What the box shows.</param>
+/// <param name="Time">The time; null searches until stopped.</param>
+public sealed record AutoLayoutLength(string Label, TimeSpan? Time)
+{
+    public override string ToString() => Label;
+}
+
 /// <summary>
 /// The layouts of the document: the tabs (schematic first, then each layout), the current layout's editor, its tray,
 /// the board size and the selected part's footprint. Follows the project: undoing "New board" takes its tab away.
@@ -54,6 +62,7 @@ public sealed partial class LayoutsViewModel : ObservableObject
     public LayoutsViewModel(SchematicEditor schematic)
     {
         _schematic = schematic;
+        AutoLayoutLength = AutoLayoutLengths[0];
         Views.Add(_schematicView);
         Selected = _schematicView;
         schematic.PropertyChanged += (_, e) =>
@@ -433,12 +442,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanAuto))]
     public Task AutoLayoutAsync()
     {
-        var options = new AutoLayoutOptions { TimeLimit = AutoLayoutTime };
+        var time = AutoLayoutLength.Time;
+        var options = new AutoLayoutOptions { TimeLimit = time ?? TimeSpan.MaxValue };
         var latest = new Latest<AutoLayoutProgress>();
         var clock = Stopwatch.StartNew();
         Layout? best = null;
         var (better, since) = (-1, TimeSpan.Zero); // the first board is the start
-        return WorkAsync("Arranging", "Auto layout", options.TimeLimit, (project, layout, cancel) =>
+        return WorkAsync("Arranging", "Auto layout", time, (project, layout, cancel) =>
         {
             var result = AutoLayout.Run(project, layout.Id, options, latest, cancel);
             return new(SchematicEditor.Combine("Auto layout",
@@ -454,8 +464,13 @@ public sealed partial class LayoutsViewModel : ObservableObject
         });
     }
 
-    /// <summary>How long auto layout searches.</summary>
-    public TimeSpan AutoLayoutTime { get; init; } = TimeSpan.FromSeconds(15);
+    /// <summary>How long auto layout may search: a few lengths, or until Stop.</summary>
+    public IReadOnlyList<AutoLayoutLength> AutoLayoutLengths { get; } =
+        [new("15 s", TimeSpan.FromSeconds(15)), new("1 min", TimeSpan.FromMinutes(1)), new("5 min", TimeSpan.FromMinutes(5)), new("Until Stop", null)];
+
+    /// <summary>How long the next auto layout searches.</summary>
+    [ObservableProperty]
+    public partial AutoLayoutLength AutoLayoutLength { get; set; }
 
     /// <summary>The last report of a search on other threads.</summary>
     private sealed class Latest<T> : IProgress<T> where T : class
