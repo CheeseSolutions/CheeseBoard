@@ -4,7 +4,7 @@
   <Import Project="CheeseSolutions.Packages.props" Sdk="CheeseSolutions.Sdk" />
   <ItemGroup>
     <!-- Scripts: the compiler, and the editor with its completion (MIT); the versions CheeseCAD has. -->
-    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.12.0" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Scripting" Version="5.13.0" />
     <PackageVersion Include="Microsoft.CodeAnalysis.CSharp.Features" Version="5.12.0" />
     <PackageVersion Include="Avalonia.AvaloniaEdit" Version="12.0.0" />
     <!-- The simulator (MIT). -->
