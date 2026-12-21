@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). It is generated from `changes/unreleased/` at each
 release (`dotnet cheese changes release`).
 
+## [0.2.0] - 2026-12-21
+
+### Added
+- Auto layout can search for 1 or 5 minutes, or until you stop it, and running it again improves the board it left. The command line has a layout command that lays out a project and reports how tidy the result is.
+
+### Changed
+- Auto layout fits circuits on smaller perfboards with fewer jumpers: the vibrato now fits a 70×90 mm board.
+- Auto layout makes much tidier breadboards: wires to the rails go straight up or down to the rail beside them, the rails are joined at the board's end, ground and supply leads go straight into the rails, and there are fewer, shorter wires that rarely cross or run over parts. Perfboards come out a little shorter too.
+- Breadboard auto layout keeps wires along the rows and columns, and off the parts: sloping wires, wires across the board and wires hopping over a part's own lead are now rare.
+
+### Fixed
+- Auto layout no longer keeps a layout with unrouted nets because it needs less wire than a complete one.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added
