@@ -21,6 +21,15 @@ namespace CheeseBoard.Core.Layouts;
 public sealed record LayoutQuality(int Unplaced, int UnroutedNets, int Wires, double WireLength, double LongestWire, int OverParts, int Crossings,
     double TraceLength, int Columns, int Rows)
 {
+    /// <summary>The length from which a wire counts as long, in holes.</summary>
+    public const double LongWire = 10;
+
+    /// <summary>Wires longer than <see cref="LongWire"/>, but for those joining a breadboard's rails.</summary>
+    public int LongWires { get; init; }
+
+    /// <summary>Wires that slope: neither along a row nor along a column.</summary>
+    public int Sloping { get; init; }
+
     /// <summary>Measures a layout.</summary>
     public static LayoutQuality Measure(Project project, Layout layout) => Measure(project, layout, SchematicNetlist.Compute(project));
 
@@ -57,18 +66,23 @@ public sealed record LayoutQuality(int Unplaced, int UnroutedNets, int Wires, do
         }
         var (columns, rows) = span is { } a ? ((int)Math.Round(a.Width), (int)Math.Round(a.Height)) : (0, 0);
         return new(analysis.Unplaced.Length, analysis.Nets.Count(n => !n.IsComplete), jumpers.Count, jumpers.Sum(j => j.Length),
-            jumpers.Count == 0 ? 0 : jumpers.Max(j => j.Length), over, crossings, traces, columns, rows);
+            jumpers.Count == 0 ? 0 : jumpers.Max(j => j.Length), over, crossings, traces, columns, rows)
+        {
+            // A wire from rail to rail joins them at the end of a breadboard, where it is in nobody's way.
+            LongWires = jumpers.Count(j => j.Length > LongWire && !(layout.Kind == LayoutKind.Breadboard && Breadboard.IsRail(j.A.Y) && Breadboard.IsRail(j.B.Y))),
+            Sloping = jumpers.Count(j => j.A.X != j.B.X && j.A.Y != j.B.Y),
+        };
     }
 
     /// <summary>One line for people.</summary>
     public string Summary =>
-        $"{UnroutedNets} unrouted, {Unplaced} unplaced, {Wires} wires ({WireLength:0} holes, longest {LongestWire:0.0}), {OverParts} over parts, {Crossings} crossings, traces {TraceLength:0}, parts span {Columns}x{Rows}";
+        $"{UnroutedNets} unrouted, {Unplaced} unplaced, {Wires} wires ({WireLength:0} holes, longest {LongestWire:0.0}, {LongWires} long, {Sloping} sloping), {OverParts} over parts, {Crossings} crossings, traces {TraceLength:0}, parts span {Columns}x{Rows}";
 
     /// <inheritdoc/>
     public override string ToString() => Summary;
 
-    /// <summary>True if a wire runs over the body (its ends may touch the edge).</summary>
-    internal static bool Crosses(Jumper wire, Rect2 body)
+    /// <summary>True if a wire runs over a body (its ends may touch the edge).</summary>
+    public static bool Crosses(Jumper wire, Rect2 body)
     {
         var inner = body.Inflate(-0.2);
         var steps = (int)Math.Ceiling(wire.Length * 4);

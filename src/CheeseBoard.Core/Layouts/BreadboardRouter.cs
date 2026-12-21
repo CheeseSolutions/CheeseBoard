@@ -20,7 +20,9 @@ internal static class BreadboardRouter
     // Long wires cost more than in proportion: two short ones are tidier than one across the board.
     private const double LengthSquaredCost = 0.03;
     // Breadboard wires go along a row or a column where they can.
-    private const double DiagonalCost = 2;
+    private const double DiagonalCost = 5;
+    // Across the gap: only where a net has columns in both halves, never to the rail of the other half.
+    private const double GapCost = 6;
     // Per hole a wire passes over: another wire, or a part's body (BodyWeight times as much).
     private const double OverCost = 0.5;
     private const double LastHoleCost = 3;
@@ -183,7 +185,57 @@ internal static class BreadboardRouter
                 }
                 if (!ok) failed.Add(name);
             }
+            cost -= Straighten(wires, taken, over);
             return new(wires, failed, cost);
+        }
+
+        // Each wire taken up and laid again between the same two pieces, through the holes that suit it best now that every
+        // other wire is in: the router chose holes one connection at a time, before it knew where the rest would go.
+        // Returns how much cheaper the wiring became.
+        private double Straighten(List<BoardWire> wires, HashSet<GridPoint> taken, int[,] over)
+        {
+            var saved = 0.0;
+            for (var pass = 0; pass < 2; ++pass)
+            {
+                var changed = false;
+                for (var w = 0; w < wires.Count; ++w)
+                {
+                    if (wires[w] is not Jumper { A: var a, B: var b } jumper) continue;
+                    var (pa, pb) = (_pieceOf[a], _pieceOf[b]);
+                    // Rail to rail is a bridge, placed by its own rule.
+                    if (_railFor[pa] != Free && _railFor[pb] != Free) continue;
+                    foreach (var hole in Under(a, b)) --over[hole.X, hole.Y];
+                    taken.Remove(a);
+                    taken.Remove(b);
+                    double Price(GridPoint x, GridPoint y)
+                    {
+                        var price = WirePrice(x, y);
+                        foreach (var hole in Under(x, y)) price += over[hole.X, hole.Y] * OverCost;
+                        return price;
+                    }
+                    var (bestA, bestB, best) = (a, b, Price(a, b));
+                    var was = best;
+                    foreach (var x in _pieces[pa])
+                    {
+                        if (taken.Contains(x)) continue;
+                        foreach (var y in _pieces[pb])
+                        {
+                            if (taken.Contains(y) || WirePrice(x, y) >= best) continue;
+                            var price = Price(x, y);
+                            if (price < best - 1e-9) (bestA, bestB, best) = (x, y, price);
+                        }
+                    }
+                    taken.Add(bestA);
+                    taken.Add(bestB);
+                    foreach (var hole in Under(bestA, bestB)) ++over[hole.X, hole.Y];
+                    if (bestA == a && bestB == b) continue;
+                    wires[w] = jumper with { A = bestA, B = bestB };
+                    saved += was - best;
+                    changed = true;
+                }
+                if (!changed) break;
+            }
+            return saved;
         }
 
         // The cheapest straight wire from one rail to the other: few things under it, near an end of the board.
@@ -205,7 +257,8 @@ internal static class BreadboardRouter
         private static double WirePrice(GridPoint a, GridPoint b)
         {
             var length = GridPoint.Distance(a, b);
-            return (length * LengthCost) + (length * length * LengthSquaredCost) + (a.X != b.X && a.Y != b.Y ? DiagonalCost : 0);
+            return (length * LengthCost) + (length * length * LengthSquaredCost) + (a.X != b.X && a.Y != b.Y ? DiagonalCost + Math.Abs(a.Y - b.Y) : 0)
+                + (a.Y < Breadboard.LowerRow != b.Y < Breadboard.LowerRow ? GapCost : 0);
         }
 
         // Dijkstra over the columns and rails, from all that is joined to the first lead to anything else of the net.

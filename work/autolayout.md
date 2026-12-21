@@ -56,8 +56,8 @@ What made the difference, in order of effect:
 Tried and dropped: workers refining layouts of their own and taking the overall best only now and then (no
 difference over four seeds). Regenerating the samples: their short search (one worker, 24 rounds) came out mixed.
 
-Still open: a few long wires along a row (16–20 holes) where a net's columns are far apart; more time helps a little
-(vibrato 32 → 30 wires at 60 s).
+Still open after it: a few long wires along a row (16–20 holes) where a net's columns are far apart; more time helps a
+little (vibrato 32 → 30 wires at 60 s).
 
 ## Perfboard step (branch `perfboard-layout`)
 Tight boards are where perfboards differ: 24×18 holes, four seeds each, 15 s.
@@ -75,3 +75,42 @@ The join moves of the breadboard step did most of it; moves of a part to the mid
 (a tenth of the moves) add a little, and change nothing measurable on breadboards. Both samples now route without
 jumpers on 28×20 (vibrato: 3 jumpers) and 30×24, the size of a 70×90 mm board; the old note said the vibrato needed
 48×32. Not done: a congestion map in the estimate; with so few jumpers left it is not worth its cost yet.
+
+## Breadboard, second round (branch `breadboard-tidy`)
+The user found the breadboard still untidy: long sloping wires, some across the gap. `LayoutQuality` now also counts
+long wires (over 10 holes, not counting the rail bridges) and sloping ones; the figure adds 15 per long and 4 per
+sloping wire. Four seeds, 15 s.
+
+| Version | Vibrato: wires, sloping, long, over, figure | Tremolo: wires, sloping, long, over, figure |
+|---|---|---|
+| after the breadboard step | 33.0, 12.0, 2.5, 4.2, 730 | 25.8, 8.8, 0.8, 1.5, 513 |
+| this round | 31.8, 1.8, 1.5, 8.0, 668 | 26.0, 1.8, 0.5, 5.2, 504 |
+
+What it does:
+1. Router: a sloping wire costs 5 plus its rise, a wire across the gap 6 (so a lead takes its own half's rail).
+2. Router: after routing, each wire is laid again between the same two pieces through the holes that suit it best now
+   that the rest is in (little measurable effect, but no crossings left).
+3. Estimate: columns of a net in both halves are best one above the other; a body between a column of ground or the
+   supply and its rail costs.
+4. Score: a sloping wire costs 4 plus its length; long wires count by the square of their length (0.1, was 0.05).
+5. Moves: a stretch of columns taken and put elsewhere along the board (sometimes mirrored), the parts between
+   shifting over: on a breadboard the order along it is most of a layout.
+
+The trade: sloping wires are now rare, but a few more short wires arch over a part (mostly a wire to the rail over a
+trimmer next to its own column, as one would build it). Still open: one or two long wires along a row.
+`cheeseboard-cli layout --wires` lists every wire with its net and the parts under it.
+
+### Wires that hop over their own part
+The user spotted wires that arch over a part only to reach the rail its own lead's column goes to (a lead in row a or
+j, the wire from the next hole in): putting the lead one row in and the wire at the edge gives a flat wire. The
+estimate now counts the column hole nearest the rail (and, for a wire across the gap, the one nearest the gap) as in
+the way when a lead or body is there. Four seeds, 15 s:
+
+| Version | Vibrato: wires, over, sloping, figure | Tremolo: wires, over, sloping, figure |
+|---|---|---|
+| before | 32.0, 7.5, 1.5, 676 | 26.0, 5.2, 1.0, 506 |
+| after | 33.8, 2.0, 2.0, 640 | 25.8, 1.0, 2.0, 473 |
+
+A 60 s tremolo run: 23 wires, 85 holes, none over a part, no crossings. Found on the way: on the 126-column vibrato
+the search kept a placement with a short and two unrouted nets because it saved more wire than 2 × 250; the best
+result is now compared by unrouted nets first.

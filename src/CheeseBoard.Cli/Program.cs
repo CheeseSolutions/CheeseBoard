@@ -32,9 +32,9 @@ const string Usage = """
       drc <file.cheeseboard> [--layout <name>]
                                 the design rules check of each layout (or one); exit code 1 on errors
       layout <file.cheeseboard> [--kind perfboard|stripboard|breadboard|pcb] [--size <columns>x<rows>] [--layout <name>]
-             [--time 30s] [--seed <n>] [--workers <n>] [--rounds <n>] [--moves <n>] [-o <out.cheeseboard>]
+             [--time 30s] [--seed <n>] [--workers <n>] [--rounds <n>] [--moves <n>] [--wires] [-o <out.cheeseboard>]
                                 auto layout: on a new board of the kind (default: a breadboard), or again on the layout
-                                named; prints how tidy it is, -o saves the project with it (Ctrl+C stops the search)
+                                named; prints how tidy it is (--wires: each wire), -o saves the project with it (Ctrl+C stops the search)
       board <file.cheeseboard> [--layout <name>] [-o <out.svg>]
                                 a layout's printable build sheet: both sides at 1:1 as SVG
       export <file.cheeseboard> --3d <out.glb|out.stl|out.3mf|out.step> [--layout <name>] [--detailed]
@@ -312,6 +312,16 @@ void AutoLayoutCommand(Project project, string[] options)
         Console.WriteLine($"{layout.Name} ({result.Layout.Board.Columns}x{result.Layout.Board.Rows}): {result.Rounds} rounds in {result.Elapsed.TotalSeconds:0.0} s");
         Console.WriteLine($"  score   {result.InitialScore.Total:0} -> {result.Score.Total:0}: {result.Score}");
         Console.WriteLine($"  quality {LayoutQuality.Measure(project, result.Layout)}");
+        if (options.Contains("--wires"))
+        {
+            var analysis = BoardAnalysis.Analyze(project, result.Layout);
+            foreach (var wire in result.Layout.Wires.OfType<Jumper>().OrderByDescending(j => j.Length))
+            {
+                var net = analysis.NetsAt(wire.A).FirstOrDefault() ?? analysis.NetsAt(wire.B).FirstOrDefault() ?? "?";
+                var under = analysis.Placed.Where(p => p.Bodies.Any(b => LayoutQuality.Crosses(wire, b))).Select(p => p.Component.Designator).ToList();
+                Console.WriteLine($"    {result.Layout.HoleLabel(wire.A),-4} {result.Layout.HoleLabel(wire.B),-4} {wire.Length,5:0.0} {net}{(under.Count > 0 ? "  over " + string.Join(", ", under) : "")}");
+            }
+        }
         if (Option(options, "-o") is { } output) ProjectFile.Save(project, output, "cli");
     }
     finally
