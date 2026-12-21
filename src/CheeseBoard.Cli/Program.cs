@@ -32,7 +32,7 @@ const string Usage = """
       drc <file.cheeseboard> [--layout <name>]
                                 the design rules check of each layout (or one); exit code 1 on errors
       layout <file.cheeseboard> [--kind perfboard|stripboard|breadboard|pcb] [--size <columns>x<rows>] [--layout <name>]
-             [--time 30s] [--seed <n>] [--workers <n>] [--rounds <n>] [-o <out.cheeseboard>]
+             [--time 30s] [--seed <n>] [--workers <n>] [--rounds <n>] [--moves <n>] [-o <out.cheeseboard>]
                                 auto layout: on a new board of the kind (default: a breadboard), or again on the layout
                                 named; prints how tidy it is, -o saves the project with it (Ctrl+C stops the search)
       board <file.cheeseboard> [--layout <name>] [-o <out.svg>]
@@ -296,6 +296,7 @@ void AutoLayoutCommand(Project project, string[] options)
         Seed = Number("--seed", defaults.Seed),
         Workers = Number("--workers", 0),
         MaxRounds = Number("--rounds", 0) is > 0 and var rounds ? rounds : int.MaxValue,
+        MovesPerRound = Number("--moves", 0),
     };
     using var stop = new CancellationTokenSource();
     ConsoleCancelEventHandler cancel = (_, e) =>

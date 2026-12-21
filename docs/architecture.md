@@ -198,7 +198,12 @@ the checks, the canvas, the 3D model and the build sheet are shared.
   wires unrouted nets (orthogonal traces, straight jumpers, several net orderings; manual wires kept and joined) and
   returns the auto wires for `LayoutEdits.ReplaceAutoWires`; `QuickPlacer.Place` puts tray parts near their
   neighbours; `AutoLayout.Run` searches placements for the best score (unrouted nets, jumpers, wire length, area),
-  with progress and cancellation.
+  with progress and cancellation. Each round anneals the best placement so far on a quick estimate, then routes it for
+  real; besides random moves, turns and swaps, a quarter of the moves put a lead where another lead of its net already
+  joins it (next to it on a perfboard, on its strip, in its half column). `LayoutQuality` measures a result in numbers
+  independent of the score's weights (wires, length, longest, wires over parts, crossings, span): what
+  `cheeseboard-cli layout` and the benchmark (`work/autolayout-bench.sh`) report. The search runs for a chosen time or
+  until stopped; run again, it starts from the board as it is.
 - **Editor (App/Layouts):** `LayoutsViewModel` keeps the document tabs in step with `Project.Layouts` (undo closes a
   tab) and holds the tray, board size and crop, footprint choice, the automatic commands and deleting a layout (from the
   ribbon or a tab's context menu, after `ConfirmDelete`, which the window answers with a dialog); a `LayoutEditor` per
@@ -234,7 +239,12 @@ the checks, the canvas, the 3D model and the build sheet are shared.
 - **Breadboard (M9):** `Breadboard` is the fixed grid of 18 rows (rails, a–e, the gap, f–j, rails) over any number of
   columns; `Layout.HasHole` and `HoleLabel` know its gaps and names. Its half columns and rails are `BoardConductors`,
   like strips. `BreadboardRouter` joins columns by wires between free holes, sends ground and the supply
-  (`Breadboard.RailNets`) by the rails, and goes on in an empty column when one is full. `WireColours` gives every net's
+  (`Breadboard.RailNets`) by the rails, and goes on in an empty column when one is full. When ground or the supply has
+  leads in both halves, the router first joins its top and bottom rails by one straight wire near an end of the board,
+  so every column takes a short wire to the rail beside it. Wires are priced like people lay them: longer ones dearer than
+  in proportion, diagonals and wires over bodies dearer still. Auto layout may put a lead of ground or the supply straight
+  into its rail; its estimate is a tree over each net's half columns priced the same way, and its score adds crossing
+  wires and the squares of wire lengths. `WireColours` gives every net's
   wires one colour (black ground, red supply). Parts that fit no breadboard (`Breadboard.Fits`: tube sockets) get wires
   as their default footprint there. The quick placer's knowledge of each kind is a `BoardLeads`; `RouteOrders` is the
   search over net orders that the strip and breadboard routers share.
