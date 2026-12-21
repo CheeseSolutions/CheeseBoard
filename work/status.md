@@ -11,6 +11,8 @@ Where development stands; the plan CheeseBoard was built to is in [milestones.md
 2. **For the user to decide:** the licence of the scripting API (architecture, Scripting); that there is no ngspice engine
    (M10).
 3. **Leftovers** (open boxes below): the canvas speed spike; OpenGL 3D, only if the software view gets too slow.
+4. **Several boards:** the design is in `work/multi-board.md` (a catalogue of board sizes, assemblies of layouts joined
+   by links, splitting a circuit, an assembly view); its open questions are for the user.
 
 **Hobbyist test pass (2026-12-16, branch `hobbyist-testing`):** circuits drawn, simulated and laid out in the running app;
 footprints and 3D bodies checked against real part sizes; the samples' STEP files checked in OpenCascade (valid, no
