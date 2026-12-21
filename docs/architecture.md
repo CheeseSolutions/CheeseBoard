@@ -200,7 +200,7 @@ the checks, the canvas, the 3D model and the build sheet are shared.
   neighbours; `AutoLayout.Run` searches placements for the best score (unrouted nets, jumpers, wire length, area),
   with progress and cancellation. Each round anneals the best placement so far on a quick estimate, then routes it for
   real; besides random moves, turns and swaps, a quarter of the moves put a lead where another lead of its net already
-  joins it (next to it on a perfboard, on its strip, in its half column). `LayoutQuality` measures a result in numbers
+  joins it (next to it on a perfboard, on its strip, in its half column). A tenth move a part to the middle of the leads it connects to. `LayoutQuality` measures a result in numbers
   independent of the score's weights (wires, length, longest, wires over parts, crossings, span): what
   `cheeseboard-cli layout` and the benchmark (`work/autolayout-bench.sh`) report. The search runs for a chosen time or
   until stopped; run again, it starts from the board as it is.

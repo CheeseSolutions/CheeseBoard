@@ -58,3 +58,20 @@ difference over four seeds). Regenerating the samples: their short search (one w
 
 Still open: a few long wires along a row (16–20 holes) where a net's columns are far apart; more time helps a little
 (vibrato 32 → 30 wires at 60 s).
+
+## Perfboard step (branch `perfboard-layout`)
+Tight boards are where perfboards differ: 24×18 holes, four seeds each, 15 s.
+
+| Board | Version | Jumpers | Jumper length | Over parts | Traces | Figure (min–max) |
+|---|---|---|---|---|---|---|
+| vibrato | main | 11.8 | 76 | 3.5 | 268 | 523 (426–583) |
+| vibrato | breadboard step | 5.8 | 36 | 2.0 | 255 | 381 (320–460) |
+| vibrato | + centre moves | 5.5 | 29 | 0.2 | 246 | 344 (291–388) |
+| tremolo | main | 4.0 | 20 | 0 | 232 | 300 (272–334) |
+| tremolo | breadboard step | 1.2 | 6 | 0 | 200 | 221 (164–304) |
+| tremolo | + centre moves | 1.2 | 6 | 0 | 192 | 214 (168–321) |
+
+The join moves of the breadboard step did most of it; moves of a part to the middle of the leads it connects to
+(a tenth of the moves) add a little, and change nothing measurable on breadboards. Both samples now route without
+jumpers on 28×20 (vibrato: 3 jumpers) and 30×24, the size of a 70×90 mm board; the old note said the vibrato needed
+48×32. Not done: a congestion map in the estimate; with so few jumpers left it is not worth its cost yet.

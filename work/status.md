@@ -26,7 +26,7 @@ collisions, right board sizes). What it found was fixed. Still missing for hobby
 Known limits a tester may hit:
 - Quick place leaves parts in the tray when the board is too small and says so; enlarge it with the size boxes, and
   shrink it back to what the layout needs with LAYOUT > Crop.
-- Auto layout runs 15 s by default (1 or 5 min, or until Stop, in the box beside it); the vibrato needs a 48×32 board to route completely.
+- Auto layout runs 15 s by default (1 or 5 min, or until Stop, in the box beside it); the vibrato and the tremolo route without jumpers on 30×24 (a 70×90 mm board).
 - The 3D view is a software renderer (z-buffer, see architecture): smooth on the samples, but untried on boards much
   bigger than the vibrato; exports are checked field by field in tests, not yet opened in Blender; STEP files were
   checked with CheeseCAD's kernel (every solid of every sample valid), not yet opened in its window.

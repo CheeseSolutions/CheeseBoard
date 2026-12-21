@@ -106,4 +106,17 @@ public sealed class AutoLayoutTests(ITestOutputHelper output)
     {
         public void Report(T value) => report(value);
     }
+
+    [Fact]
+    public void The_vibrato_fits_a_70_by_90_mm_board()
+    {
+        // 30×24 holes; before moves that join a lead to its net, it needed 48×32.
+        var (project, layout) = Empty(AutorouterTests.Sample("vibrato"), new BoardSpec(30, 24));
+        var result = AutoLayout.Run(project, layout, new AutoLayoutOptions { Workers = 1, MaxRounds = 20, TimeLimit = TimeSpan.FromMinutes(5) },
+            cancellationToken: TestContext.Current.CancellationToken);
+        var quality = LayoutQuality.Measure(project, result.Layout);
+        output.WriteLine(quality.Summary);
+        Assert.Equal((0, 0), (quality.Unplaced, quality.UnroutedNets));
+        Assert.InRange(quality.Wires, 0, 4);
+    }
 }
